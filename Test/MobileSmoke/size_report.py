@@ -58,8 +58,9 @@ Variants:
                player's script assemblies; needs +sg, which writes the hotfix bridges
   NAME+hftargets  HotfixSizeTargets.cs: 50 [Hotfix] classes of 10 methods each (constructor, property,
                methods of eight signatures), written by this script; with +intkey they are
-               [Hotfix(HotfixFlag.IntKey)]. Without +hotfix the same file, not injected (the bridges are
-               still generated), so +hftargets+hotfix minus +hftargets is the injection alone; needs +sg
+               [Hotfix(HotfixFlag.IntKey)]. Without +hotfix the same file, not injected and, since
+               2026-10-28, without the hotfix bridges, which the generator writes only with HOTFIX_ENABLE
+               (before, +hftargets+hotfix minus +hftargets was the injection alone); needs +sg
   NAME+hfbench  Test/Native/HotfixBench.cs in Assembly-CSharp, run by the probe (XLUA_SIZE_HOTFIX_BENCH):
                XLUA_HOTFIX_BENCH lines in the log, ns per call of an unpatched method in each hotfix mode,
                of the IntKey entry check as a managed read and as the P/Invoke of iOS (Android:

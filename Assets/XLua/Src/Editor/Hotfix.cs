@@ -1497,7 +1497,8 @@ namespace XLua
                       + " (XLua > Migrate Configuration to Attributes converts the list), or mark it HotfixFlag.Inline"
                     : localBridgesType == null
                     ? injectAssembly.Name.Name + " has no hotfix bridges from the xLua source generator: is it installed for that"
-                      + " assembly, and did it run (warning CS9057)?"
+                      + " assembly, did it run (warning CS9057), and was the assembly compiled with HOTFIX_ENABLE (the generator"
+                      + " writes the bridges only then)?"
                     : "its HotfixBridges has no bridge with this signature; build the assembly again with the xLua source generator")
                     + ".");
                 return false;

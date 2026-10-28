@@ -1339,6 +1339,21 @@ pushers (M4):
   `SetSlot` with the assembly instead; `Set` keeps working for the ids of
   xLua's own assembly without `HotfixBridges` (and did for "Generate Code"
   output until M11).
+  Since 2026-10-28 the generator writes `HotfixBridges` only when the
+  assembly is compiled with `HOTFIX_ENABLE`: without the define nothing is
+  injected, and the class only cost code size. Three things change in a
+  build without the define. A delegate type that no `[CSharpCallLua]` lists,
+  whose signature matched one of the hotfix bridges (for example a
+  `delegate void D(int)` next to a `[Hotfix]` type with a static
+  `void M(int)`), took that bridge and now needs `[CSharpCallLua]`, or fails
+  with "This type must add to CSharpCallLua" once the generated bindings are
+  in use, as any other unconfigured delegate type. `xlua.hotfix` after
+  `xlua.util.auto_id_map()`, for a type of a `hotfix_id_map` that names its
+  assembly, stored the patch in slots that nothing read and now throws "no
+  generated hotfix bridges are registered for assembly ...". And an assembly
+  whose only generated code was its `HotfixBridges` no longer turns off the
+  reflection scan for extension methods. Builds with `HOTFIX_ENABLE` are
+  unchanged.
 - **Obsolete members** are left out, as the legacy generator does;
   `XLUA_JUST_EXCLUDE_ERROR` keeps those not marked as errors.
 - **A `Func<MemberInfo, bool>` `[BlackList]` filter is not applied** (it cannot

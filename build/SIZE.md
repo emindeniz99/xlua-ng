@@ -1798,8 +1798,8 @@ in every xLua variant.
   bridges, the IntKey slots' `Get` and `Set`, a static constructor) and 867
   bytes of IL; the DLL is 3,072 bytes smaller without it (33,280 against
   30,208). The strict minimal and legacy configurations have no `[Hotfix]`
-  types and no `HotfixBridges`. Skipping it without the define is an owner
-  question
+  types and no `HotfixBridges`. The generator skips it without the define
+  since branch `small-perf-hotfixbridges`
   ([hotfix.md](../docs/research/hotfix.md#hotfixbridges-without-hotfix_enable-2026-10-28)).
 
 Run-time results of the `+hfbench` players are in

@@ -350,15 +350,13 @@ methods and this class together) cost 21,844 bytes of APK
 cost grows with its number of distinct hotfix signatures, not methods.
 **[C]** the IL and DLL numbers; **[U]** the APK share.
 
-**Patch, not merged.** The branch `small-perf-hotfixbridges` (on top of
-this work) skips the class without `HOTFIX_ENABLE`, with the generator unit
-test `HotfixBridgesOnlyWithHotfixEnable`, the existing hotfix tests compiled
-with the define, the injector's error naming the define, and a MIGRATING.md
-entry for the three changes above. **Decide (owner):** take it (the
-size above for projects with `[Hotfix]` types that build without the define,
-against the three behaviour changes in such builds), take it only with
-`SetSlot` doing nothing without the define (one of the three left), or keep
-the bridges.
+**Change (branch `small-perf-hotfixbridges`, merged with the owner's
+decision).** The generator skips the class without `HOTFIX_ENABLE`
+(`HotfixBridges.cs`, `HotfixDefined`), with the generator unit test
+`HotfixBridgesOnlyWithHotfixEnable` (it fails without the change), the
+existing hotfix tests compiled with the define, the injector's error naming
+the define, and a MIGRATING.md entry for the three changes above.
+`SetSlot` still throws without the define.
 
 ### The env lock and hotfix
 

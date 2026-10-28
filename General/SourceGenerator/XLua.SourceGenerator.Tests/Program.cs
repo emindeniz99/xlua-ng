@@ -1298,7 +1298,7 @@ namespace Game
     // the IntKey slots registered with the assembly's unit.
     public static void HotfixBridgesFollowTheLegacySelection()
     {
-        var run = Harness.Generate("Game", HotfixSource);
+        var run = Harness.Generate(Harness.Compile("Game", new[] { HotfixSource }, null, Harness.ParseWith("HOTFIX_ENABLE")));
         Assert.Diagnostics(run);
         Assert.Compiles(run);
         var keys = Strings(ManifestType(run, null).GetProperty("hotfixBridges"));
@@ -1318,6 +1318,31 @@ namespace Game
         Assert.True(bridges.Contains("internal static global::XLua.DelegateBridge Get(int id)") && bridges.Contains("internal static void Set(int id, global::XLua.DelegateBridge bridge)"),
             "the IntKey slots");
         Assert.True(run.Source(Emitter.BindingsFile).Contains("b.HotfixSlots(HotfixBridges.Set, typeof(HotfixBridges));"), "the slots are registered");
+    }
+
+    // Without HOTFIX_ENABLE nothing is injected, so the generator writes no
+    // HotfixBridges and registers no slots; everything else is the same as
+    // with the define.
+    public static void HotfixBridgesOnlyWithHotfixEnable()
+    {
+        var off = Harness.Generate("Game", HotfixSource);
+        Assert.Diagnostics(off);
+        Assert.Compiles(off);
+        Assert.True(off.Source(Emitter.HotfixBridgesFile) == null, "HotfixBridges without HOTFIX_ENABLE");
+        Assert.True(!off.Source(Emitter.BindingsFile).Contains("HotfixSlots"), "IntKey slots registered without HOTFIX_ENABLE");
+        Assert.Equal(0, Strings(ManifestType(off, null).GetProperty("hotfixBridges")).Length, "hotfix bridges in the manifest without HOTFIX_ENABLE");
+
+        var on = Harness.Generate(Harness.Compile("Game", new[] { HotfixSource }, null, Harness.ParseWith("HOTFIX_ENABLE")));
+        Assert.Diagnostics(on);
+        Assert.Compiles(on);
+        Assert.True(on.Source(Emitter.HotfixBridgesFile) != null, "no HotfixBridges with HOTFIX_ENABLE");
+        Assert.Equal(12, Strings(ManifestType(on, null).GetProperty("hotfixBridges")).Length, "hotfix bridges with HOTFIX_ENABLE");
+        var offNames = off.Result.GeneratedSources.Select(g => g.HintName).ToArray();
+        Same(on.Result.GeneratedSources.Select(g => g.HintName).Where(n => n != Emitter.HotfixBridgesFile).ToArray(), offNames, "generated files");
+        foreach (var name in offNames.Where(n => n != Emitter.BindingsFile && n != Emitter.ManifestFile))
+            Assert.Equal(on.Source(name), off.Source(name), name);
+        Assert.Equal(on.Source(Emitter.BindingsFile).Replace("            b.HotfixSlots(HotfixBridges.Set, typeof(HotfixBridges));\n", ""),
+            off.Source(Emitter.BindingsFile), "the registration apart from the slots");
     }
 
     const string ObfuzSource = FallbackSource + @"
@@ -1667,8 +1692,8 @@ namespace Game
         foreach (var s in bridges) Assert.Equal(plain.Source(s.HintName), s.SourceText.ToString(), s.HintName);
 
         const string hotfix = Usings + "[Hotfix] public class Shop { public int Price(int n) { return n; } }";
-        plain = Harness.Generate("Game", hotfix);
-        gcm = Harness.Generate(Harness.Compile("Game", new[] { hotfix }, new[] { Harness.RuntimeGcm }, Harness.GcmParse));
+        plain = Harness.Generate(Harness.Compile("Game", new[] { hotfix }, null, Harness.ParseWith("HOTFIX_ENABLE")));
+        gcm = Harness.Generate(Harness.Compile("Game", new[] { hotfix }, new[] { Harness.RuntimeGcm }, Harness.ParseWith("GEN_CODE_MINIMIZE", "HOTFIX_ENABLE")));
         Assert.Compiles(gcm);
         Assert.True(plain.Source(Emitter.HotfixBridgesFile) != null, "no hotfix bridges");
         Assert.Equal(plain.Source(Emitter.HotfixBridgesFile), gcm.Source(Emitter.HotfixBridgesFile), "hotfix bridges");

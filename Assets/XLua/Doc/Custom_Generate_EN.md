@@ -44,7 +44,7 @@ The source generator writes no files into the project: the compiler adds its sou
 | One file per wrapped type | `W_<name>_<hash>`, the class or enum wrapper |
 | `XLua.Bridges.g.cs` | The delegate bridges; interface bridges are `B_<name>_<hash>` classes |
 | `XLua.Structs.g.cs`, `XLua.PackUnpack.g.cs` | The `GCOptimize` code |
-| `XLua.HotfixBridges.g.cs` | The hotfix bridges and IntKey slots, with `[Hotfix]` types |
+| `XLua.HotfixBridges.g.cs` | The hotfix bridges and IntKey slots, with `[Hotfix]` types and `HOTFIX_ENABLE` |
 | `XLua.LinkXml.g.cs`, `XLua.ObfuzRules.g.cs` | `link.xml` entries and obfuz rules (Editor and `XLUA_GENERAL` only) |
 | `XLua.Manifest.g.cs` | The manifest (Editor and `XLUA_GENERAL` only) |
 

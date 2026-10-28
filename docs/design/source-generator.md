@@ -2394,7 +2394,9 @@ How it follows section 6 (option B) and decision 8:
 
 - **Bridges:** an assembly with `[Hotfix]` types (on the type, or
   `[assembly: Hotfix(typeof(T), flags)]` for its own types) gets
-  `internal static class HotfixBridges` in `XLua.Generated.<Id>`. The methods
+  `internal static class HotfixBridges` in `XLua.Generated.<Id>`, since
+  2026-10-28 only when it is compiled with `HOTFIX_ENABLE`
+  (`HotfixBridgesOnlyWithHotfixEnable`; [hotfix.md](../research/hotfix.md#hotfixbridges-without-hotfix_enable-2026-10-28)). The methods
   are those `Generator.cs GenDelegateBridge` selects: declared methods with a
   body and the instance constructors, minus `Inline` types, the
   `IgnoreProperty`, `IgnoreNotPublic` and `IgnoreCompilerGenerated` filters

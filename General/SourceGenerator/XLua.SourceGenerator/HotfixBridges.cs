@@ -1,6 +1,6 @@
 // Hotfix bridges per assembly (docs/design/source-generator.md, section 6,
-// option B, owner decision 8, milestone M7). An assembly with [Hotfix] types
-// gets an internal static class HotfixBridges with:
+// option B, owner decision 8, milestone M7). An assembly with [Hotfix] types,
+// compiled with HOTFIX_ENABLE, gets an internal static class HotfixBridges with:
 //
 // - one __Gen_Delegate_Imp<k>(this DelegateBridge, ...) per signature of its
 //   injectable methods, grouped by SignatureKey (KeyPurpose.Hotfix), with the
@@ -18,6 +18,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace XLua.SourceGenerator
@@ -35,6 +36,10 @@ namespace XLua.SourceGenerator
 
         static void HotfixBridges(WrapperSet set, Compilation compilation, EquatableArray<ConfigEntry> entries, MemberContext ctx)
         {
+            // Without HOTFIX_ENABLE nothing is injected, so nothing calls the
+            // bridges or the slots (the injector, Hotfix.cs, compiles only with
+            // the define, as do the patched calls of DelegateBridge).
+            if (!HotfixDefined(compilation)) return;
             var types = new List<KeyValuePair<INamedTypeSymbol, int>>();
             var seen = new HashSet<string>();
             foreach (var e in entries.Where(x => x.Kind == ConfigKind.Hotfix && x.Problem == TypeProblem.None && x.MetadataName != null)
@@ -96,6 +101,17 @@ namespace XLua.SourceGenerator
             }
             set.HotfixBridges = w.ToString();
             set.HotfixManifest = manifest.EndArray().ToString();
+        }
+
+        // HOTFIX_ENABLE in this assembly's defines (Player Settings or csc.rsp),
+        // as GcmDefined reads GEN_CODE_MINIMIZE.
+        internal static bool HotfixDefined(Compilation compilation)
+        {
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                if (tree.Options is CSharpParseOptions o) return o.PreprocessorSymbolNames.Contains("HOTFIX_ENABLE");
+            }
+            return false;
         }
 
         // Type.GetMethods(Public | NonPublic | Instance | Static | DeclaredOnly)
