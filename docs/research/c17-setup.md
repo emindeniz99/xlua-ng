@@ -223,6 +223,12 @@ r30 clang 21 (arm64-v8a, armeabi-v7a), and GCC 15.2 and Clang 21 in the
   With LuaSocket on, Clang's `-fsanitize=function` stops the managed suite
   at `build/luasocket/buffer.c:176`, which calls `socket_send` through a
   pointer of a different function type. GCC has no such check. **[C]**
+  Fixed 2026-12-18: `build/luasocket/tcp.c` passes three typed adapters to
+  `io_init` instead of casting the socket functions
+  ([LUA_PATCHES.md](../../build/LUA_PATCHES.md#luasocket-patches)). With
+  clang 18.1.3, `CC=clang VERSIONS=5.4.9 MONO_VERSION=any` with LuaSocket
+  on passes (531 managed tests in each of two modes), and so does the GCC
+  13.3 run. **[C]**
 - Still follow-ups: MSan for the fuzz targets, a GCC `-fanalyzer` job,
   `git clang-format` on changed lines, the corpus regression run, CodeQL
   `security-extended`.
