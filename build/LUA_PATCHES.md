@@ -28,6 +28,15 @@ Commit IDs below refer to the retained Tencent/xLua Git history.
 | Lua 5.3 signature check spelling | `lundump.c` spells the skipped first signature byte as `&LUA_SIGNATURE[1]`, as Lua 5.4 and 5.5 do, instead of `LUA_SIGNATURE + 1`. The pointer is identical; the old form triggers clang `-Wstring-plus-int`. Reported upstream in 2019 (lua-l, 2019-04 msg 186); 5.3.6 is the final 5.3 release. | Retain. Behavior-neutral warning fix. |
 | Lua 5.3 `log2` optimization removal | The 5.3.5 import `225dfc5` already lacks upstream's base-2 fast path. The initial 5.3.3 import `4eb59f8` also uses generic logarithms. No commit explaining the deliberate omission was found. | Retain existing behavior for now; avoiding a `log2` dependency is a plausible effect, not a verified historical motive. `math.log(8, 2)` is covered by the native regression check. |
 
+## LuaSocket patches
+
+The vendored LuaSocket C core (`build/luasocket`) had no patch list before
+this one. Its other differences from upstream are not audited here.
+
+| Patch | Evidence and purpose | Current decision |
+| --- | --- | --- |
+| Typed I/O adapters in `tcp.c` | Added 2026-12-18. `io.h` declares `p_send`, `p_recv` and `p_error` with a `void *ctx` first parameter, and `tcp.c` passed `socket_send`, `socket_recv` and `socket_ioerror`, which take a `p_socket`, to `io_init` through casts in three places (`meth_accept`, `tcp_create` and `global_connect`). `buffer.c` then calls them through the `void *` types. Calling a function through a pointer of another type is undefined behaviour in C; Clang's `-fsanitize=function` stopped `CC=clang Test/Native/sanitize.sh` at `buffer.c:176` ("call to function socket_send through pointer to incorrect function type"), and control-flow integrity or WebAssembly reject such calls. `tcp.c` now has three static adapters, `io_socket_send`, `io_socket_recv` and `io_socket_ioerror`, with the exact `io.h` types; they convert the context to `p_socket` and call the socket function, and `io_init` takes them without a cast. `tcp.c` is shared by `usocket.c` (POSIX) and `wsocket.c` (Windows), so both get the change. `udp.c` does not use `io_init`, and no other LuaSocket file casts a function pointer. About 20 lines, marked `xlua-ng`. Upstream (lunarmodules/luasocket) was not checked. | Retain until upstream calls the socket functions through matching types. |
+
 ## Upgrade-specific checks and changes
 
 Lua 5.3.6 changed `io.popen` mode validation and bytecode loading GC
