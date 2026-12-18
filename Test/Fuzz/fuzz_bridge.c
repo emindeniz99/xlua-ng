@@ -2674,11 +2674,23 @@ static void handle_ops(xlua_core_frame *f, int a, unsigned salt) {
     }
 }
 
+/* The host calls one input may make. The instruction limit does not bound them:
+ * string.gsub with a host function as its replacement pays one instruction per
+ * match (lstrlib.c), and a host call costs 40 to 110 microseconds in this harness
+ * (h.ops, h.call), so 250,000 of them pass libFuzzer's -timeout=20 with no product
+ * bug. Past the budget dispatch interrupts the call, as LuaScript.Interrupt does. */
+#ifndef FUZZ_HOST_CALL_BUDGET
+#define FUZZ_HOST_CALL_BUDGET 20000
+#endif
+
 /* The host functions: every frame status and result shape C# can produce. */
 static void dispatch(void *host, int32_t id, xlua_core_frame *f) {
     unsigned salt = ++dispatch_count * 2654435761u;
     int i;
     (void)host;
+    if (dispatch_count > FUZZ_HOST_CALL_BUDGET) {
+        xlua_core_interrupt(f->L);
+    }
     if (f->nargs > 0 && f->args[0].type == XLUA_T_INT) {
         salt ^= (unsigned)f->args[0].u.i;
     }
@@ -2870,7 +2882,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     case XLUA_OK: case XLUA_ERRRUN: case XLUA_ERRMEM: case XLUA_ERRERR: case XLUA_LIMIT_INSTR:
         break;
     case XLUA_LIMIT_TIME: case XLUA_INTERRUPTED: /* the extended inputs: an expired deadline, h.limits */
-        if (ext) {
+        if (ext || (status == XLUA_INTERRUPTED && dispatch_count > FUZZ_HOST_CALL_BUDGET)) {
             break;
         }
         /* fall through */
