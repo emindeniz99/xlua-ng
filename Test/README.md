@@ -1941,7 +1941,10 @@ out-of-memory inputs of the weekly run of 2026-12-14, not reduced
 LuaJIT; crash-inventory.md, "Out-of-memory reports of the weekly run") and `natives-order` (the
 timeout input of core 5.5.1 of the same day: the core harness sorted its natives by address, so an
 input meant something else late in a process; crash-inventory.md, "Timeout of the core bridge
-target"). Every native-build replays them on
+target") and `host-call-budget` (written by hand: 30 calls of `string.gsub` with `h.ops` as the
+replacement, 480,000 host calls and 49 s on core 5.5.1 before the core harness got a budget of
+20,000 host calls an input, 20,001 calls and 1 s with it; crash-inventory.md, "Host-call budget
+of the core bridge target"). Every native-build replays them on
 legacy 5.5.1 and LuaJIT, and since 2026-10-28 on legacy 5.3.6 and minimal
 5.4.9 too, where three of the reproducers came from.
 It runs for 60 seconds in every native-build (`sanitizers` job, legacy,
