@@ -2168,6 +2168,46 @@ static int set_core_limits(lua_State *L, int mode) {
     }
 }
 
+#if defined(USING_LUAJIT)
+/* LuaJIT's memory cap. fuzz_new_state leaves LuaJIT its own allocator, which
+ * places the objects where GC64 needs them, so nothing bounded a state: the
+ * pool hands one gsub's result to the next as its replacement, and three of
+ * them made a string of gigabytes (2026-12-14: one input, 2.3 GB of RSS, the
+ * weekly run's out-of-memory). The cap wraps that allocator, as
+ * native_regression.py's memory_snapshot_out_of_memory does, and refuses a
+ * growth over FUZZ_MEMORY_LIMIT like fuzz_alloc. LuaJIT's gc.total is the sum
+ * of what it asked its allocator for, so the count starts there. */
+static lua_Alloc luajit_alloc;
+static void *luajit_alloc_ud;
+
+static void *luajit_capped_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
+    FuzzAlloc *a = (FuzzAlloc *)ud;
+    size_t old = ptr ? osize : 0;
+    void *p;
+    if (nsize > old && a->used + (nsize - old) > FUZZ_MEMORY_LIMIT) {
+        return NULL; /* LuaJIT raises a memory error */
+    }
+    p = luajit_alloc(luajit_alloc_ud, ptr, osize, nsize);
+    if (p != NULL || nsize == 0) {
+        a->used = a->used - old + nsize;
+    }
+    return p;
+}
+
+static void cap_luajit_state(lua_State *L) {
+    luajit_alloc = lua_getallocf(L, &luajit_alloc_ud);
+    fuzz_alloc_state.used = (size_t)lua_gc(L, LUA_GCCOUNT, 0) * 1024 + (size_t)lua_gc(L, LUA_GCCOUNTB, 0);
+    lua_setallocf(L, luajit_capped_alloc, &fuzz_alloc_state);
+}
+
+/* lua_close releases the arena only of a state that has LuaJIT's allocator
+ * (lj_state.c, close_state); with the cap still set, every input would leak one. */
+static void close_luajit_state(lua_State *L) {
+    lua_setallocf(L, luajit_alloc, luajit_alloc_ud);
+    lua_close(L);
+}
+#endif
+
 static lua_State *new_bridge_state(unsigned flags, int ext) {
     lua_State *L = NULL;
     core_state = 0;
@@ -2205,6 +2245,9 @@ static lua_State *new_bridge_state(unsigned flags, int ext) {
     (void)flags;
     (void)ext;
     L = fuzz_new_state();
+#if defined(USING_LUAJIT)
+    cap_luajit_state(L);
+#endif
     return L;
 }
 
@@ -2283,7 +2326,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         return 0;
     }
 #endif
+#if defined(USING_LUAJIT)
+    close_luajit_state(L);
+#else
     lua_close(L);
+#endif
     return 0;
 }
 
