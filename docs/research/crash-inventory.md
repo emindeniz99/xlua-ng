@@ -1487,6 +1487,83 @@ have no host-call budget and were not changed. The status 4 of the old
 run is `XLUA_ERRMEM` (`build/xlua_core.h:92`); why the old run ends with
 it after 480,000 of the 600,000 calls was not examined.
 
+### `lua_error` on an empty stack in the C# trampolines (2026-12-18)
+
+Report: CI job "bridge fuzzer (minimal, Lua 5.4.9)" on ce5c16d stopped at
+`lapi.c:1243` (`api_checknelems(L, 1)` in `lua_error`), called from
+`precallC` (`ldo.c:567`) under `luaB_pcall` (`lbaselib.c:481`). The input
+has 1,286 bytes.
+
+Cause, a product bug in `build/xlua_core.c`:
+
+- A C# function reports an error by setting upvalue 2 of its trampoline to
+  true and leaving the error object on the stack (`xlua_csharp_error`,
+  `xlua_csharp_str_error`). The trampolines `csharp_function_wrap` and
+  `csharp_function_wrapper_wrapper` then reset the flag and end with
+  `return lua_error(L);` (lines 621 and 674 at ce5c16d). The compiler turns
+  that into a jump, so the trampoline has no frame in the stack trace.
+- `debug.setupvalue(f, 2, true)` sets the same flag from Lua. When the C#
+  function then returns with an empty stack, `lua_error` has no value to
+  raise.
+- In the crash input [C: gdb on the CI input, the closure under
+  `precallC` is `csharp_function_wrap` with 3 upvalues, upvalue 1 is
+  `fake_7`, 0 values above the function]: the driver made the function
+  with `X.csfunc` (trace line 280), ran `debug.setupvalue` (operation 203,
+  trace line 323) and called it with no arguments, where `fake_7` returns 0
+  (`Test/Fuzz/fuzz_bridge.c:1740`). The harness blocks `debug.setupvalue`
+  on a trampoline for upvalue 1 and below only (`fuzz_bridge.c:359`), so
+  upvalue 2 is in reach, as it is for any script with the `debug` library.
+  The gdb run did not watch the `lua_setupvalue` call itself (its
+  arguments were optimized out); the reduced trigger below is the proof.
+
+Reduced trigger [C], for a C# function `none` that takes and returns
+nothing:
+
+```lua
+debug.setupvalue(none, 2, true)
+pcall(none)
+```
+
+- With `LUA_USE_APICHECK` (Lua 5.4.9, minimal preset, ASan): the assertion
+  at `lapi.c:1243`, on ce5c16d and on main at 4ed74cc [C]. The CI input
+  fails the same way on a main build [C]. `build/xlua_core.c` does not
+  differ between main and ce5c16d, and neither does the harness rule at
+  `fuzz_bridge.c:359`, so the branch `fix/fuzz-bridge-oom` did not cause
+  the bug; the fuzzer found the input there.
+- Without the API checks (Release build of main, Lua 5.4.9) [C]: `pcall`
+  returns false and the function `none` itself as the error object.
+  `lua_error` takes `L->top.p - 1` (`lapi.c:1242`), which is the slot of
+  the running function, so it reads no memory outside the stack; `xpcall`
+  hands the handler the same function (`ldebug.c:839`).
+- LuaJIT [U]: `lua_error` is `lj_err_run` (`lj_err.c:1129`). What it
+  raises from an empty frame was not run or read.
+- Not a defect of this kind: the flag set by `debug.setupvalue` on a call
+  that leaves values on the stack raises the top value. That is a Lua
+  value the script could raise with `error`.
+
+Fix (`build/xlua_core.c`, `raise_recorded_error`, lines 598 to 606): both
+trampolines raise "invalid c# function: the error flag is set without an
+error object" when the stack is empty, and call `lua_error` otherwise. The
+check runs on the error path only. The flag stays an upvalue; moving it
+out of the script's reach would change the protocol with C#.
+
+Checks [C], Linux x86-64, Clang 18, minimal preset, Lua 5.4.9, ASan, UBSan
+and the API checks:
+
+- The CI input, now `Test/Fuzz/corpus/bridge/csfunc-error-flag-setupvalue`:
+  exit 77 with the assertion on the library built from ce5c16d, exit 0 and
+  "the driver finished" on the fixed library, same `fuzz_bridge` binary.
+- `Test/Fuzz/run_bridge.sh replay`: 33 seeds pass.
+- `native_regression.py csharp_functions`, which has the reduced trigger
+  for both trampolines: abort at `lapi.c:1243` on the libraries of ce5c16d
+  and main, pass on the fixed one.
+- `native_regression.py` with every check on the fixed library: pass
+  (`core_host_oom` and the memory snapshot checks skip on this build).
+- Release build of the fixed source: `pcall(none)` gives the new message.
+
+Not run: Lua 5.3.6, 5.5.1 and LuaJIT, the legacy and core presets, the
+managed suite, a fuzz run after the fix.
+
 ## Fixed earlier (for completeness)
 
 From the documents, with their tests: stack room for pushes and type
