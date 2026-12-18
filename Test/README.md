@@ -1914,7 +1914,12 @@ the driver wraps `debug.sethook` and `xlua.sethook` so that a hook the input
 sets still charges a budget of 10^6 and removing the profiler puts the limit
 back; on LuaJIT the JIT compiler is turned off once a profiler function is set
 (compiled code calls no hook), so the compiler is not fuzzed. An endless loop
-inside a hook function still runs without a limit (hooks are off there). The known crashes of
+inside a hook function still runs without a limit (hooks are off there).
+Every state has a memory cap of 256 MB at most, so that one input cannot
+reach libFuzzer's `-rss_limit_mb` (since 2026-12-18): PUC Lua's plain states through the
+harness's allocator, LuaJIT's through a wrapper around LuaJIT's own
+allocator, and a core state through its memory limit, which the harness
+sets back to 256 MB after an input chose no limit or a larger one. The known crashes of
 [crash-inventory.md](../docs/research/crash-inventory.md) (items 8, 10, 18,
 22 and 23: foreign userdata with a struct header, `debug.getregistry`,
 `debug.setupvalue` on a trampoline's C function and on a class indexer's
@@ -1930,8 +1935,16 @@ first weekly run (`call-chain-cycle`, item 30, from minimal 5.4.9, and
 (2026-10-28, 9 bytes reduced with `-minimize_crash=1` from 1,039: on legacy
 Lua 5.3.6 before the `OP_SHR` patch, UBSan's "negation of
 -9223372036854775808" at `lvm.c:986`), and since 2026-10-28 the nine `ext-*`
-seeds of the extended operations (below). Every native-build replays them on
-legacy 5.5.1 and LuaJIT, and since the same day on legacy 5.3.6 and minimal
+seeds of the extended operations (below), and since 2026-12-18 the two
+out-of-memory inputs of the weekly run of 2026-12-14, not reduced
+(`memory-unlimited-rep` from core 5.5.1 and `gsub-result-growth` from legacy
+LuaJIT; crash-inventory.md, "Out-of-memory reports of the weekly run") and `natives-order` (the
+timeout input of core 5.5.1 of the same day: the core harness sorted its natives by address, so an
+input meant something else late in a process; crash-inventory.md, "Timeout of the core bridge
+target") and `csfunc-error-flag-setupvalue` (the crash input of minimal 5.4.9 of the same day, not
+reduced: `debug.setupvalue` set the error flag of a C# trampoline and the call left the stack empty;
+crash-inventory.md, "`lua_error` on an empty stack in the C# trampolines"). Every native-build replays them on
+legacy 5.5.1 and LuaJIT, and since 2026-10-28 on legacy 5.3.6 and minimal
 5.4.9 too, where three of the reproducers came from.
 It runs for 60 seconds in every native-build (`sanitizers` job, legacy,
 Lua 5.5.1, after the replay of every target's seeds), and for 30 minutes every Monday in `analysis.yml`'s `fuzz-bridge`

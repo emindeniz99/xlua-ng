@@ -1247,6 +1247,269 @@ under ASan on LuaJIT when run without it (515 tests in each of two modes).
 The check now wraps the state's own allocator instead (2026-10-28, below),
 and `sanitize.sh` passes on LuaJIT.
 
+### Out-of-memory reports of the weekly run (2026-12-14)
+
+The scheduled run of `analysis.yml`'s `fuzz-bridge` job of 2026-12-14
+(30 minutes, `-fork=4`, `-rss_limit_mb=2048`, Linux x86-64) stopped two
+configurations with libFuzzer's out-of-memory report. The scheduled runs
+are said to have failed since 2026-11-02 [S: the run list was not read
+here, only the logs and reproducers of 2026-12-14]. Both reproduced on
+2026-12-18 from the CI reproducers (Linux x86-64, Clang 18.1.3,
+`run_bridge.sh`'s build), each with its one input. Both are gaps of the
+harness, class (c) for the product: in both the state had no memory cap,
+because the harness had given it none.
+
+- **A core state after `MemoryLimit = 0`** [C], core 5.5.1. The report:
+  `out-of-memory (malloc(6442450945))` after 29 s at 114 MB of RSS, in
+  `str_rep` (`lstrlib.c:160`), `resizebox`, `xlua_core_alloc`
+  (`xlua_core.c:82`), inside a nested `xlua_core_call` from the harness's
+  `host_call`. libFuzzer reports a single `malloc` above `-rss_limit_mb`
+  whether the memory is used or not. gdb at that `realloc`, on the
+  reproducer: `limit = 0`, `unprotected = 0`, `used = 103906`,
+  `refusals = 2` [C]. So the limit was not passed over: there was none.
+  The harness's `h.limits` had set it to 0, which means no limit
+  (`to_limit`, `xlua_core.c:98-105`), and without one the allocator hands
+  every request to `realloc` (`xlua_core.c:71`), as designed
+  (core-luascript.md, section 3.4). The harness picks that value itself:
+  `host_limits` (core preset) and `x_memlimit` (bridge presets) set 0 or
+  any int64 from the pool, and the input's script went on running in that
+  state; a script then asked `string.rep` for 6 GB. No product bug: a host
+  that sets no limit has decided to trust its scripts, and
+  `core_regression.py` runs states without a limit. Fix
+  (`Test/Fuzz/fuzz_bridge.c`): both functions still set the limit the input
+  picked and then replace no limit (0 or less) and limits above 256 MB by
+  256 MB (`FUZZ_MEMORY_LIMIT`, the cap of the plain states); `x_memlimit`
+  does it after the callback's own allocations, which still run in the
+  state as the input left it. A higher `-rss_limit_mb` or
+  `-malloc_limit_mb` would only have moved the size at which the next
+  input fails. After the fix the reproducer runs in 20 ms at 44 MB of peak
+  RSS; it is `Test/Fuzz/corpus/bridge/memory-unlimited-rep`.
+- **LuaJIT states had no memory cap** [C], legacy LuaJIT. The report:
+  `out-of-memory (used: 2540Mb; limit: 2048Mb)` after about 3 minutes; its
+  heap report lists only libFuzzer's own allocations, because LuaJIT takes
+  its memory with `mmap`. It is one input, not growth over many: the
+  reproducer alone reached 2,378 MB [C]. gdb at libFuzzer's limit
+  callback: `memcpy` in `lj_str_new` under `lua_concat`,
+  `luaL_pushresult`, `lj_cf_string_gsub` [C]. The driver's `budgetop`
+  calls `gsub(s, '.', v)` with `s` of up to 2,000 characters and `v` from
+  the pool, and results go back into the pool, so each such call can
+  multiply a string's length by 2,000 and the third makes gigabytes; the
+  trace (`FUZZ_BRIDGE_TRACE=2`) ends with these operations (`n 1714`).
+  That is legitimate Lua. On PUC Lua `fuzz_alloc` refuses it at 256 MB;
+  LuaJIT kept its own allocator (`fuzz_common.h`: under ASan `realloc` can
+  return blocks above 2^47, which GC64 refuses, as in the note above), and
+  xLua's memory limit is PUC Lua only (`xlua_core.c:43`), so nothing
+  bounded a LuaJIT state. Fix (`fuzz_bridge.c`): the harness wraps the
+  state's own allocator (`lua_getallocf`, `lua_setallocf`, as
+  `memory_snapshot_out_of_memory` does) and refuses a growth over 256 MB;
+  the count starts at LuaJIT's `gc.total` (`LUA_GCCOUNT`). It puts
+  LuaJIT's allocator back before `lua_close`, because `close_state` frees
+  the arena only for that allocator (`lj_state.c:239-243`). After the fix
+  the reproducer runs in 760 ms at 244 MB of peak RSS; it is
+  `Test/Fuzz/corpus/bridge/gsub-result-growth`. The "ERROR in finalizer"
+  lines before the CI report are the expected output described above; the
+  reproducer alone prints none.
+
+Checks after the fixes (2026-12-18, Linux x86-64, 4 cores, 16 GB, Clang
+18.1.3; `run_bridge.sh 300` with `FUZZ_JOBS=4 FUZZ_RSS_MB=2048
+FUZZ_MERGE=1`, as the weekly job sets them, from the seeds). Peak RSS is
+the largest `VmHWM` of any one libFuzzer process, read every 5 s, so a
+peak in a process's last seconds can be missed; libFuzzer's limit is per
+process.
+
+| Configuration | Fuzzing time | Runs | Reports | Peak RSS, one process | Peak RSS, all five |
+|---|---|---|---|---|---|
+| legacy LuaJIT | 300 s | 51,430 | 0 | 655 MB | 1,843 MB |
+| core 5.5.1 | 300 s | 32,137 | 0 | 878 MB | 1,907 MB |
+
+Both corpora merged afterwards without a report (1,482 inputs into 1,148
+and 1,699 into 1,125). `run_bridge.sh replay`, 31 seeds with the two new
+ones: pass on legacy 5.5.1, minimal 5.4.9, legacy LuaJIT and core 5.5.1
+(peak RSS 65, 62, 245 and 61 MB). Before the fixes each reproducer gave
+its CI report again on its own configuration [C]. The core preset's
+processes now reach 878 MB, because a state whose input asked for no
+limit runs with 256 MB where it otherwise has 4 MB; the plain PUC Lua
+states of the bridge presets run with the same cap (`fuzz_alloc`).
+
+Not run: a 30-minute run (fork mode's jobs grow to 300 s each there, and
+the RSS growth across runs noted above for LuaJIT is a separate, slower
+effect that these 300 s do not bound), the weekly job's cached corpus,
+arm64, and the other fuzz targets on LuaJIT (`fuzz_i64.c` keeps
+`fuzz_new_state` without a cap; checked below).
+
+**`fuzz_i64` on LuaJIT needs no memory cap** (2026-12-18) [C]. Its LuaJIT
+state has no cap (`fuzz_common.h:68-72`), but no input can make that state
+allocate without bound. The target rejects inputs over 256 bytes
+(`fuzz_i64.c:408`) and never runs the input as Lua code: it passes the two
+halves of the input as strings, numbers and int64 values to the fixed
+`uint64` functions (`fuzz_i64.c:428-458`), and the only chunk it loads is
+the fixed text `local a, b = ... return a .. b` (`fuzz_i64.c:356`). Every
+string it makes is at most 256 bytes plus a 21-character number, so the
+memory one input allocates has a constant bound. The one shared state
+(`fuzz_i64.c:418-423`) ends each input with an empty stack
+(`fuzz_i64.c:460`), and its garbage collector frees what the input made.
+Measured on Linux x86-64 with Clang 18.1.3 and `run.sh`'s LuaJIT build:
+`run.sh replay` passed (9 seeds, peak RSS 34 MB), and `run.sh 120` with
+`FUZZ_JOBS=2` made 670,001 runs with no out-of-memory, timeout or crash.
+One process run over the resulting corpus grew from 35 MB to 68 MB in
+117,368 runs. With `ASAN_OPTIONS=quarantine_size_mb=1` it stayed at 43 MB
+over 100,000 runs, so that growth is ASan's quarantine of the harness's
+freed blocks (256 MB by default), not the Lua state. No change to the
+target.
+
+### Timeout of the core bridge target after the memory caps (2026-12-18)
+
+A 30-minute run of the branch with the caps above (`-fork=4`, 1800 s per
+target) stopped the core 5.5.1 leg after about 12 minutes: `libFuzzer:
+timeout after 28 seconds`, in `traversearray` (`lgc.c:519`) under
+`luaC_step`, `push_copy`, `push_env` (`xlua_core_sandbox.c:234`, `:251`),
+`handle_body`, `xlua_core_handle`, the harness's `handle_ops` and
+`dispatch`, `xlua_core_trampoline`, `str_gsub`. The worker was at unit 799
+with 775 MB of RSS. The reproducer (1,530 bytes) alone runs in 105 ms, and
+the whole CI corpus (1,462 inputs) in one process shows no slow unit [C].
+
+Cause [C]: the core harness did not give an input the same meaning in
+every process. Its `natives` chunk filled the table `N`, which the driver
+indexes with the input's bytes, and sorted it by `tostring(f)`, the
+function's address. Most of these functions are closures on the heap. In a
+new process their addresses rise in the order of creation; once the
+sanitizer's allocator hands out freed blocks again, the order is another
+one in every run, and the same bytes call other functions. A second state
+survived from input to input: `dispatch_count`, a static that salts what
+every host function does and returns. Measured with a copy of the harness
+that prints the order and the time of each run and starts run k with
+`dispatch_count` at k - 1 (Linux x86-64, Clang 18.1.3, `run_bridge.sh`'s
+build flags, the CI reproducer run again and again in one process):
+
+- With `ASAN_OPTIONS=quarantine_size_mb=1` the order of `N` changes at the
+  second run. Run 130 calls `h.strings` 158,737 times (1.0 s), run 247
+  calls `h.call` 286,667 times (14.1 s). In the reproducer's own first run
+  the input makes 4 host calls.
+- With the default quarantine (256 MB) the first slow runs come after some
+  hundred runs: 11.9 s at run 808 (276,229 host calls), 26.9 s at run 1,241
+  (251,496 host calls), both with the memory limit still at 4 MB and a
+  peak under 4 MB. This matches the CI report, unit 799 of a worker with a
+  host function called from `gsub` [S: the worker's order of `N` was not
+  recorded].
+- A run with the same starting `dispatch_count` in a new process is fast
+  (106 ms at 1,240), so the counter alone does not explain it.
+
+The memory caps above did not cause it: the two slowest runs never lifted
+the 4 MB limit. Two other runs had lifted it and used the memory (peaks
+of 255 MB and 186 MB); they took 1.4 s and 1.9 s. No product bug is shown:
+the time went into hundreds of thousands of host calls, which the
+harness's own host functions make expensive (up to 12 handle operations
+in `h.ops`, a nested `xlua_core_call` in `h.call`; about 40 to 110
+microseconds a call under ASan).
+
+Fix (`Test/Fuzz/fuzz_bridge.c`, core variant): `natives` lists the
+functions by name, in the order a new process gave them, so the seeds and
+the corpus keep their meaning, and raises if a library has a function the
+list lacks; `dispatch_count` starts at 0 for every input. Checks [C]: all
+15 seeds and the reproducer make the same number of host calls, end with
+the same status and reach the same peak memory as before, each in a new
+process; the reproducer 250 times in one process with
+`quarantine_size_mb=1` keeps one order and takes 21.5 s in all (86 ms a
+run), where the copy of the old harness had the 14.1 s run. The CI corpus
+in one process: 1,463 runs in 60 s, no unit over 2 s
+(`-report_slow_units=2`). `-fork=2` on that corpus for 150 s: 4,039 runs,
+no report. The reproducer is `Test/Fuzz/corpus/bridge/natives-order`; it
+runs in 7 to 27 ms on legacy 5.5.1, legacy LuaJIT and minimal 5.4.9.
+
+Limits of the proof: the old binary as built, with its own counter, ran
+the reproducer 400 times in one process with the small quarantine in
+47.4 s with no unit over 20 s (the fixed one: 36.2 s), so a slow run needs
+a matching order and counter, and the CI worker's own state was not
+rebuilt. Not run: the core preset on Lua 5.4.9 (if its libraries differ
+from the list, the first input aborts with the message above), four jobs,
+a 30-minute run.
+
+Still open [U]: nothing in the harness bounds the host calls of one input
+except the instruction limit of 3,000,000, and `string.gsub` with a host
+function as its replacement pays one instruction-equivalent per match
+(`lstrlib.c:585`). An input that makes 250,000 calls of `h.call` or `h.ops`
+with the fixed order would take over 20 s again, now with a reproducer
+that reproduces. No such input is known. If one appears, bound the host
+functions' work per input in the harness (a count of dispatches after
+which `dispatch` interrupts the call); do not raise `-timeout`.
+
+### `lua_error` on an empty stack in the C# trampolines (2026-12-18)
+
+Report: CI job "bridge fuzzer (minimal, Lua 5.4.9)" on ce5c16d stopped at
+`lapi.c:1243` (`api_checknelems(L, 1)` in `lua_error`), called from
+`precallC` (`ldo.c:567`) under `luaB_pcall` (`lbaselib.c:481`). The input
+has 1,286 bytes.
+
+Cause, a product bug in `build/xlua_core.c`:
+
+- A C# function reports an error by setting upvalue 2 of its trampoline to
+  true and leaving the error object on the stack (`xlua_csharp_error`,
+  `xlua_csharp_str_error`). The trampolines `csharp_function_wrap` and
+  `csharp_function_wrapper_wrapper` then reset the flag and end with
+  `return lua_error(L);` (lines 621 and 674 at ce5c16d). The compiler turns
+  that into a jump, so the trampoline has no frame in the stack trace.
+- `debug.setupvalue(f, 2, true)` sets the same flag from Lua. When the C#
+  function then returns with an empty stack, `lua_error` has no value to
+  raise.
+- In the crash input [C: gdb on the CI input, the closure under
+  `precallC` is `csharp_function_wrap` with 3 upvalues, upvalue 1 is
+  `fake_7`, 0 values above the function]: the driver made the function
+  with `X.csfunc` (trace line 280), ran `debug.setupvalue` (operation 203,
+  trace line 323) and called it with no arguments, where `fake_7` returns 0
+  (`Test/Fuzz/fuzz_bridge.c:1740`). The harness blocks `debug.setupvalue`
+  on a trampoline for upvalue 1 and below only (`fuzz_bridge.c:359`), so
+  upvalue 2 is in reach, as it is for any script with the `debug` library.
+  The gdb run did not watch the `lua_setupvalue` call itself (its
+  arguments were optimized out); the reduced trigger below is the proof.
+
+Reduced trigger [C], for a C# function `none` that takes and returns
+nothing:
+
+```lua
+debug.setupvalue(none, 2, true)
+pcall(none)
+```
+
+- With `LUA_USE_APICHECK` (Lua 5.4.9, minimal preset, ASan): the assertion
+  at `lapi.c:1243`, on ce5c16d and on main at 4ed74cc [C]. The CI input
+  fails the same way on a main build [C]. `build/xlua_core.c` does not
+  differ between main and ce5c16d, and neither does the harness rule at
+  `fuzz_bridge.c:359`, so the branch `fix/fuzz-bridge-oom` did not cause
+  the bug; the fuzzer found the input there.
+- Without the API checks (Release build of main, Lua 5.4.9) [C]: `pcall`
+  returns false and the function `none` itself as the error object.
+  `lua_error` takes `L->top.p - 1` (`lapi.c:1242`), which is the slot of
+  the running function, so it reads no memory outside the stack; `xpcall`
+  hands the handler the same function (`ldebug.c:839`).
+- LuaJIT [U]: `lua_error` is `lj_err_run` (`lj_err.c:1129`). What it
+  raises from an empty frame was not run or read.
+- Not a defect of this kind: the flag set by `debug.setupvalue` on a call
+  that leaves values on the stack raises the top value. That is a Lua
+  value the script could raise with `error`.
+
+Fix (`build/xlua_core.c`, `raise_recorded_error`, lines 598 to 606): both
+trampolines raise "invalid c# function: the error flag is set without an
+error object" when the stack is empty, and call `lua_error` otherwise. The
+check runs on the error path only. The flag stays an upvalue; moving it
+out of the script's reach would change the protocol with C#.
+
+Checks [C], Linux x86-64, Clang 18, minimal preset, Lua 5.4.9, ASan, UBSan
+and the API checks:
+
+- The CI input, now `Test/Fuzz/corpus/bridge/csfunc-error-flag-setupvalue`:
+  exit 77 with the assertion on the library built from ce5c16d, exit 0 and
+  "the driver finished" on the fixed library, same `fuzz_bridge` binary.
+- `Test/Fuzz/run_bridge.sh replay`: 33 seeds pass.
+- `native_regression.py csharp_functions`, which has the reduced trigger
+  for both trampolines: abort at `lapi.c:1243` on the libraries of ce5c16d
+  and main, pass on the fixed one.
+- `native_regression.py` with every check on the fixed library: pass
+  (`core_host_oom` and the memory snapshot checks skip on this build).
+- Release build of the fixed source: `pcall(none)` gives the new message.
+
+Not run: Lua 5.3.6, 5.5.1 and LuaJIT, the legacy and core presets, the
+managed suite, a fuzz run after the fix.
+
 ## Fixed earlier (for completeness)
 
 From the documents, with their tests: stack room for pushes and type

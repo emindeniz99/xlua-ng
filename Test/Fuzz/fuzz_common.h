@@ -67,7 +67,8 @@ static lua_State *fuzz_new_state(void) {
     fuzz_hook_calls = 0;
 #if LUA_VERSION_NUM == 501
     /* LuaJIT (GC64) needs its objects below 2^47, which the sanitizer heap
-     * does not promise, so it keeps its own allocator and has no memory cap. */
+     * does not promise, so it keeps its own allocator and has no memory cap
+     * (fuzz_bridge.c wraps that allocator with the cap). */
     L = luaL_newstate();
 #elif LUA_VERSION_NUM >= 505
     L = lua_newstate(fuzz_alloc, &fuzz_alloc_state, 0); /* fixed seed: reproducible */
