@@ -1335,7 +1335,27 @@ Not run: a 30-minute run (fork mode's jobs grow to 300 s each there, and
 the RSS growth across runs noted above for LuaJIT is a separate, slower
 effect that these 300 s do not bound), the weekly job's cached corpus,
 arm64, and the other fuzz targets on LuaJIT (`fuzz_i64.c` keeps
-`fuzz_new_state` without a cap).
+`fuzz_new_state` without a cap; checked below).
+
+**`fuzz_i64` on LuaJIT needs no memory cap** (2026-12-18) [C]. Its LuaJIT
+state has no cap (`fuzz_common.h:68-72`), but no input can make that state
+allocate without bound. The target rejects inputs over 256 bytes
+(`fuzz_i64.c:408`) and never runs the input as Lua code: it passes the two
+halves of the input as strings, numbers and int64 values to the fixed
+`uint64` functions (`fuzz_i64.c:428-458`), and the only chunk it loads is
+the fixed text `local a, b = ... return a .. b` (`fuzz_i64.c:356`). Every
+string it makes is at most 256 bytes plus a 21-character number, so the
+memory one input allocates has a constant bound. The one shared state
+(`fuzz_i64.c:418-423`) ends each input with an empty stack
+(`fuzz_i64.c:460`), and its garbage collector frees what the input made.
+Measured on Linux x86-64 with Clang 18.1.3 and `run.sh`'s LuaJIT build:
+`run.sh replay` passed (9 seeds, peak RSS 34 MB), and `run.sh 120` with
+`FUZZ_JOBS=2` made 670,001 runs with no out-of-memory, timeout or crash.
+One process run over the resulting corpus grew from 35 MB to 68 MB in
+117,368 runs. With `ASAN_OPTIONS=quarantine_size_mb=1` it stayed at 43 MB
+over 100,000 runs, so that growth is ASan's quarantine of the harness's
+freed blocks (256 MB by default), not the Lua state. No change to the
+target.
 
 ## Fixed earlier (for completeness)
 
