@@ -7,6 +7,20 @@ name: Windows host checks
 # - Lua errors raised while C# callbacks are on the stack, on LuaJIT for Win64, whose errors
 #   unwind with SEH (CaseErrorsThroughCSharpCallbacks).
 on:
+  # Pushes to main run it too (since 2026-12-18): a test pushed to main without a pull
+  # request failed here for seven weeks before a pull request ran this workflow again.
+  push:
+    branches: [main]
+    paths:
+      - 'build/**'
+      - 'Assets/XLua/**'
+      - '!Assets/XLua/Doc/**'
+      - 'General/**'
+      - 'Test/UnitTest/**'
+      - 'Test/Native/**'
+      - 'Tools/presets.py'
+      - '.github/scripts/install-mono-windows.ps1'
+      - '.github/workflows/windows-host.yml'
   pull_request:
     # Everything the jobs read (.github/CI.md, "Path filters"): the native sources, the C#
     # that run_managed.py compiles (General/vs2013 lists Assets/XLua/Src, Assets/XLua/Core,
@@ -27,8 +41,8 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run. Manual runs get a group of their own
-# (the run id), so they are neither cancelled nor queued behind each other.
+# A new push to a pull request cancels its older run. Runs on main and manual runs get a
+# group of their own (the run id), so they are neither cancelled nor queued behind each other.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
