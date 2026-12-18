@@ -983,7 +983,11 @@ namespace Coverage
                 expectEqual(false, plain.Get<string, bool>("f"), "false");
                 expect(plain.ContainsKey("f"), "false is a value");
                 expectEqual("two", plain.Get<int, string>(2), "a present int key");
-                expectEqual("nul key", plain.Get<string, string>("n\0ul"), "a key with a NUL");
+                // NATIVE_LUA_PUSHSTRING pushes the key with lua_pushstring, which
+                // ends it at the first NUL (CaseUtf8EmbeddedNul): the key that
+                // reaches Lua is "n", which the table does not have.
+                expectEqual(BridgeHardening.Defines.NativeLuaPushString() ? null : "nul key",
+                    plain.Get<string, string>("n\0ul"), "a key with a NUL");
                 expectEqual("accent", plain.Get<string, string>("\u00e9"), "a key that is not ASCII");
                 expectEqual(null, plain.Get<string, string>("missing"), "a missing key, no metatable");
                 expect(!plain.ContainsKey("missing") && !plain.ContainsKey(3), "ContainsKey of missing keys");
