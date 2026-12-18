@@ -1337,6 +1337,82 @@ effect that these 300 s do not bound), the weekly job's cached corpus,
 arm64, and the other fuzz targets on LuaJIT (`fuzz_i64.c` keeps
 `fuzz_new_state` without a cap).
 
+### Timeout of the core bridge target after the memory caps (2026-12-18)
+
+A 30-minute run of the branch with the caps above (`-fork=4`, 1800 s per
+target) stopped the core 5.5.1 leg after about 12 minutes: `libFuzzer:
+timeout after 28 seconds`, in `traversearray` (`lgc.c:519`) under
+`luaC_step`, `push_copy`, `push_env` (`xlua_core_sandbox.c:234`, `:251`),
+`handle_body`, `xlua_core_handle`, the harness's `handle_ops` and
+`dispatch`, `xlua_core_trampoline`, `str_gsub`. The worker was at unit 799
+with 775 MB of RSS. The reproducer (1,530 bytes) alone runs in 105 ms, and
+the whole CI corpus (1,462 inputs) in one process shows no slow unit [C].
+
+Cause [C]: the core harness did not give an input the same meaning in
+every process. Its `natives` chunk filled the table `N`, which the driver
+indexes with the input's bytes, and sorted it by `tostring(f)`, the
+function's address. Most of these functions are closures on the heap. In a
+new process their addresses rise in the order of creation; once the
+sanitizer's allocator hands out freed blocks again, the order is another
+one in every run, and the same bytes call other functions. A second state
+survived from input to input: `dispatch_count`, a static that salts what
+every host function does and returns. Measured with a copy of the harness
+that prints the order and the time of each run and starts run k with
+`dispatch_count` at k - 1 (Linux x86-64, Clang 18.1.3, `run_bridge.sh`'s
+build flags, the CI reproducer run again and again in one process):
+
+- With `ASAN_OPTIONS=quarantine_size_mb=1` the order of `N` changes at the
+  second run. Run 130 calls `h.strings` 158,737 times (1.0 s), run 247
+  calls `h.call` 286,667 times (14.1 s). In the reproducer's own first run
+  the input makes 4 host calls.
+- With the default quarantine (256 MB) the first slow runs come after some
+  hundred runs: 11.9 s at run 808 (276,229 host calls), 26.9 s at run 1,241
+  (251,496 host calls), both with the memory limit still at 4 MB and a
+  peak under 4 MB. This matches the CI report, unit 799 of a worker with a
+  host function called from `gsub` [S: the worker's order of `N` was not
+  recorded].
+- A run with the same starting `dispatch_count` in a new process is fast
+  (106 ms at 1,240), so the counter alone does not explain it.
+
+The memory caps above did not cause it: the two slowest runs never lifted
+the 4 MB limit. Two other runs had lifted it and used the memory (peaks
+of 255 MB and 186 MB); they took 1.4 s and 1.9 s. No product bug is shown:
+the time went into hundreds of thousands of host calls, which the
+harness's own host functions make expensive (up to 12 handle operations
+in `h.ops`, a nested `xlua_core_call` in `h.call`; about 40 to 110
+microseconds a call under ASan).
+
+Fix (`Test/Fuzz/fuzz_bridge.c`, core variant): `natives` lists the
+functions by name, in the order a new process gave them, so the seeds and
+the corpus keep their meaning, and raises if a library has a function the
+list lacks; `dispatch_count` starts at 0 for every input. Checks [C]: all
+15 seeds and the reproducer make the same number of host calls, end with
+the same status and reach the same peak memory as before, each in a new
+process; the reproducer 250 times in one process with
+`quarantine_size_mb=1` keeps one order and takes 21.5 s in all (86 ms a
+run), where the copy of the old harness had the 14.1 s run. The CI corpus
+in one process: 1,463 runs in 60 s, no unit over 2 s
+(`-report_slow_units=2`). `-fork=2` on that corpus for 150 s: 4,039 runs,
+no report. The reproducer is `Test/Fuzz/corpus/bridge/natives-order`; it
+runs in 7 to 27 ms on legacy 5.5.1, legacy LuaJIT and minimal 5.4.9.
+
+Limits of the proof: the old binary as built, with its own counter, ran
+the reproducer 400 times in one process with the small quarantine in
+47.4 s with no unit over 20 s (the fixed one: 36.2 s), so a slow run needs
+a matching order and counter, and the CI worker's own state was not
+rebuilt. Not run: the core preset on Lua 5.4.9 (if its libraries differ
+from the list, the first input aborts with the message above), four jobs,
+a 30-minute run.
+
+Still open [U]: nothing in the harness bounds the host calls of one input
+except the instruction limit of 3,000,000, and `string.gsub` with a host
+function as its replacement pays one instruction-equivalent per match
+(`lstrlib.c:585`). An input that makes 250,000 calls of `h.call` or `h.ops`
+with the fixed order would take over 20 s again, now with a reproducer
+that reproduces. No such input is known. If one appears, bound the host
+functions' work per input in the harness (a count of dispatches after
+which `dispatch` interrupts the call); do not raise `-timeout`.
+
 ## Fixed earlier (for completeness)
 
 From the documents, with their tests: stack room for pushes and type
