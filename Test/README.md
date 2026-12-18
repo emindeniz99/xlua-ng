@@ -1938,7 +1938,10 @@ Lua 5.3.6 before the `OP_SHR` patch, UBSan's "negation of
 seeds of the extended operations (below), and since 2026-12-18 the two
 out-of-memory inputs of the weekly run of 2026-12-14, not reduced
 (`memory-unlimited-rep` from core 5.5.1 and `gsub-result-growth` from legacy
-LuaJIT; crash-inventory.md, "Out-of-memory reports of the weekly run"). Every native-build replays them on
+LuaJIT; crash-inventory.md, "Out-of-memory reports of the weekly run") and `natives-order` (the
+timeout input of core 5.5.1 of the same day: the core harness sorted its natives by address, so an
+input meant something else late in a process; crash-inventory.md, "Timeout of the core bridge
+target"). Every native-build replays them on
 legacy 5.5.1 and LuaJIT, and since 2026-10-28 on legacy 5.3.6 and minimal
 5.4.9 too, where three of the reproducers came from.
 It runs for 60 seconds in every native-build (`sanitizers` job, legacy,
