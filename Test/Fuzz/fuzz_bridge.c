@@ -2752,14 +2752,31 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static const char *const names[] = {"h.echo", "h.where", "h.error", "h.argerror", "h.typeerror", "h.memerr",
                                         "h.status", "h.count", "h.handles", "h.yield", "h.ops", "h.strings",
                                         "h.limits", "h.call"};
-    /* the extended inputs also call load (with a reader function: core_reader) and require */
+    /* the extended inputs also call load (with a reader function: core_reader) and require.
+     * The natives are listed by name, in the order their addresses have in a new
+     * process, which the seeds were written for. Until 2026-12-18 the list was
+     * sorted by tostring(f), an address: after a few hundred inputs in one process
+     * the sanitizer's allocator hands out freed blocks again, the order changed,
+     * and the same bytes called other functions than in the reproducer's own run. */
     static const char natives[] =
         "local ext = ...\n"
+        "local libs, n = {h = h, buffer = buffer, coroutine = coroutine}, 0\n"
         "N = {}\n"
-        "for _, lib in ipairs({h, buffer, coroutine}) do\n"
-        "  if type(lib) == 'table' then for _, f in pairs(lib) do N[#N + 1] = f end end\n"
+        "for lib, name in ('buffer.create buffer.fromstring buffer.tostring buffer.len buffer.readi8 buffer.readu8 '\n"
+        "    .. 'buffer.readi16 buffer.readu16 buffer.readi32 buffer.readu32 buffer.readf32 buffer.readf64 '\n"
+        "    .. 'buffer.readi64 buffer.writei64 buffer.isbuffer buffer.writei8 buffer.writeu8 buffer.writei16 '\n"
+        "    .. 'buffer.writeu16 buffer.writei32 buffer.writeu32 buffer.writef32 buffer.writef64 buffer.readstring '\n"
+        "    .. 'buffer.writestring buffer.copy buffer.fill coroutine.close h.echo h.where h.error h.argerror '\n"
+        "    .. 'h.typeerror h.memerr h.status h.count h.handles h.yield h.ops h.strings h.limits h.call '\n"
+        "    .. 'coroutine.create coroutine.running coroutine.status coroutine.yield coroutine.isyieldable '\n"
+        "    .. 'coroutine.resume coroutine.wrap'):gmatch('(%a+)%.(%w+)') do\n"
+        "  local f = type(libs[lib]) == 'table' and libs[lib][name]\n"
+        "  if f then N[#N + 1] = f end\n"
         "end\n"
-        "table.sort(N, function(a, b) return tostring(a) < tostring(b) end)\n"
+        "for _, lib in pairs(libs) do\n"
+        "  if type(lib) == 'table' then for _ in pairs(lib) do n = n + 1 end end\n"
+        "end\n"
+        "if n ~= #N then error('fuzz_bridge: a library function is missing from the list of natives') end\n"
         "if ext then N[#N + 1] = load; N[#N + 1] = require end\n";
     xlua_core_config cfg;
     xlua_core_call_t c;
@@ -2799,6 +2816,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         abort();
     }
     core_instruction_limit = mode == 2 ? 300000 : 3000000;
+    dispatch_count = 0; /* the host functions' salt: the same for an input in every process */
     memset(&c, 0, sizeof(c));
     memset(args, 0, sizeof(args));
     args[0].type = XLUA_T_BOOL;
