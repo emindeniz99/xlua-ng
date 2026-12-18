@@ -1424,14 +1424,68 @@ rebuilt. Not run: the core preset on Lua 5.4.9 (if its libraries differ
 from the list, the first input aborts with the message above), four jobs,
 a 30-minute run.
 
-Still open [U]: nothing in the harness bounds the host calls of one input
-except the instruction limit of 3,000,000, and `string.gsub` with a host
-function as its replacement pays one instruction-equivalent per match
-(`lstrlib.c:585`). An input that makes 250,000 calls of `h.call` or `h.ops`
-with the fixed order would take over 20 s again, now with a reproducer
-that reproduces. No such input is known. If one appears, bound the host
-functions' work per input in the harness (a count of dispatches after
-which `dispatch` interrupts the call); do not raise `-timeout`.
+### Host-call budget of the core bridge target (2026-12-18)
+
+The section above left one gap: the instruction limit of 3,000,000 was
+the only bound on the host calls of one input, and `string.gsub` with a
+host function as its replacement charges the C budget once per
+`BUDGET_TICK` (4,096) match steps (`build/lua-5.5.1/src/lstrlib.c:34`,
+`:585`), so host
+calls are close to free for the limit.
+
+An input that uses the gap [C]: `Test/Fuzz/corpus/bridge/host-call-budget`
+(154 bytes, written by hand, an extended input of mode 0). It puts
+`h.ops` into the pool (`make`, `k == 17`) and runs the driver's `budgetop`
+30 times with `k == 0`, which is `string.gsub(('a'):rep(20000), '.', h.ops)`
+(`Test/Fuzz/fuzz_bridge.c:465`, `:469`). On the harness of the parent
+commit (ce5c16d) it makes 480,000 host calls and ends with status 4 after
+49.0 s with `-timeout=300`; with `-timeout=20` libFuzzer reports `timeout
+after 21 seconds` (exit 70). That is 102 microseconds a host call in the
+harness's own `handle_ops`, no product bug.
+
+Fix (`Test/Fuzz/fuzz_bridge.c`, core variant): `dispatch` calls
+`xlua_core_interrupt` once `dispatch_count` is above
+`FUZZ_HOST_CALL_BUDGET`, 20,000 (`:2683`, `:2691`), and the harness accepts
+`XLUA_INTERRUPTED` from an input that is not extended when the count
+passed the budget (`:2885`). The budget comes from two measurements [C]:
+the largest count of host calls is 41 among the 16 seeds and 4,397 among
+the 1,462 inputs of the CI corpus of the timeout above.
+
+Checks [C] (Linux x86-64, Clang, `run_bridge.sh`'s flags, core Lua 5.5.1,
+a copy of the harness that prints `dispatch_count` and the status):
+
+- The seed with the fix: 20,001 host calls, status 12
+  (`XLUA_INTERRUPTED`), 1.0 s. The first `gsub` ends at call 20,000, the
+  interrupt comes at the first call of the second `gsub`, and that loop
+  makes no call after it.
+- All 16 older seeds give the same status and the same count before and
+  after, each in a new process.
+- The CI corpus in one process with the fix: 1,462 inputs in 52 s, exit 0,
+  no input reaches the budget.
+- The interrupt does not reach the next input: the seed, `ext-checked` and
+  `natives-order` in one process give 20,001 calls with status 12, then 4
+  calls with status 0 and 4 calls with status 2, as each does alone; the
+  same with `natives-order` first.
+- A build with `-DFUZZ_HOST_CALL_BUDGET=3`: the seed stops at call 4,
+  inside the first `gsub`, with status 12. An input that is not extended
+  (10 calls of `h.echo` through the driver's operation 15, status 0 on the
+  old harness) stops at call 4 with status 12 and exit 0, which is the
+  new branch at `:2885`. This input is not a seed: without the extended
+  operations no `budgetop` exists, and no input of that kind that reaches
+  20,000 calls is known [U].
+
+- `run_bridge.sh replay` on core 5.5.1 with the fix: 33 seeds (the 17
+  committed ones and the 16 random ones), exit 0, 2.3 s.
+- The seed alone on the other targets, each built with `run_bridge.sh
+  build`: core 5.4.9 0.95 s, legacy 5.5.1, legacy 5.3.6, legacy LuaJIT and
+  minimal 5.4.9 under 0.05 s each, exit 0 everywhere. The bytes mean
+  other operations there.
+
+Not run [U]: a fuzz run with the budget, and the older seeds and the CI
+corpus on any target but core 5.5.1. The legacy and minimal harnesses
+have no host-call budget and were not changed. The status 4 of the old
+run is `XLUA_ERRMEM` (`build/xlua_core.h:92`); why the old run ends with
+it after 480,000 of the 600,000 calls was not examined.
 
 ## Fixed earlier (for completeness)
 
