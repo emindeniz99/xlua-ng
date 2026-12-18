@@ -1384,6 +1384,15 @@ static int x_memlimit(lua_State *L) {
     if (kb > 1) {
         lua_concat(L, kb);
     }
+    /* No script runs without a cap. Unlimited (0 or less) and limits above the
+     * harness's cap hold for the allocations above only: with no limit the
+     * allocator passes any request on to realloc, as documented, and a script
+     * then asked for 6 GB in one string.rep, which libFuzzer reports as
+     * out-of-memory (2026-12-14, the core preset's h.limits). */
+    if (r && (bytes <= 0 || bytes > (int64_t)FUZZ_MEMORY_LIMIT)) {
+        xlua_core_set_memory_limit(L, (int64_t)FUZZ_MEMORY_LIMIT);
+        core_memory_limit = (int64_t)FUZZ_MEMORY_LIMIT;
+    }
     lua_settop(L, 2);
     lua_pushinteger(L, r);
     return 1;
@@ -2378,6 +2387,17 @@ static int64_t host_limits(lua_State *L, unsigned s, const xlua_core_frame *f) {
             abort();
         }
         core_memory_limit = bytes > 0 ? bytes : 0;
+        /* No script runs without a cap: unlimited (0 or less) and limits above
+         * the harness's cap are set, as LuaScript.MemoryLimit sets them, and then
+         * replaced by the cap. With no limit the allocator passes any request on
+         * to realloc, as documented, and a script then asked for 6 GB in one
+         * string.rep, which libFuzzer reports as out-of-memory (2026-12-14). */
+        if (bytes <= 0 || bytes > (int64_t)FUZZ_MEMORY_LIMIT) {
+            if (xlua_core_set_memory_limit(L, (int64_t)FUZZ_MEMORY_LIMIT) != 1) {
+                abort();
+            }
+            core_memory_limit = (int64_t)FUZZ_MEMORY_LIMIT;
+        }
         break;
     }
     case 4:
