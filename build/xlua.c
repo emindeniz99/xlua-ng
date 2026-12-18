@@ -1354,6 +1354,15 @@ typedef struct {
 	char data[1];
 } CSharpStruct;
 
+/* C# passes the data size as a uint (LuaDLLBridge.cs, xlua_pushstruct) and
+ * then packs that many bytes from offset 0 of data (ObjectTranslator.cs,
+ * PushDecimal: 16 bytes). The push functions allocate the size plus
+ * sizeof(int) + sizeof(unsigned int), so data must start right after the two
+ * header fields. */
+_Static_assert(sizeof(unsigned int) == 4, "CSharpStruct.len holds the 32-bit uint size C# passes to xlua_pushstruct");
+_Static_assert(offsetof(CSharpStruct, data) == sizeof(int) + sizeof(unsigned int),
+               "CSharpStruct.data must follow the header, or the allocation misses the bytes C# packs");
+
 LUA_API void *xlua_pushstruct(lua_State *L, unsigned int size, int meta_ref) {
 	CSharpStruct *css = (CSharpStruct *)new_userdata(L, size + sizeof(int) + sizeof(unsigned int));
 	css->fake_id = -1;
@@ -1664,6 +1673,15 @@ typedef struct tagDEC {
     int         Hi32;
     uint64_t    Lo64;
 } DECIMAL;
+
+/* xlua_pack_decimal copies the 16 bytes of a C# decimal (LuaDLLBridge.cs,
+ * ref decimal) into the 16-byte block PushDecimal asks for, and
+ * CopyByValue.UnPack rebuilds the decimal from the scale, sign, Hi32 and Lo64
+ * read through this struct. */
+_Static_assert(sizeof(DECIMAL) == 16, "DECIMAL must be the 16 bytes of a C# decimal");
+_Static_assert(offsetof(DECIMAL, scale) == 2 && offsetof(DECIMAL, sign) == 3
+               && offsetof(DECIMAL, Hi32) == 4 && offsetof(DECIMAL, Lo64) == 8,
+               "DECIMAL fields must sit where a C# decimal keeps them");
 
 LUALIB_API int xlua_unpack_decimal(void *p, int offset, uint8_t *scale, uint8_t *sign, int *hi32, uint64_t *lo64) {
 	CSharpStruct *css = (CSharpStruct *)p;
