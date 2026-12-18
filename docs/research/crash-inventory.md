@@ -1247,6 +1247,96 @@ under ASan on LuaJIT when run without it (515 tests in each of two modes).
 The check now wraps the state's own allocator instead (2026-10-28, below),
 and `sanitize.sh` passes on LuaJIT.
 
+### Out-of-memory reports of the weekly run (2026-12-14)
+
+The scheduled run of `analysis.yml`'s `fuzz-bridge` job of 2026-12-14
+(30 minutes, `-fork=4`, `-rss_limit_mb=2048`, Linux x86-64) stopped two
+configurations with libFuzzer's out-of-memory report. The scheduled runs
+are said to have failed since 2026-11-02 [S: the run list was not read
+here, only the logs and reproducers of 2026-12-14]. Both reproduced on
+2026-12-18 from the CI reproducers (Linux x86-64, Clang 18.1.3,
+`run_bridge.sh`'s build), each with its one input. Both are gaps of the
+harness, class (c) for the product: in both the state had no memory cap,
+because the harness had given it none.
+
+- **A core state after `MemoryLimit = 0`** [C], core 5.5.1. The report:
+  `out-of-memory (malloc(6442450945))` after 29 s at 114 MB of RSS, in
+  `str_rep` (`lstrlib.c:160`), `resizebox`, `xlua_core_alloc`
+  (`xlua_core.c:82`), inside a nested `xlua_core_call` from the harness's
+  `host_call`. libFuzzer reports a single `malloc` above `-rss_limit_mb`
+  whether the memory is used or not. gdb at that `realloc`, on the
+  reproducer: `limit = 0`, `unprotected = 0`, `used = 103906`,
+  `refusals = 2` [C]. So the limit was not passed over: there was none.
+  The harness's `h.limits` had set it to 0, which means no limit
+  (`to_limit`, `xlua_core.c:98-105`), and without one the allocator hands
+  every request to `realloc` (`xlua_core.c:71`), as designed
+  (core-luascript.md, section 3.4). The harness picks that value itself:
+  `host_limits` (core preset) and `x_memlimit` (bridge presets) set 0 or
+  any int64 from the pool, and the input's script went on running in that
+  state; a script then asked `string.rep` for 6 GB. No product bug: a host
+  that sets no limit has decided to trust its scripts, and
+  `core_regression.py` runs states without a limit. Fix
+  (`Test/Fuzz/fuzz_bridge.c`): both functions still set the limit the input
+  picked and then replace no limit (0 or less) and limits above 256 MB by
+  256 MB (`FUZZ_MEMORY_LIMIT`, the cap of the plain states); `x_memlimit`
+  does it after the callback's own allocations, which still run in the
+  state as the input left it. A higher `-rss_limit_mb` or
+  `-malloc_limit_mb` would only have moved the size at which the next
+  input fails. After the fix the reproducer runs in 20 ms at 44 MB of peak
+  RSS; it is `Test/Fuzz/corpus/bridge/memory-unlimited-rep`.
+- **LuaJIT states had no memory cap** [C], legacy LuaJIT. The report:
+  `out-of-memory (used: 2540Mb; limit: 2048Mb)` after about 3 minutes; its
+  heap report lists only libFuzzer's own allocations, because LuaJIT takes
+  its memory with `mmap`. It is one input, not growth over many: the
+  reproducer alone reached 2,378 MB [C]. gdb at libFuzzer's limit
+  callback: `memcpy` in `lj_str_new` under `lua_concat`,
+  `luaL_pushresult`, `lj_cf_string_gsub` [C]. The driver's `budgetop`
+  calls `gsub(s, '.', v)` with `s` of up to 2,000 characters and `v` from
+  the pool, and results go back into the pool, so each such call can
+  multiply a string's length by 2,000 and the third makes gigabytes; the
+  trace (`FUZZ_BRIDGE_TRACE=2`) ends with these operations (`n 1714`).
+  That is legitimate Lua. On PUC Lua `fuzz_alloc` refuses it at 256 MB;
+  LuaJIT kept its own allocator (`fuzz_common.h`: under ASan `realloc` can
+  return blocks above 2^47, which GC64 refuses, as in the note above), and
+  xLua's memory limit is PUC Lua only (`xlua_core.c:43`), so nothing
+  bounded a LuaJIT state. Fix (`fuzz_bridge.c`): the harness wraps the
+  state's own allocator (`lua_getallocf`, `lua_setallocf`, as
+  `memory_snapshot_out_of_memory` does) and refuses a growth over 256 MB;
+  the count starts at LuaJIT's `gc.total` (`LUA_GCCOUNT`). It puts
+  LuaJIT's allocator back before `lua_close`, because `close_state` frees
+  the arena only for that allocator (`lj_state.c:239-243`). After the fix
+  the reproducer runs in 760 ms at 244 MB of peak RSS; it is
+  `Test/Fuzz/corpus/bridge/gsub-result-growth`. The "ERROR in finalizer"
+  lines before the CI report are the expected output described above; the
+  reproducer alone prints none.
+
+Checks after the fixes (2026-12-18, Linux x86-64, 4 cores, 16 GB, Clang
+18.1.3; `run_bridge.sh 300` with `FUZZ_JOBS=4 FUZZ_RSS_MB=2048
+FUZZ_MERGE=1`, as the weekly job sets them, from the seeds). Peak RSS is
+the largest `VmHWM` of any one libFuzzer process, read every 5 s, so a
+peak in a process's last seconds can be missed; libFuzzer's limit is per
+process.
+
+| Configuration | Fuzzing time | Runs | Reports | Peak RSS, one process | Peak RSS, all five |
+|---|---|---|---|---|---|
+| legacy LuaJIT | 300 s | 51,430 | 0 | 655 MB | 1,843 MB |
+| core 5.5.1 | 300 s | 32,137 | 0 | 878 MB | 1,907 MB |
+
+Both corpora merged afterwards without a report (1,482 inputs into 1,148
+and 1,699 into 1,125). `run_bridge.sh replay`, 31 seeds with the two new
+ones: pass on legacy 5.5.1, minimal 5.4.9, legacy LuaJIT and core 5.5.1
+(peak RSS 65, 62, 245 and 61 MB). Before the fixes each reproducer gave
+its CI report again on its own configuration [C]. The core preset's
+processes now reach 878 MB, because a state whose input asked for no
+limit runs with 256 MB where it otherwise has 4 MB; the plain PUC Lua
+states of the bridge presets run with the same cap (`fuzz_alloc`).
+
+Not run: a 30-minute run (fork mode's jobs grow to 300 s each there, and
+the RSS growth across runs noted above for LuaJIT is a separate, slower
+effect that these 300 s do not bound), the weekly job's cached corpus,
+arm64, and the other fuzz targets on LuaJIT (`fuzz_i64.c` keeps
+`fuzz_new_state` without a cap).
+
 ## Fixed earlier (for completeness)
 
 From the documents, with their tests: stack room for pushes and type
