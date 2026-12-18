@@ -1180,7 +1180,7 @@ def check_ref_table_access(state):
 def check_ref_table_values(state):
     """xlua_getref_getvalue and _getfieldvalue (LuaTable.Get of a number or a boolean; 2026-10-31):
     the read of xlua_getref_get and _getfield, the value converted as xlua_tointeger64 (conv 1),
-    lua_tonumber (2) or lua_toboolean (3) convert it, or only its type (0), and popped. Every value, key
+    lua_tonumber (2) or lua_toboolean (3) convert it, and popped. Every value, key
     and path (raw, __index, a failing __index) gives what those calls give one after another, the stack
     back at its top, and an error on the top as before; 64-bit integers keep all their bits."""
     I = C.POINTER(C.c_int)
@@ -1261,7 +1261,7 @@ def check_ref_table_values(state):
     keys += [("proxy", ("k%d" % (i + 1)).encode()) for i in range(len(values))]  # __index under lua_pcall
     keys += [("vals", len(values) + 1), ("named", b"missing"), ("proxy", b"missing"), ("proxy", b"bad")]
     for table, key in keys:
-        for conv in range(4):
+        for conv in range(1, 4):
             want, got = reference(table, key, conv), one_call(table, key, conv)
             assert all(same(x, y) for x, y in zip(want, got)), (table, key, conv, want, got)
             checked += 1
@@ -1279,7 +1279,7 @@ def check_ref_table_values(state):
     for ref in refs.values():
         lib.luaL_unref(state, REGISTRY, ref)
     run(state, "vals, named, proxy = nil")
-    assert checked == len(keys) * 4
+    assert checked == len(keys) * 3
 
 
 def check_protected_helpers(state):

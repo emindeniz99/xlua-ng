@@ -1143,7 +1143,8 @@ namespace Lib
         foreach (var t in new[] { "Game_V3_", "Game_Mixed_", "Game_Tabled_", "Game_Mode_", "Lib_LibVec_", "Lib_LibOther_" })
             Assert.True(player.Contains("Structs.Get_" + t), "Player reads " + t + " through Structs");
         Assert.True(player.Contains("Structs.Push_Game_V3_") && player.Contains("Structs.Update_Game_Mixed_"), "V3 is pushed and Mixed updated without boxing");
-        Assert.True(player.Contains("Structs.Get_Game_Named_") && player.Contains("translator.Push(L, gen_ret)"), "Named is read from a table and pushed boxed");
+        Assert.True(player.Contains("Structs.Get_Game_Named_") && player.Contains("BindingApi.PushStruct(translator, L, gen_ret)"),
+            "Named is read from a table and pushed boxed, by its static type");
         Assert.True(player.Contains("BindingApi.GetStructArg(translator, L, 6, out _f)"),
             "a GCOptimize enum outside LuaCallCSharp has no generated reader: GetStructArg, which raises for nil (Q34)");
         Assert.True(run.Source(Emitter.BridgesFile).Contains("Structs.Push_Game_V3_"), "delegate bridges push without boxing too");
@@ -2117,6 +2118,42 @@ namespace Game
         Assert.Equal(3, strict, "GetStructArg for Read(p), the Field setter and Day(d):\n" + all);
         Assert.True(all.Contains("BindingApi.StructExpected(L, index, typeof("), "the packed HitInfo reader raises StructExpected");
         Assert.True(all.Contains("Structs.Get_"), "Hit(h) keeps the generated HitInfo reader");
+    }
+
+    // A struct the generator knows statically and has no pusher for is pushed
+    // with BindingApi.PushStruct<T>, not translator.Push(object): Push(object)
+    // calls GetType() on the boxed value, which IL2CPP looks up under a lock,
+    // 4.6% of struct_boxed_pass on the xlua16k emulator (2026-10-31,
+    // docs/research/benchmark-vs-moonsharp-ng.md). If the generator went back
+    // to the boxed call, every struct return would pay that lookup again with
+    // no test failing, since Lua sees the same userdata either way. Enums keep
+    // Push (it caches their userdata), Nullable<S> keeps PushAny (null is nil)
+    // and a GCOptimize struct keeps its generated pusher.
+    public static void StructResultsPushByStaticType()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    public struct Plain { public int X; }
+    [GCOptimize] public struct Packed { public float x, y; }
+    [LuaCallCSharp] public class User
+    {
+        public static Plain Make() { return default(Plain); }
+        public static void Out(out Plain p) { p = default(Plain); }
+        public static Plain Field;
+        public static Plain? Maybe() { return null; }
+        public static System.DayOfWeek Day() { return 0; }
+        public static Packed Pack() { return default(Packed); }
+    }
+}");
+        Assert.Diagnostics(run);
+        Assert.Compiles(run);
+        string all = string.Join("\n", run.Result.GeneratedSources.Select(s => s.SourceText.ToString()));
+        int typed = all.Split(new[] { "BindingApi.PushStruct(translator, L, " }, StringSplitOptions.None).Length - 1;
+        Assert.Equal(3, typed, "PushStruct for Make(), Out(out p) and the Field getter:\n" + all);
+        Assert.True(all.Contains("translator.PushAny(L, gen_ret)"), "Maybe() keeps PushAny:\n" + all);
+        Assert.True(all.Contains("translator.Push(L, gen_ret)"), "Day() keeps the boxed Push, which caches enum userdata:\n" + all);
+        Assert.True(all.Contains("Structs.Push_Game_Packed_"), "Pack() keeps the GCOptimize pusher:\n" + all);
     }
 
     // Owner decisions Q59 and Q62 of 2026-10-28: a Nullable<S> argument of a

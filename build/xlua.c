@@ -701,12 +701,13 @@ LUA_API int xlua_getref_getfield(lua_State *L, int ref, const char *key, int len
 /* LuaTable.Get of a number or a boolean (LuaTable.cs ScalarRead): the read of
  * xlua_getref_get or xlua_getref_getfield, the value converted as conv says
  * and popped, so one P/Invoke does what three did (the read, the conversion
- * and lua_settop; 2026-10-31). conv: 0 the type only (no caller: for
- * ContainsKey it measured slower than the read and lua_settop); 1
- * value_to_integer's value with *valid its result, as
- * xlua_tointeger64 gives them; 2 lua_tonumber's double, as its bits; 3
- * lua_toboolean. Returns the value's type with the stack at *top, or -1 with
- * the error object on the top, as xlua_getref_get. */
+ * and lua_settop; 2026-10-31). conv: 1 value_to_integer's value with *valid
+ * its result, as xlua_tointeger64 gives them; 2 lua_tonumber's double, as its
+ * bits; any other value lua_toboolean (LuaTable.cs passes 3). There is no
+ * type-only mode: for ContainsKey it measured slower than xlua_getref_get and
+ * lua_settop, and was removed on 2026-12-18. Returns the value's type with
+ * the stack at *top, or -1 with the error object on the top, as
+ * xlua_getref_get. */
 static int getref_value(lua_State *L, int type, int conv, int64_t *value, int *valid) {
 	*value = 0;
 	*valid = 1;
@@ -718,7 +719,7 @@ static int getref_value(lua_State *L, int type, int conv, int64_t *value, int *v
 	} else if (conv == 2) {
 		double d = (double)lua_tonumber(L, -1);
 		memcpy(value, &d, sizeof d);
-	} else if (conv == 3) {
+	} else {
 		*value = lua_toboolean(L, -1);
 	}
 	lua_pop(L, 1);

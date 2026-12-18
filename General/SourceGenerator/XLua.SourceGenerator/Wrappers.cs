@@ -1041,6 +1041,11 @@ namespace XLua.SourceGenerator
             if (s != null) return "Structs.Push_" + s.Id + "(translator, L, " + variable + ")";
             if (e.TypeKind == TypeKind.Interface || (e.OriginalDefinition != null && e.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
                 return "translator.PushAny(L, " + variable + ")";
+            // A struct known here: what translator.Push(object) does for it,
+            // without looking up the boxed value's Type (BindingApi.PushStruct).
+            // Enums keep Push, which caches their userdata.
+            if (e.TypeKind == TypeKind.Struct && IsStrictStruct(e))
+                return "global::XLua.Binding.BindingApi.PushStruct(translator, L, " + variable + ")";
             return "translator.Push(L, " + variable + ")";
         }
 
