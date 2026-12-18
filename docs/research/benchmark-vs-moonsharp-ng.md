@@ -1305,9 +1305,9 @@ are gone, and `getref_value` adds 4.2 ns.
 than `xlua_getref_getfield` and `lua_settop` in both sessions; its profile
 shows why: the second P/Invoke's wrapper costs 1.6 ns, `getref_value` with its
 out values 2.9 ns. `ContainsKey` stays as it was; the native functions keep
-`conv` 0 for the type alone. (2026-12-18: `conv` 0 was removed, since
+`conv` 0 for the type alone. (2026-12-18, [C]: `conv` 0 was removed, since
 nothing called it; `getref_value` reads any `conv` other than 1 and 2 as
-`lua_toboolean`.)
+`lua_toboolean`, `build/xlua.c:711`.)
 
 ### All three
 
@@ -1423,10 +1423,13 @@ per-type statics, was 3 KB larger.
   generated wrapper) still boxes it and looks its `Type` up with
   `GetType()`: 4.6% of `struct_boxed_pass` after F1. A generic push with a
   per-type type id would need a source generator change; not done.
-  (2026-12-18: done for source-generated wrappers, which push a struct
-  without a generated pusher through `BindingApi.PushStruct<T>`, with the
-  type id cached per type. Not measured on the emulator or the phone;
-  CodeEmit and the reflection wrappers keep `Push(object)`.)
+  (2026-12-18, [C]: done for source-generated wrappers, which push a
+  struct without a generated pusher through `BindingApi.PushStruct<T>`
+  (`General/SourceGenerator/XLua.SourceGenerator/Wrappers.cs:1048`,
+  `Assets/XLua/Src/Binding.cs:273`), with the type id cached per type
+  (`Assets/XLua/Src/ObjectTranslator.cs:2059`). [U]: the gain, since no run
+  measured it on the emulator or the phone. CodeEmit and the reflection
+  wrappers keep `Push(object)`.)
 - **Lua's finalizers fall behind** a loop that creates userdata as fast as
   it can (F1's profile run, `object_new` on 2026-10-29): memory grows until
   a full collection. Not looked into.
