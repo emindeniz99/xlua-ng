@@ -1941,7 +1941,9 @@ out-of-memory inputs of the weekly run of 2026-12-14, not reduced
 LuaJIT; crash-inventory.md, "Out-of-memory reports of the weekly run") and `natives-order` (the
 timeout input of core 5.5.1 of the same day: the core harness sorted its natives by address, so an
 input meant something else late in a process; crash-inventory.md, "Timeout of the core bridge
-target"). Every native-build replays them on
+target") and `csfunc-error-flag-setupvalue` (the crash input of minimal 5.4.9 of the same day, not
+reduced: `debug.setupvalue` set the error flag of a C# trampoline and the call left the stack empty;
+crash-inventory.md, "`lua_error` on an empty stack in the C# trampolines"). Every native-build replays them on
 legacy 5.5.1 and LuaJIT, and since 2026-10-28 on legacy 5.3.6 and minimal
 5.4.9 too, where three of the reproducers came from.
 It runs for 60 seconds in every native-build (`sanitizers` job, legacy,
