@@ -1535,8 +1535,19 @@ pcall(none)
   `lua_error` takes `L->top.p - 1` (`lapi.c:1242`), which is the slot of
   the running function, so it reads no memory outside the stack; `xpcall`
   hands the handler the same function (`ldebug.c:839`).
-- LuaJIT [U]: `lua_error` is `lj_err_run` (`lj_err.c:1129`). What it
-  raises from an empty frame was not run or read.
+- LuaJIT [C, run and read on 2026-12-22]: a memory error, not only a wrong
+  error object. `lua_error` is `lj_err_run` (`lj_err.c:1129`), which has no
+  API check, and it takes `L->top - 1`. In an empty frame of a GC64 build
+  that slot is the frame's link, not a value. Under `pcall` the script
+  catches the link read as a number (1.087e-322 for a frame called from
+  `pcall`, near 6.9e-310 for one called from Lua code). Under `xpcall`,
+  `lj_err_run` writes the handler over the link (`lj_err.c:902`), and
+  `err_unwind` follows it: SIGSEGV. A garbage collection after
+  `coroutine.resume` of a coroutine that ended this way read an invalid
+  pointer in `propagatemark`: SIGSEGV. Both crashes came from single
+  `xpcall` and `resume` calls on the unfixed source; the same calls in
+  another script returned a number, so a run without a crash proves
+  nothing.
 - Not a defect of this kind: the flag set by `debug.setupvalue` on a call
   that leaves values on the stack raises the top value. That is a Lua
   value the script could raise with `error`.
@@ -1561,8 +1572,27 @@ and the API checks:
   (`core_host_oom` and the memory snapshot checks skip on this build).
 - Release build of the fixed source: `pcall(none)` gives the new message.
 
-Not run: Lua 5.3.6, 5.5.1 and LuaJIT, the legacy and core presets, the
-managed suite, a fuzz run after the fix.
+Checks on every runtime [C] (2026-12-22, Linux x86-64, Clang 18.1.3 and GCC
+13.3, the branch that merges pull requests 2 to 11). `csharp_functions` on
+the unfixed `xlua_core.c` (the file of main at 4ed74cc) and on the fixed
+one, RelWithDebInfo, legacy and minimal presets alike:
+
+| Lua | Unfixed, no API checks | Unfixed, API checks | Fixed, both |
+|---|---|---|---|
+| 5.3.6 | fails: the function itself is raised | abort at `lapi.c:1116` | pass |
+| 5.4.9 | fails: the function itself is raised | abort at `lapi.c:1243` | pass |
+| 5.5.1 | fails: the function itself is raised | abort at `lapi.c:1262` | pass |
+| LuaJIT | fails: 1.0869444208507e-322 is raised | the same, no abort | pass |
+
+- `Test/Native/sanitize.sh`, legacy, passes on 5.3.6, 5.4.9, 5.5.1 and
+  LuaJIT with each compiler: every native check, and the managed suite
+  (531 tests in each of two modes, through reflection and the source
+  generator's two bindings).
+- The core preset has no trampolines (`xlua_core.c:487`, `XLUA_CORE_ONLY`),
+  so the check does not apply there; `sanitize.sh` passes on core 5.5.1.
+
+Not run: a build with `UINT_ESPECIALLY`, other platforms, a fuzz run of
+minimal 5.4.9 after the fix.
 
 ## Fixed earlier (for completeness)
 
