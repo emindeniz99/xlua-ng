@@ -5,34 +5,36 @@ name: Unity editor matrix
 # and build the generator and the tools (General/, Tools/) with the SDK of mise.toml, the
 # hotfix jobs install Mono (mono.sh) and the Android one the NDK. The guides
 # in Assets/XLua/Doc do not change what the editor compiles or runs.
+# Off until the Unity licence secrets exist (owner, 2026-12-22): without them every run
+# skipped its Unity jobs and still showed green. Uncomment these triggers with the secrets.
 on:
-  schedule:
-    - cron: "0 4 * * 1"
-  push:
-    branches: [main]
-    paths:
-      - "Assets/**"
-      - "!Assets/XLua/Doc/**"
-      - "General/**"
-      - "Tools/**"
-      - "Test/**"
-      - "build/**"
-      - "mise.toml"
-      - ".github/scripts/install-android-ndk.sh"
-      - ".github/scripts/mono.sh"
-      - ".github/workflows/unity-matrix.yml"
-  pull_request:
-    paths:
-      - "Assets/**"
-      - "!Assets/XLua/Doc/**"
-      - "General/**"
-      - "Tools/**"
-      - "Test/**"
-      - "build/**"
-      - "mise.toml"
-      - ".github/scripts/install-android-ndk.sh"
-      - ".github/scripts/mono.sh"
-      - ".github/workflows/unity-matrix.yml"
+  # schedule:
+  #   - cron: "0 4 * * 1"
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - "Assets/**"
+  #     - "!Assets/XLua/Doc/**"
+  #     - "General/**"
+  #     - "Tools/**"
+  #     - "Test/**"
+  #     - "build/**"
+  #     - "mise.toml"
+  #     - ".github/scripts/install-android-ndk.sh"
+  #     - ".github/scripts/mono.sh"
+  #     - ".github/workflows/unity-matrix.yml"
+  # pull_request:
+  #   paths:
+  #     - "Assets/**"
+  #     - "!Assets/XLua/Doc/**"
+  #     - "General/**"
+  #     - "Tools/**"
+  #     - "Test/**"
+  #     - "build/**"
+  #     - "mise.toml"
+  #     - ".github/scripts/install-android-ndk.sh"
+  #     - ".github/scripts/mono.sh"
+  #     - ".github/workflows/unity-matrix.yml"
   workflow_dispatch:
 
 permissions:
