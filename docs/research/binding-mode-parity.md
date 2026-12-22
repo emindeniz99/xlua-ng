@@ -420,6 +420,36 @@ Compatibility questions the search found, not changed:
        `NullableStructArgumentsRaiseForOtherKinds` (renamed from
        `NullableStructArgumentsUseGetObject`) fails on the generator of
        8cc4599d [C].
+
+     **Decided 2026-12-22 (owner): nil written to an element of a struct array
+     raises in every mode, as a struct argument given nil does (Q22).** The Q35
+     text above says that array elements do not take the default. That held for
+     the generated setters of `[GCOptimize]` structs only; `Array.SetValue`
+     stores the zero struct for null
+     ([2026-12-22-nil-struct-arguments.md](2026-12-22-nil-struct-arguments.md)).
+     Implemented [C]:
+     - **`arr[i] = v`:** `StaticLuaCallbacks.ArrayNewIndexer`, which every mode
+       uses for an array without a generated setter, raises
+       `ObjectCasters.StructExpected` where the value converts to null and the
+       element type is a strict struct (`IsStrictStruct`). A number, string,
+       boolean or function raises with its kind. A C# object of another class
+       raised before, with .NET's text, and still does.
+     - **A table converted to `S[]`:** the array caster (`ObjectCasters.genCaster`)
+       does the same for each element. Arguments and values C# reads back
+       (`LuaTable.Get<S[]>`) share this caster, so a hole raises in both
+       directions, as the generated setters already did.
+     - **Outside the change:** `Nullable<S>[]`, enums, primitives, `decimal`,
+       classes and `List<T>`. An array with two dimensions has no `arr[i]` and
+       raised before. `arr:SetValue(nil, i)` passes nil for an `object`
+       parameter and stores the zero struct. A caster that C# registers with
+       `ObjectTranslator.RegisterCaster<S>` and that turns nil into a value
+       still decides for the elements.
+     - **Cost:** the element type is tested only when the value is null. On
+       Mono 6.8 (Linux x64, Lua 5.5.1, emitted wrappers) the medians of six runs
+       before and after, in ns, on a shared machine: `struct[] = struct` 548 and
+       548, `class[] = object` 534 and 544, `class[] = nil` 741 and 755,
+       `int[] = number` 387 and 388, a table of 10 to a struct array 5050 and
+       5009. The differences are smaller than the spread between runs.
    - **Q36, a C# object of another class for a struct parameter:
      `InvalidCastException` with the Q22 text.** `ObjectCasters.StructExpected`
      names the class of a C# object (`S expected, got Coverage.Parity`),
@@ -654,3 +684,26 @@ folder `q59-61-2026-10-28`, logs `q62-*`):
 - Not run: Lua 5.3.6 and 5.4.9, Windows and Linux hosts, the sanitizers,
   the Unity editor suite and players (no IL2CPP run of the change), a
   benchmark.
+
+### Tests of the 2026-12-22 decision (struct array elements)
+
+Linux x64, Mono 6.8, .NET SDK 10.0.402, on 82efbc7 with the change, host
+plugins built from this tree:
+
+- `CaseParityStructArrays` (new, `luaCallCsCoverage.lua`): element writes and
+  tables with a hole for `ParityStruct`, `ParityReflectedStruct`, the packed
+  `MultiListedVec` and `MultiListedPair` (read field by field), as arguments and
+  through `LuaTable.Get<S[]>`, and the element types that stay as they were.
+- `run_managed.py --source-gen --source-gen-minimize --source-gen-fallback`,
+  532 tests in each mode of each of the four passes, surface diff included:
+  Lua 5.5.1, Lua 5.4.9 and LuaJIT 2.1 with the legacy preset, and Lua 5.5.1 with
+  `--define XLUA_PRESET_MINIMAL`. Lua 5.3.6 legacy, first pass only. All pass.
+  [C]
+- Before the change (the runtime of 82efbc7 with the new case, Lua 5.5.1
+  legacy), the case fails in all four passes at the element write. With only
+  the `ArrayNewIndexer` part it fails in all four at the table with a hole. [C]
+- `build_source_generator.py --test`: 55 tests pass; the generator has no
+  change. [C]
+- `node sync.mjs --check`: all links resolve. [C]
+- Not run: macOS and Windows hosts, the sanitizers, `editor_compile_check.py`,
+  the Unity editor suite and players (no IL2CPP run of the change).
