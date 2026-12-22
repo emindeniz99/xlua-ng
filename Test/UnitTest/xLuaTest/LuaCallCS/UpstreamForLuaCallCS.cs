@@ -1596,8 +1596,14 @@ namespace Upstream
             maker.Start();
             maker.Join();
             env.SetOwnerThread();
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            // One collection does not always finalize the holder on Mono
+            // (5 of 300 calls on Mono 6.8, 2026-12-18), so collect again.
+            for (int i = 0; i < 50 && Kept == null; i++)
+            {
+                if (i > 0) System.Threading.Thread.Sleep(10);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
             if (Kept == null) return "the holder was not finalized";
             try
             {
