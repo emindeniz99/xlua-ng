@@ -1338,7 +1338,16 @@ namespace XLua
                             if (InternalGlobals.genTryArraySetPtr == null
                                 || !InternalGlobals.genTryArraySetPtr(type, L, translator, ary, i, n + 1))
                             {
-                                ary.SetValue(elementCaster(L, n + 1, null), i);
+                                object val = elementCaster(L, n + 1, null);
+                                if (val == null && IsStrictStruct(et))
+                                {
+                                    // A hole in the table or a value of another
+                                    // kind: raise, as the generated setters do,
+                                    // for an argument and for a value C# reads
+                                    // (StaticLuaCallbacks.ArrayNewIndexer).
+                                    throw StructExpected(L, n + 1, et);
+                                }
+                                ary.SetValue(val, i);
                             }
                         }
                         LuaAPI.lua_pop(L, 1);

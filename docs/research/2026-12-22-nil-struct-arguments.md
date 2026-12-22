@@ -6,6 +6,12 @@ struct, an enum, `Nullable<T>`, a missing last argument). No behaviour was
 changed. [C] is confirmed by a run or by the source at the named commit, [S]
 is secondary, [U] is unconfirmed.
 
+**Decided on 2026-12-22 (owner): raise in every binding mode, no flag, no
+preset switch.** The code follows the recommendation below, for an element
+write and for a table with a hole, in both directions (`CaseParityStructArrays`,
+[binding-mode-parity.md](binding-mode-parity.md#owner-questions)). The tables
+below show the behaviour before the change.
+
 ## Answer
 
 **The question was decided on 2026-10-28 and the decision is on `main`.** An
