@@ -267,6 +267,14 @@ namespace XLua.Binding
             translator.GetNullableStructArg(L, index, out v);
         }
 
+        // A struct value without a generated pusher (a return value, an out or
+        // ref result, a field or property): translator.Push(L, (object)v)
+        // without the GetType() of the boxed value (ObjectTranslator.PushStruct).
+        public static void PushStruct<T>(ObjectTranslator translator, RealStatePtr L, T v) where T : struct
+        {
+            translator.PushStruct(L, v);
+        }
+
         // The error of a value that is not a struct of the type, for the
         // generated readers of GCOptimize types (ObjectCasters.StructExpected).
         public static Exception StructExpected(RealStatePtr L, int index, Type type)

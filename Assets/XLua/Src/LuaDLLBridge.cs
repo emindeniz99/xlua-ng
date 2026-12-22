@@ -747,7 +747,7 @@ namespace XLua.LuaDLL
 
         // LuaTable.Get of a number or a boolean: xlua_getref_get with the value
         // converted as conv says and popped, in one call where
-        // they took three (build/xlua.c getref_value): 0 the type only, 1
+        // they took three (build/xlua.c getref_value): 1
         // xlua_tointeger64's value and valid, 2 lua_tonumber's double as its
         // bits (BitConverter.Int64BitsToDouble), 3 lua_toboolean. Returns the
         // value's type with the stack at top, or -1 with the error in place of

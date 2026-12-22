@@ -107,6 +107,14 @@ Each item says what is left and where the runs that passed are recorded.
   ([Test/README.md](Test/README.md#luacats-from-the-editor-and-the-strict-minimal-player-2026-10-28)).
   Left: 2022.3 and 6000.0, the Linux and Windows editors, and adding the
   script to `unity-matrix.yml`.
+- **LuaTable and struct push follow-ups on the phone**: the 2026-10-31
+  follow-ups (struct arguments, `-Bsymbolic-functions`, one-call number
+  reads) were measured on the `xlua16k` emulator only
+  ([benchmark-vs-moonsharp-ng.md](docs/research/benchmark-vs-moonsharp-ng.md#what-is-left)),
+  and the generated `BindingApi.PushStruct<T>` of 2026-12-18 (struct
+  results without `GetType()`) was tested on the Linux host only: no
+  timings, no IL2CPP player and no size of its per-type instantiations yet
+  ([backlog.md](docs/design/backlog.md)).
 - **Windows ARM64**: load `Plugins/arm64/xlua.dll` in a Unity 2023.1+ Windows
   ARM64 player (and the Windows on Arm Editor), and run the `windows-arm64`
   job of `build.yml` once. `native-build.yml` built the Lua 5.3.6, 5.4.9,

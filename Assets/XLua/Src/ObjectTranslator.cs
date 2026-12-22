@@ -1499,6 +1499,10 @@ namespace XLua
         sealed class TypeOps<T>
         {
             internal bool hasGet, hasPush;
+            // PushStruct<T>'s type id, once getTypeId has found it (typeIdMap
+            // never replaces or removes an entry).
+            internal bool hasTypeId;
+            internal int typeId;
             internal Func<RealStatePtr, int, T> get;
             internal Action<RealStatePtr, T> push;
             ObjectCast caster;
@@ -2041,6 +2045,33 @@ namespace XLua
 
             index = addObject(o, is_valuetype, is_enum);
             LuaAPI.xlua_pushcsobj(L, index, type_id, needcache, cacheRef);
+        }
+
+        // Push(L, (object)v) for a struct whose type generated code knows
+        // (BindingApi.PushStruct: a returned struct, an out or ref result, a
+        // field or property without a generated pusher), without o.GetType():
+        // IL2CPP looks that Type object up under a lock, 4.6% of a struct
+        // passed to C# and returned (struct_boxed_pass) on the xlua16k
+        // emulator on 2026-10-31. A struct has no subclasses, so its runtime
+        // type is T, and Push neither caches nor reuses its userdata; the type
+        // id comes from the type's cached operations. An enum keeps Push, which
+        // caches enum userdata.
+        internal void PushStruct<T>(RealStatePtr L, T v) where T : struct
+        {
+            if (EnumType<T>.Value)
+            {
+                Push(L, (object)v);
+                return;
+            }
+            TypeOps<T> ops = Ops<T>();
+            if (!ops.hasTypeId)
+            {
+                bool is_first;
+                ops.typeId = getTypeId(L, TypeOf<T>.Value, out is_first);
+                ops.hasTypeId = true;
+            }
+            int index = addObject(v, true, false);
+            LuaAPI.xlua_pushcsobj(L, index, ops.typeId, false, cacheRef);
         }
 
         public void PushObject(RealStatePtr L, object o, int type_id)
