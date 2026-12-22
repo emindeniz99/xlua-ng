@@ -187,9 +187,14 @@ r30 clang 21 (arm64-v8a, armeabi-v7a), and GCC 15.2 and Clang 21 in the
   (2026-10-17, run 39066163133) printed no MSVC warning on Windows x64 or ARM64
   for any Lua version, so CI now sets `XLUA_WERROR` there too; a warning that
   `/W4` adds will fail the next run. **[C]**
-- **Not done:** `-Wmissing-prototypes` with a private `xlua.h`,
-  `_Static_assert` for `CSharpStruct`, and the triage of the 55 sign
-  conversions (`-Wno-sign-conversion` stays).
+- **Not done:** `-Wmissing-prototypes` with a private `xlua.h` and the
+  triage of the 55 sign conversions (`-Wno-sign-conversion` stays).
+- Done 2026-12-18: `xlua.c` asserts `offsetof(CSharpStruct, data) ==
+  sizeof(int) + sizeof(unsigned int)`, `sizeof(unsigned int) == 4`,
+  `sizeof(DECIMAL) == 16` and the `DECIMAL` field offsets 2, 3, 4 and 8.
+  Each mirrors a C# line named in the comment and the commit.
+  `sizeof(CSharpStruct)` and `sizeof(lua_Number)` stay unpinned: no C#
+  code depends on them. **[C]**
 
 ### Sanitizers and tools
 
