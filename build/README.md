@@ -356,8 +356,9 @@ plugins on a second runner and compare them with
 `.github/scripts/compare-builds.sh`; they need no change. The same checkout
 path on both runners is no longer required, and the Android build ID that
 differed between build directories no longer does. `compare-builds.sh` was run
-locally on two `make_osx_silicon_lua55.sh` checkouts (same, exit 0); the jobs
-themselves have not run on hosted runners yet. Windows (MSVC) is not checked.
+locally on two `make_osx_silicon_lua55.sh` checkouts (same, exit 0), and both
+jobs passed on hosted runners on 2026-12-22 (run 51135058714). Windows (MSVC)
+is not checked.
 
 ## LuaSocket and mime
 

@@ -1,6 +1,7 @@
 # Releasing xLua-NG
 
-Status: prepared 2026-10-19, not run. Nothing has been released, tagged or
+Status: prepared 2026-10-19; the dry run (step 1) passed on 2026-12-22 (run
+51135058714, `main` at `4ed74cc`). Nothing has been released, tagged or
 pushed to a `upm` branch. The owner starts every release by hand; agents
 prepare it and never run `publish.yml` with `release` or `upm_branch`
 ([AGENTS.md](../../AGENTS.md#git)).
@@ -58,6 +59,13 @@ be moved or deleted, so a wrong release needs a new version.
    `gh workflow run publish.yml -R emindeniz99/xlua-ng --ref main`.
    Every job must pass except possibly the two reproducibility jobs (below).
    Download `upm-package` and check it in a Unity project (step 5).
+   **Done 2026-12-22:** run 51135058714 took 18 minutes and all 15 build and
+   check jobs passed; `release` and `upm-branch` were skipped, as they should
+   be. Checked on the downloaded files: `SHA256SUMS.txt` matches, the package
+   holds the macOS bundle and 24 libraries (with the source generator's
+   DLL), every asset has its `.meta`, and `luajit_<tag>.tgz` has no `.dll`.
+   Not done: opening the package in Unity (step 5). Run it again before a
+   release, because `main` has moved on.
 2. **Bump the version** in a commit on `main`: set `VERSION` (for example
    `0.1.0`), rename `## 0.0.1-dev (unreleased)` in `CHANGELOG.md` to
    `## 0.1.0 (<date>)` and write what changed, and add an empty
@@ -108,7 +116,8 @@ r30, Xcode 27.1, on a Mac):
   variants) build Lua 5.5.1 again on another runner, in the same checkout
   path, and compare every file with the release build. A difference is a
   warning in the summary and fails only that job (`continue-on-error`); the
-  release goes on. Not run on hosted runners yet.
+  release goes on. Both passed on hosted runners on 2026-12-22 (run
+  51135058714): Android, Linux, macOS and iOS came out with the same bytes.
   - Android: a rebuild in the same build directory gave the same bytes for
     all four ABIs. In another directory only the 20-byte GNU build ID
     differed: it hashes the linked library, whose DWARF held the absolute
@@ -183,7 +192,7 @@ r30, Xcode 27.1, on a Mac):
   LuaJIT into `luajit_<tag>.tgz`. Whether the first release ships them is
   for the owner to decide; leaving them out means excluding the two
   artifacts in `assemble`. Not checked: a Unity player or Editor loading
-  them, and `publish.yml` itself (not run).
+  them.
 
   **Decided 2026-10-28 (owner, Q42): Windows LuaJIT stays out of the first
   release.** What ships where:
@@ -200,7 +209,8 @@ r30, Xcode 27.1, on a Mac):
   - The Windows LuaJIT jobs still run, so a publish run keeps checking that
     the DLLs build (`windows` and `windows-luajit-32` fail without them).
     Shipping them later means removing that step.
-  Not checked: `publish.yml` was not run.
+  The dry run of 2026-12-22 built all three DLLs and left them out of
+  `luajit_<tag>.tgz`.
 
 ## Decisions taken here
 

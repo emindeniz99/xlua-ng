@@ -46,7 +46,7 @@ Each item says what is left and where the runs that passed are recorded.
   simulator libraries since 2026-10-18 (owner's decision;
   [build/README.md](build/README.md#ios-simulator)); `native-build.yml`'s
   iOS jobs built and checked them in run 39170081830 (2026-10-18, main at
-  `d57eb884`); `publish.yml` has not run.
+  `d57eb884`), and `publish.yml` in run 51135058714 (2026-12-22).
 - **An Android phone with 16 KB pages**: waits for the hardware. 16 KB pages
   ran only on the Android 16 emulator (`xlua16k`); the phone runs (moto g
   play 2024, Android 14) have 4 KB pages
@@ -257,7 +257,8 @@ uploads to code scanning, `main` and `v*` tags are protected by rulesets, and
 secret scanning, push protection and private vulnerability reporting are on
 (`.github/CI.md`). Left before a first release, which the owner decides:
 
-- Release: prepared on 2026-10-19, not run. `publish.yml` builds every
+- Release: prepared on 2026-10-19, dry run passed on 2026-12-22 (run
+  51135058714, nothing published). `publish.yml` builds every
   native plugin, the UPM package (`make_upm_package.py --release`: the source
   generator, the Lua 5.5.1 plugins of every platform with the `minimal`,
   `core` and simulator variants, samples, licences) and the hotfix tools,
@@ -267,9 +268,8 @@ secret scanning, push protection and private vulnerability reporting are on
   [release.md](docs/design/release.md). The package from a local tarball
   passed the editor suite on 2021.3.45f2 and 6000.3.21f1 and an IL2CPP
   Android player on the emulator (`Test/README.md`, "UPM package layout").
-  Left: a dry run of `publish.yml` on hosted runners (its reproducibility
-  jobs have not run; locally Android, macOS and iOS rebuilt to the same
-  bytes), then the owner's version bump and release run.
+  Left: the package of a dry run opened in Unity (release.md, step 5), then
+  the owner's version bump and release run.
 - Left out of the first package, each written up in release.md: UWP (its
   scripts need Visual Studio 2019), the hotfix tools inside the package (a
   separate release file for now), `LuaScript` in the Editor from the package

@@ -381,7 +381,7 @@ off), and `upm_branch` pushes the package to the `upm` branch and the tag
 `upm/v<VERSION>`; only those two jobs get `contents: write`. Either input
 stops the run before any build unless `VERSION` is not a `-dev` version,
 `CHANGELOG.md` has its section, the run is on `main` and the tags do not
-exist yet. The workflow has not run on hosted runners in this form.
+exist yet. A dry run passed on 2026-12-22 (run 51135058714).
 
 Verification: `actionlint` passes; the managed runner passes against all three
 rebuilt macOS plugins. Hosted native run
