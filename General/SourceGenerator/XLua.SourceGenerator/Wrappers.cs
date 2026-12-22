@@ -1043,10 +1043,18 @@ namespace XLua.SourceGenerator
                 return "translator.PushAny(L, " + variable + ")";
             // A struct known here: what translator.Push(object) does for it,
             // without looking up the boxed value's Type (BindingApi.PushStruct).
-            // Enums keep Push, which caches their userdata.
-            if (e.TypeKind == TypeKind.Struct && IsStrictStruct(e))
+            // Enums keep Push, which caches their userdata, and so does a struct
+            // that converts to LuaBase or LuaCSFunction: C# picks that overload.
+            if (e.TypeKind == TypeKind.Struct && IsStrictStruct(e) && !ConvertsTo(e, "XLua.LuaBase", c)
+                && !ConvertsTo(e, "XLua.LuaDLL.lua_CSFunction", c))
                 return "global::XLua.Binding.BindingApi.PushStruct(translator, L, " + variable + ")";
             return "translator.Push(L, " + variable + ")";
+        }
+
+        static bool ConvertsTo(ITypeSymbol t, string metadataName, Compilation c)
+        {
+            var target = c.GetTypeByMetadataName(metadataName);
+            return target != null && c.HasImplicitConversion(t, target);
         }
 
         static string Update(ITypeSymbol t, int idx, string variable, Compilation c)

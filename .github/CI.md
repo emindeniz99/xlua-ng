@@ -262,7 +262,10 @@ configurations every Monday at 03:17 UTC and by hand, keeping its corpus in the
 Actions cache (owner decision 2026-10-28). Its `fuzz` job runs `Test/Fuzz/run.sh`'s
 five other targets in the same schedule, 5 minutes each on Lua 5.5.1 (lua, i64,
 struct, path, core) and LuaJIT (i64), and by hand on 5.3.6 and 5.4.9 too. A
-manual run of either job fuzzes for the `fuzz-seconds` input (default 300).
+manual run of either job fuzzes for the `fuzz-seconds` input (default 300, at
+most 1800). The `fuzz` job runs its targets one after another, so by hand its
+limit is 180 minutes instead of 60 (since 2026-12-22): five targets of 30
+minutes each did not fit.
 **Owner decisions of 2026-10-28** (a review of Trail of Bits' Testing
 Handbook; Test/README.md, "Fuzzing in CI and corpus coverage", has the
 measurements):

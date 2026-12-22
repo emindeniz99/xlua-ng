@@ -2124,6 +2124,33 @@ into 1,975) and `corpus_coverage.sh` 1.5 minutes. In a 30-minute week, the
 four jobs repeat that start, about 5 minutes each. The core bridge merged
 3,228 inputs into 1,416. Fork mode (above) runs the corpus once.
 
+**Slow inputs (2026-12-22).** The weekly legacy 5.5.1 leg spent 11 to 18
+minutes on the merge and the coverage replay in December. The corpus grew
+slowly (2,799, 2,870 and 3,026 inputs after the merges of 2026-12-07, -14
+and -21), and the replay did not follow it (5.0, 8.5 and 6.0 minutes). Both
+steps run every input once, in one process on one core, and a few inputs
+took most of that time: of the 3,026, 231 ran for more than a second each
+and took 80% of the replay. Stack samples of the slowest showed `match` in
+`lstrlib.c`: the driver's `budgetop` matches `a?` m times and `a` m times
+against up to 2,000 characters, with m up to 11 where no C budget cuts the
+call off. m now goes up to 3 there, and stays at 27 in a limited call.
+Measured on that corpus and on the minimal one of the same day (3,085
+inputs), one process, Linux x86-64, Clang 18.1.3, CPU time on a shared
+machine:
+
+| Step | m up to 11 | m up to 3 |
+|---|---|---|
+| replay, legacy 5.5.1 | 492 s | 118 s |
+| replay, minimal 5.4.9 | 258 s | 170 s |
+| merge, legacy 5.5.1 | 592 s | 254 s |
+
+The legacy corpus reaches the same functions, lines and branches of
+`xlua.c`, `xlua_core*.c` and `i64lib.c` as before. What is left is spread
+over garbage collection, tracebacks and hooks. Two other changes were
+measured and not made: `-set_cover_merge=1` keeps 1,772 of the 3,026 inputs
+but the replay fell by a third only, and four replay processes save wall
+time, not work. A weekly run in CI with the change is still to come.
+
 **What the corpora reach (2026-10-28).** Functions and branches called of
 all, from `corpus_coverage.sh`. The seeds column is the committed corpus
 (local, Docker `xlua-analysis:26.04`, Linux arm64, Clang 21.1.8). The CI column is

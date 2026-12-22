@@ -1429,7 +1429,9 @@ per-type statics, was 3 KB larger.
   `Assets/XLua/Src/Binding.cs:273`), with the type id cached per type
   (`Assets/XLua/Src/ObjectTranslator.cs:2059`). [U]: the gain, since no run
   measured it on the emulator or the phone. CodeEmit and the reflection
-  wrappers keep `Push(object)`.)
+  wrappers keep `Push(object)`. A `Nullable<S>` result keeps `PushAny`, and
+  a struct with an implicit conversion to `LuaBase` or `LuaCSFunction` keeps
+  the `Push` overload C# picks for it.)
 - **Lua's finalizers fall behind** a loop that creates userdata as fast as
   it can (F1's profile run, `object_new` on 2026-10-29): memory grows until
   a full collection. Not looked into.
