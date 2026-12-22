@@ -1663,6 +1663,13 @@ the finalizer deadlock under `HOTFIX_ENABLE` (#1127) and the WebGL GC queue
   for such an object. Fixed in `ObjectCasters.RequireElement`; the test is in
   `CaseParityStructArrays`. Unity's Mono, IL2CPP and Mono 6.14.1 were not
   tried [U].
+  **Left as it is:** a script that calls .NET's own method still ends the
+  process: `arr:SetValue(o, 0)`, also with a string or on an array with two
+  dimensions, and `CS.System.Array.Copy` from an `object[]` that holds `o`
+  [C]. The same calls in plain C# do too [C], so this is Mono's bug, and
+  xlua-ng does not check the arguments of .NET's methods. Arguments, fields,
+  properties, `params`, `ref`, lists, dictionaries and values C# reads back
+  from Lua, typed `T?`, did not end it in the calls tried [C].
 
 ## Owner decisions of 2026-10-28: items 8, 10, 11 and 12
 
