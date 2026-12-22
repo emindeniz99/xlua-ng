@@ -2164,6 +2164,7 @@ namespace Coverage
         public static ParityStruct[] Structs() { return new ParityStruct[] { new ParityStruct(1), new ParityStruct(2) }; }
         public static ParityStruct?[] NulStructs() { return new ParityStruct?[] { new ParityStruct(1), null }; }
         public static string StructsText(ParityStruct[] s) { return string.Join(",", Array.ConvertAll(s, v => v.X.ToString())); }
+        public static string NulStructsText(ParityStruct?[] s) { return string.Join(",", Array.ConvertAll(s, v => v.HasValue ? v.Value.X.ToString() : "null")); }
     }
 
     // [BlackList] on an indexer: left out in every mode.
@@ -2288,6 +2289,7 @@ namespace Coverage
         public static ParityReflectedStruct[] Structs() { return new ParityReflectedStruct[] { new ParityReflectedStruct(1), new ParityReflectedStruct(2) }; }
         public static ParityReflectedStruct?[] NulStructs() { return new ParityReflectedStruct?[] { new ParityReflectedStruct(1), null }; }
         public static string StructsText(ParityReflectedStruct[] s) { return string.Join(",", Array.ConvertAll(s, v => v.X.ToString())); }
+        public static string NulStructsText(ParityReflectedStruct?[] s) { return string.Join(",", Array.ConvertAll(s, v => v.HasValue ? v.Value.X.ToString() : "null")); }
     }
 
     // ObsoleteOperator without configuration: reflection wrappers in the source

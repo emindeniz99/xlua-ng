@@ -1491,6 +1491,13 @@
      ]
     },
     {
+     "name": "NulStructsText",
+     "static": true,
+     "overloads": [
+      "Coverage.Parity::NulStructsText(System.Nullable`1[Coverage.ParityStruct][])"
+     ]
+    },
+    {
      "name": "Structs",
      "static": true,
      "overloads": [

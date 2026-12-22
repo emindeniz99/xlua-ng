@@ -433,14 +433,22 @@ Compatibility questions the search found, not changed:
        `ObjectCasters.StructExpected` where the value converts to null and the
        element type is a strict struct (`IsStrictStruct`). A number, string,
        boolean or function raises with its kind. A C# object of another class
-       raised before, with .NET's text, and still does.
+       raised before, with .NET's text; since the change below it raises with
+       its class, as for an argument (Q36).
      - **A table converted to `S[]`:** the array caster (`ObjectCasters.genCaster`)
        does the same for each element. Arguments and values C# reads back
        (`LuaTable.Get<S[]>`) share this caster, so a hole raises in both
        directions, as the generated setters already did. Only the elements up
        to `#t` are read: where Lua gives a table with a hole a shorter length,
        the array ends there without an error.
-     - **Outside the change:** `Nullable<S>[]`, enums, primitives, `decimal`,
+     - **`Nullable<S>[]`** follows Q59 and Q62: a value of another kind raises,
+       where it stored null, and nil still stores null. Those decisions do not
+       name array elements, so this extends them (2026-12-22, for the owner to
+       confirm). Both places above call `ObjectCasters.RequireElement`, which
+       also stops a C# object of another class from ending the Mono process in
+       an array of any `Nullable<T>`
+       ([crash-inventory.md](crash-inventory.md#found-later)).
+     - **Outside the change:** enums, primitives, `decimal`,
        classes and `List<T>`. An array with two dimensions has no `arr[i]` and
        raised before. `arr:SetValue(nil, i)` passes nil for an `object`
        parameter and stores the zero struct. For a struct, a caster that C#

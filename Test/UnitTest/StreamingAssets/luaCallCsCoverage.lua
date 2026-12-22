@@ -1482,9 +1482,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityStructArrays(self)
         ASSERT_EQ(text(arr), before)
         refused(nil, "nil")
         refused(5, "number")
-        -- A C# object of another class raised before too, with .NET's text.
-        errorOf(function() arr[0] = CS.Coverage.MultiListedA(1) end)
-        ASSERT_EQ(text(arr), before)
+        refused(CS.Coverage.MultiListedA(1), "Coverage.MultiListedA")
         arr[0] = one
         ASSERT_EQ(text(arr), after)
         -- A table with a hole. Its length is 4 on every Lua version.
@@ -1512,6 +1510,20 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityStructArrays(self)
         ASSERT_EQ(nul[0], nil)
         nul[0] = S(7)
         ASSERT_EQ(nul[0].X, 7)
+        -- A value of another kind raises, as for a Nullable<S> argument (Q62),
+        -- and leaves the element as it was. It stored null without an error.
+        -- A C# object of another class ended the Mono process.
+        for _, wrong in ipairs({5, "x", true, print, CS.Coverage.MultiListedA(1)}) do
+            local got = type(wrong) == "userdata" and "Coverage.MultiListedA" or type(wrong)
+            local text = "Coverage." .. name .. "Struct expected, got " .. got
+            expectErrorText(text, function() nul[0] = wrong end)
+            ASSERT_EQ(nul[0].X, 7)
+            ASSERT_EQ(firstLine(errorOf(T.NulStructsText, {S(1), wrong})),
+                "c# exception:System.InvalidCastException: " .. text)
+        end
+        nul[0] = {X = 8}
+        ASSERT_EQ(nul[0].X, 8)
+        ASSERT_EQ(T.NulStructsText({nil, S(1), {X = 2}, S(3)}), "null,1,2,3")
         -- An array with two dimensions raises as before (it has no arr[i]), and
         -- System.Array's own method, whose parameter is an object, takes nil.
         local grid = CS.System.Array.CreateInstance(typeof(S), 2, 2)
@@ -1554,6 +1566,13 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityStructArrays(self)
     a[0] = CS.Coverage.Parity(4)
     a[0] = nil
     ASSERT_EQ(a[0], nil)
+    -- A C# object of another class in an array of any Nullable<T> raises. It
+    -- ended the Mono process (an assertion in Array.SetValueImpl).
+    for _, n in ipairs({"Int32", "Boolean", "Decimal", "IntPtr", "DateTime", "DayOfWeek"}) do
+        a = CS.System.Array.CreateInstance(CS.System.Type.GetType("System.Nullable`1[System." .. n .. "]"), 1)
+        expectErrorText("System." .. n .. " expected, got Coverage.Parity", function() a[0] = CS.Coverage.Parity(4) end)
+        ASSERT_EQ(a[0], nil)
+    end
     for _, E in ipairs({CS.Coverage.ParityKind, CS.Coverage.ParityReflectedKind}) do
         a = array(E)
         a[0] = E.B

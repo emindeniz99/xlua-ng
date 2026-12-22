@@ -1651,6 +1651,18 @@ the finalizer deadlock under `HOTFIX_ENABLE` (#1127) and the WebGL GC queue
   which UBSan stopped before the fix with the message above at
   `lobject.c:95` [C]; the reproducer, reduced, is in the bridge seed corpus
   (`Test/Fuzz/corpus/bridge/shr-mininteger`).
+- **A C# object of another class in an array of a `Nullable<T>`** (2026-12-22,
+  fixed). `arr[0] = o`, with `arr` an `int?[]`, `bool?[]`, `E?[]` or `S?[]`
+  and `o` an object of any other class, ended the process on Mono 6.8.0.105
+  (Linux x64): `StaticLuaCallbacks.ArrayNewIndexer` gave the object to
+  `Array.SetValue`, and `SetValueImpl` stops at the assertion
+  `m_class_is_valuetype (mono_object_class (obj))` (`object-internals.h:2301`)
+  with SIGABRT instead of an exception, so `pcall` does not help [C: seven
+  element types, one process each]. Arrays of `T` itself raise. A table
+  converted to `T?[]` did not reach it, because the element's caster gives null
+  for such an object. Fixed in `ObjectCasters.RequireElement`; the test is in
+  `CaseParityStructArrays`. Unity's Mono, IL2CPP and Mono 6.14.1 were not
+  tried [U].
 
 ## Owner decisions of 2026-10-28: items 8, 10, 11 and 12
 
