@@ -437,13 +437,15 @@ Compatibility questions the search found, not changed:
      - **A table converted to `S[]`:** the array caster (`ObjectCasters.genCaster`)
        does the same for each element. Arguments and values C# reads back
        (`LuaTable.Get<S[]>`) share this caster, so a hole raises in both
-       directions, as the generated setters already did.
+       directions, as the generated setters already did. Only the elements up
+       to `#t` are read: where Lua gives a table with a hole a shorter length,
+       the array ends there without an error.
      - **Outside the change:** `Nullable<S>[]`, enums, primitives, `decimal`,
        classes and `List<T>`. An array with two dimensions has no `arr[i]` and
        raised before. `arr:SetValue(nil, i)` passes nil for an `object`
-       parameter and stores the zero struct. A caster that C# registers with
-       `ObjectTranslator.RegisterCaster<S>` and that turns nil into a value
-       still decides for the elements.
+       parameter and stores the zero struct. For a struct, a caster that C#
+       registers with `ObjectTranslator.RegisterCaster<S>` and that turns nil
+       into a value still decides for the elements.
      - **Cost:** the element type is tested only when the value is null. On
        Mono 6.8 (Linux x64, Lua 5.5.1, emitted wrappers) the medians of six runs
        before and after, in ns, on a shared machine: `struct[] = struct` 548 and
