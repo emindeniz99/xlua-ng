@@ -193,8 +193,11 @@ r30 clang 21 (arm64-v8a, armeabi-v7a), and GCC 15.2 and Clang 21 in the
   sizeof(int) + sizeof(unsigned int)`, `sizeof(unsigned int) == 4`,
   `sizeof(DECIMAL) == 16` and the `DECIMAL` field offsets 2, 3, 4 and 8.
   Each mirrors a C# line named in the comment and the commit.
-  `sizeof(CSharpStruct)` and `sizeof(lua_Number)` stay unpinned: no C#
-  code depends on them. **[C]**
+  `sizeof(CSharpStruct)` stays unpinned: no C# code depends on it. **[C]**
+  `sizeof(lua_Number)` is only compared with the header `xlua_chunkc`
+  generates in the same build. C# imports `lua_Number` as `double`
+  (`LuaDLLBridge.cs`, `lua_tonumber` and `lua_pushnumber`), so a Lua built
+  with another number type would load and pass wrong values. **[C]**
 
 ### Sanitizers and tools
 
