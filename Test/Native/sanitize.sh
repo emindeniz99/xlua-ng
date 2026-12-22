@@ -41,8 +41,17 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 out="$(mkdir -p "${1:?usage: sanitize.sh <output dir>}" && cd "$1" && pwd)"
 cc="${CC:-cc}"
 # Mono and Python are not instrumented, so the ASan runtime must be preloaded.
-asan_runtime="$("$cc" -print-file-name=libasan.so)"
-test -f "$asan_runtime" || { echo "libasan.so not found for $cc" >&2; exit 1; }
+# It must be the runtime of the compiler that built the library: Clang finds
+# GCC's libasan.so too, but that one lacks Clang's UBSan handlers, and loading
+# the library then fails on an undefined __ubsan_handle_* symbol. Clang's
+# shared ASan runtime includes the UBSan handlers.
+if "$cc" -dM -E -x c /dev/null | grep -q __clang__; then
+    asan_name="libclang_rt.asan-$("$cc" -dumpmachine | cut -d- -f1).so"
+else
+    asan_name=libasan.so
+fi
+asan_runtime="$("$cc" -print-file-name="$asan_name")"
+test -f "$asan_runtime" || { echo "$asan_name not found for $cc" >&2; exit 1; }
 # Mono turns SIGSEGV into NullReferenceException; leave those signals to it.
 export ASAN_OPTIONS="detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:abort_on_error=1"
 export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
