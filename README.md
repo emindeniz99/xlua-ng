@@ -8,7 +8,6 @@
 [![Status: work in progress](https://img.shields.io/badge/status-work%20in%20progress-orange)](ROADMAP.md)
 [![Documentation](https://img.shields.io/badge/docs-website-blue)](https://emindeniz99.github.io/xlua-ng/)
 [![native-build](https://github.com/emindeniz99/xlua-ng/actions/workflows/native-build.yml/badge.svg?branch=main)](https://github.com/emindeniz99/xlua-ng/actions/workflows/native-build.yml)
-[![unity-matrix](https://github.com/emindeniz99/xlua-ng/actions/workflows/unity-matrix.yml/badge.svg?branch=main)](https://github.com/emindeniz99/xlua-ng/actions/workflows/unity-matrix.yml)
 [![analysis](https://github.com/emindeniz99/xlua-ng/actions/workflows/analysis.yml/badge.svg?branch=main)](https://github.com/emindeniz99/xlua-ng/actions/workflows/analysis.yml)
 [![docs](https://github.com/emindeniz99/xlua-ng/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/emindeniz99/xlua-ng/actions/workflows/docs.yml)
 <!-- badges: end -->

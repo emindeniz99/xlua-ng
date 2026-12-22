@@ -11,15 +11,15 @@ Pages; set the Pages source to "GitHub Actions" first. **Renovate**
 secret (see the checklist below).
 Since the repository went public (2026-10-19), `build.yml` runs on pushes that
 touch `build/`, `native-build.yml` on pull requests, `codeql.yml` on pushes to
-`main`, pull requests and weekly, `unity-matrix.yml` on matching pushes, pull
-requests and weekly (its Unity steps skip without the licence secrets), and
-`docs.yml` on documentation pushes, `windows-host.yml` (since 2026-10-28) on
-pull requests that change what it reads (since 2026-12-18 also on such pushes
-to `main`), and `analysis.yml`'s `coverage` job
+`main`, pull requests and weekly, `docs.yml` on documentation pushes,
+`windows-host.yml` (since 2026-10-28) on pull requests that change what it
+reads (since 2026-12-18 also on such pushes to `main`), and
+`analysis.yml`'s `coverage` job
 (since 2026-10-28) on pushes to `main` and pull requests that change
 `build/`, the coverage scripts or the workflow. The rest of `analysis.yml`,
 `publish.yml` and `renovate.yml` stay manual (Renovate needs the
-`RENOVATE_TOKEN` secret first).
+`RENOVATE_TOKEN` secret first). `unity-matrix.yml` is manual since 2026-12-22,
+until the Unity licence secrets exist.
 Every workflow can also be started from **Actions → Run workflow**.
 It has `workflow_dispatch`, read-only repository permissions, and no tag or
 release creation step. Artifacts expire after seven days.
@@ -425,7 +425,7 @@ it.
   `check_meta.py`, `make_upm_package.py` and itself (Test/README.md "Unity
   .meta files"). It takes seconds, so a `.meta`-only change does not start
   `build.yml`'s multi-platform build.
-- `unity-matrix.yml` runs for everything `prepare.py`, `hotfix_il2cpp.py`,
+- `unity-matrix.yml` (its triggers are off until the licence secrets exist) runs for everything `prepare.py`, `hotfix_il2cpp.py`,
   `hotfix_player.py`, `luacats_unity.py` and `il2cpp_suite.py` copy or build: `Assets/` except
   the guides in `Assets/XLua/Doc`, `General/`, `Tools/`, `Test/`, `build/`,
   `mise.toml`, the NDK installer and `mono.sh`.
@@ -549,11 +549,11 @@ Unity editor matrix:
    gh secret set UNITY_EMAIL -R emindeniz99/xlua-ng
    gh secret set UNITY_PASSWORD -R emindeniz99/xlua-ng
    ```
-2. The workflow now also runs on matching pushes, pull requests and weekly;
-   start it by hand with
+2. Start it by hand with
    `gh workflow run unity-matrix.yml -R emindeniz99/xlua-ng --ref main`.
-   Without the secrets those automatic runs skip the Unity jobs, a manual run
-   fails.
+   Without the secrets it fails.
+3. When it passes, uncomment the push, pull request and weekly triggers at the
+   top of `unity-matrix.yml`, and put its badge back in the README.
 
 Docs site:
 

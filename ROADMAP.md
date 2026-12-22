@@ -10,8 +10,9 @@ Each item says what is left and where the runs that passed are recorded.
 
 - **Unity CI** (`unity-matrix.yml`): waits for the owner to add the
   `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets; the commands
-  are in [CI.md](.github/CI.md#manual-run-checklist). Without them its Unity
-  steps skip (`b6500f95`), so none of them has run on hosted runners: the
+  are in [CI.md](.github/CI.md#manual-run-checklist). Its automatic triggers
+  have been off since 2026-12-22 and stay off until the secrets exist and a
+  manual run passes. None of it has run on hosted runners: the
   editor suite with the `--hotfix`, `--csharp12`, `--roslyn-sdk` and
   `--fast-enter-play-mode` variants, and `hotfix-il2cpp`, the Android IL2CPP
   hotfix player on 2021.3.45f2 and 6000.6.6f1 (owner's decision of
