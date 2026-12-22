@@ -244,10 +244,10 @@ namespace XLua
                 var L = State;
                 var translator = luaEnv.translator;
                 int oldTop;
-                // Fetch and lua_settop: xlua_getref_getvalue with only the type
-                // (conv 0) measured 2 to 3 ns slower on the xlua16k emulator
+                // Fetch and lua_settop: a type-only mode of xlua_getref_getvalue
+                // measured 2 to 3 ns slower on the xlua16k emulator
                 // (2026-10-31), its out values and call costing more than the
-                // second P/Invoke.
+                // second P/Invoke, and was removed (2026-12-18).
                 int type = Fetch(L, translator, key, out oldTop);
 
                 if (type < 0)

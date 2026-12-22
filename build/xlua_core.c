@@ -595,6 +595,16 @@ static void managed_leave(lua_State *L, xlua_core_t *xc) {
 #endif
 }
 
+/* Raises the error a C# function recorded. debug.setupvalue can set the flag
+ * (upvalue 2) of a function that pushed no error object: with an empty stack
+ * lua_error has no value to raise, which Lua's API checks abort on. */
+static int raise_recorded_error(lua_State *L) {
+	if (lua_gettop(L) == 0) {
+		return luaL_error(L, "invalid c# function: the error flag is set without an error object");
+	}
+	return lua_error(L);
+}
+
 /* C# functions (lua_CSFunction) are called through a trampoline closure. C#
  * cannot raise a Lua error: a longjmp through managed frames is undefined
  * behaviour. It records the error instead (xlua_csharp_str_error,
@@ -618,7 +628,7 @@ static int csharp_function_wrap(lua_State *L) {
         lua_pushboolean(L, 0);
         lua_replace(L, lua_upvalueindex(2));
         managed_leave(L, xc);
-        return lua_error(L);
+        return raise_recorded_error(L);
     }
     managed_leave(L, xc);
 
@@ -671,7 +681,7 @@ static int csharp_function_wrapper_wrapper(lua_State *L) {
         lua_pushboolean(L, 0);
         lua_replace(L, lua_upvalueindex(2));
         managed_leave(L, xc);
-        return lua_error(L);
+        return raise_recorded_error(L);
     }
     managed_leave(L, xc);
 

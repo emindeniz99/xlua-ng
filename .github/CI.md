@@ -11,8 +11,10 @@ Pages; set the Pages source to "GitHub Actions" first. **Renovate**
 secret (see the checklist below).
 Since the repository went public (2026-10-19), `build.yml` runs on pushes that
 touch `build/`, `native-build.yml` on pull requests, `codeql.yml` on pushes to
-`main`, pull requests and weekly, `docs.yml` on documentation pushes, `windows-host.yml` (since 2026-10-28) on
-pull requests that change what it reads, and `analysis.yml`'s `coverage` job
+`main`, pull requests and weekly, `docs.yml` on documentation pushes,
+`windows-host.yml` (since 2026-10-28) on pull requests that change what it
+reads (since 2026-12-18 also on such pushes to `main`), and
+`analysis.yml`'s `coverage` job
 (since 2026-10-28) on pushes to `main` and pull requests that change
 `build/`, the coverage scripts or the workflow. The rest of `analysis.yml`,
 `publish.yml` and `renovate.yml` stay manual (Renovate needs the
@@ -379,7 +381,7 @@ off), and `upm_branch` pushes the package to the `upm` branch and the tag
 `upm/v<VERSION>`; only those two jobs get `contents: write`. Either input
 stops the run before any build unless `VERSION` is not a `-dev` version,
 `CHANGELOG.md` has its section, the run is on `main` and the tags do not
-exist yet. The workflow has not run on hosted runners in this form.
+exist yet. A dry run passed on 2026-12-22 (run 51135058714).
 
 Verification: `actionlint` passes; the managed runner passes against all three
 rebuilt macOS plugins. Hosted native run
@@ -436,10 +438,13 @@ it.
   `.github/scripts/mono.sh` and itself. This list is narrower than what the
   job reads (the managed suite and the native checks also add coverage), by
   the owner's choice of 2026-10-28; a manual run covers the rest.
-- `windows-host.yml` (pull requests) runs for `build/`, `Assets/XLua/` except
-  the guides, `General/`, `Test/UnitTest/`, `Test/Native/`,
-  `Tools/presets.py` (run_managed.py imports it), its Mono installer and
-  itself.
+- `windows-host.yml` (pull requests, and pushes to `main` since 2026-12-18)
+  runs for `build/`, `Assets/XLua/` except the guides, `General/`,
+  `Test/UnitTest/`, `Test/Native/`, `Tools/presets.py` (run_managed.py
+  imports it), its Mono installer and itself. The push trigger exists
+  because `CaseLuaTableRawPaths`, pushed to `main` on 2026-10-30 without a
+  pull request, failed with `NATIVE_LUA_PUSHSTRING` until a pull request ran
+  the workflow on 2026-12-18.
 - `docs.yml` keeps its list of page sources. Pages also link to other files
   in the repository; `sync.mjs` only checks that the targets exist, so a
   deleted or renamed link target shows up in the next docs run, not in the

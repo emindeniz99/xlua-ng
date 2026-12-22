@@ -1180,7 +1180,7 @@ def check_ref_table_access(state):
 def check_ref_table_values(state):
     """xlua_getref_getvalue and _getfieldvalue (LuaTable.Get of a number or a boolean; 2026-10-31):
     the read of xlua_getref_get and _getfield, the value converted as xlua_tointeger64 (conv 1),
-    lua_tonumber (2) or lua_toboolean (3) convert it, or only its type (0), and popped. Every value, key
+    lua_tonumber (2) or lua_toboolean (3) convert it, and popped. Every value, key
     and path (raw, __index, a failing __index) gives what those calls give one after another, the stack
     back at its top, and an error on the top as before; 64-bit integers keep all their bits."""
     I = C.POINTER(C.c_int)
@@ -1261,7 +1261,7 @@ def check_ref_table_values(state):
     keys += [("proxy", ("k%d" % (i + 1)).encode()) for i in range(len(values))]  # __index under lua_pcall
     keys += [("vals", len(values) + 1), ("named", b"missing"), ("proxy", b"missing"), ("proxy", b"bad")]
     for table, key in keys:
-        for conv in range(4):
+        for conv in range(1, 4):
             want, got = reference(table, key, conv), one_call(table, key, conv)
             assert all(same(x, y) for x, y in zip(want, got)), (table, key, conv, want, got)
             checked += 1
@@ -1279,7 +1279,7 @@ def check_ref_table_values(state):
     for ref in refs.values():
         lib.luaL_unref(state, REGISTRY, ref)
     run(state, "vals, named, proxy = nil")
-    assert checked == len(keys) * 4
+    assert checked == len(keys) * 3
 
 
 def check_protected_helpers(state):
@@ -1584,8 +1584,13 @@ def check_csharp_functions(state):
         lib.lua_pushvalue(L, lib.xlua_upvalueindex(1))
         return 1
 
-    callbacks = [CSFunction(f) for f in (twice, fail_str, fail, upvalue)]
-    for name, fn in zip([b"twice", b"fail_str", b"fail"], callbacks):
+    def none(L):
+        return 0
+
+    callbacks = [CSFunction(f) for f in (twice, fail_str, fail, upvalue, none)]
+    for name, fn in zip([b"twice", b"fail_str", b"fail", None, b"none"], callbacks):
+        if name is None:
+            continue
         lib.xlua_push_csharp_function(state, C.cast(fn, P), 0)
         lib.lua_setglobal(state, name)
     lib.lua_pushstring(state, b"first upvalue")
@@ -1605,11 +1610,21 @@ raises("error object from C#", fail)
 assert(twice(2) == 4)  -- the error flag was reset
 assert(upvalue() == "first upvalue")
 raises("g_csharp_wrapper_caller not set", wrapper)
+-- debug.setupvalue can set the error flag (upvalue 2) of a function that pushed no error
+-- object. Called without arguments, the trampoline ran lua_error on an empty stack: Lua's
+-- API checks aborted, and without them the function itself was raised (the bridge fuzzer,
+-- 2026-12-18).
+assert(select("#", none()) == 0)
+assert(debug.setupvalue(none, 2, true) == "")
+raises("the error flag is set without an error object", none)
+assert(select("#", none()) == 0)  -- the error flag was reset
 """)
     # The GEN_CODE_MINIMIZE dispatcher, as LuaEnv sets it: wrapper id 7 triples its argument.
     WrapperCaller = C.CFUNCTYPE(C.c_int, P, C.c_int, C.c_int)
 
     def dispatch(L, wrapper_id, top):
+        if top == 0:
+            return 0  # no arguments, no results: the error flag check below
         assert wrapper_id == 7 and top == 1, (wrapper_id, top)
         lib.xlua_pushinteger(L, 3 * lib.xlua_tointeger(L, 1))
         return 1
@@ -1620,6 +1635,11 @@ raises("g_csharp_wrapper_caller not set", wrapper)
     try:
         run(state, """
 assert(wrapper(5) == 15)
+-- The error flag of the GEN_CODE_MINIMIZE trampoline, set the same way.
+assert(debug.setupvalue(wrapper, 2, true) == "")
+local ok, err = pcall(wrapper)
+assert(not ok and tostring(err):find("the error flag is set without an error object", 1, true), tostring(err))
+assert(select("#", wrapper()) == 0)
 local events = {}
 xlua.sethook(function(event, name, where) events[#events + 1] = {event, name, where} end)
 local chunk = load("return 1", "=main chunk")
@@ -1694,7 +1714,7 @@ for _, when in ipairs({"call [?twice]", "return [?twice]", "call [?wrapper]", "r
     seen = table.concat(seen, ", ")
     assert(seen == "call [?twice], return [?twice], call [?wrapper], return [?wrapper]", when .. ": " .. seen)
 end
-twice, fail_str, fail, upvalue, wrapper = nil
+twice, fail_str, fail, upvalue, wrapper, none = nil
 collectgarbage()
 """)
     finally:

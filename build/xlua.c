@@ -701,12 +701,13 @@ LUA_API int xlua_getref_getfield(lua_State *L, int ref, const char *key, int len
 /* LuaTable.Get of a number or a boolean (LuaTable.cs ScalarRead): the read of
  * xlua_getref_get or xlua_getref_getfield, the value converted as conv says
  * and popped, so one P/Invoke does what three did (the read, the conversion
- * and lua_settop; 2026-10-31). conv: 0 the type only (no caller: for
- * ContainsKey it measured slower than the read and lua_settop); 1
- * value_to_integer's value with *valid its result, as
- * xlua_tointeger64 gives them; 2 lua_tonumber's double, as its bits; 3
- * lua_toboolean. Returns the value's type with the stack at *top, or -1 with
- * the error object on the top, as xlua_getref_get. */
+ * and lua_settop; 2026-10-31). conv: 1 value_to_integer's value with *valid
+ * its result, as xlua_tointeger64 gives them; 2 lua_tonumber's double, as its
+ * bits; any other value lua_toboolean (LuaTable.cs passes 3). There is no
+ * type-only mode: for ContainsKey it measured slower than xlua_getref_get and
+ * lua_settop, and was removed on 2026-12-18. Returns the value's type with
+ * the stack at *top, or -1 with the error object on the top, as
+ * xlua_getref_get. */
 static int getref_value(lua_State *L, int type, int conv, int64_t *value, int *valid) {
 	*value = 0;
 	*valid = 1;
@@ -718,7 +719,7 @@ static int getref_value(lua_State *L, int type, int conv, int64_t *value, int *v
 	} else if (conv == 2) {
 		double d = (double)lua_tonumber(L, -1);
 		memcpy(value, &d, sizeof d);
-	} else if (conv == 3) {
+	} else {
 		*value = lua_toboolean(L, -1);
 	}
 	lua_pop(L, 1);
@@ -1354,6 +1355,15 @@ typedef struct {
 	char data[1];
 } CSharpStruct;
 
+/* C# passes the data size as a uint (LuaDLLBridge.cs, xlua_pushstruct) and
+ * then packs that many bytes from offset 0 of data (ObjectTranslator.cs,
+ * PushDecimal: 16 bytes). The push functions allocate the size plus
+ * sizeof(int) + sizeof(unsigned int), so data must start right after the two
+ * header fields. */
+_Static_assert(sizeof(unsigned int) == 4, "CSharpStruct.len holds the 32-bit uint size C# passes to xlua_pushstruct");
+_Static_assert(offsetof(CSharpStruct, data) == sizeof(int) + sizeof(unsigned int),
+               "CSharpStruct.data must follow the header, or the allocation misses the bytes C# packs");
+
 LUA_API void *xlua_pushstruct(lua_State *L, unsigned int size, int meta_ref) {
 	CSharpStruct *css = (CSharpStruct *)new_userdata(L, size + sizeof(int) + sizeof(unsigned int));
 	css->fake_id = -1;
@@ -1664,6 +1674,15 @@ typedef struct tagDEC {
     int         Hi32;
     uint64_t    Lo64;
 } DECIMAL;
+
+/* xlua_pack_decimal copies the 16 bytes of a C# decimal (LuaDLLBridge.cs,
+ * ref decimal) into the 16-byte block PushDecimal asks for, and
+ * CopyByValue.UnPack rebuilds the decimal from the scale, sign, Hi32 and Lo64
+ * read through this struct. */
+_Static_assert(sizeof(DECIMAL) == 16, "DECIMAL must be the 16 bytes of a C# decimal");
+_Static_assert(offsetof(DECIMAL, scale) == 2 && offsetof(DECIMAL, sign) == 3
+               && offsetof(DECIMAL, Hi32) == 4 && offsetof(DECIMAL, Lo64) == 8,
+               "DECIMAL fields must sit where a C# decimal keeps them");
 
 LUALIB_API int xlua_unpack_decimal(void *p, int offset, uint8_t *scale, uint8_t *sign, int *hi32, uint64_t *lo64) {
 	CSharpStruct *css = (CSharpStruct *)p;
