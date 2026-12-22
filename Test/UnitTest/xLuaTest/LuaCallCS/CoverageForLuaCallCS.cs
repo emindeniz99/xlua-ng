@@ -2009,6 +2009,27 @@ namespace Coverage
             foreach (var e in p) sum += e.a * 10 + e.b;
             return sum;
         }
+
+        // Arrays of GCOptimize structs (CaseParityStructArrays).
+        public static MultiListedVec[] Vecs()
+        {
+            return new MultiListedVec[] { MakeVec(1, 2), MakeVec(3, 4) };
+        }
+
+        public static MultiListedPair[] Pairs()
+        {
+            return new MultiListedPair[] { new MultiListedPair { a = 1, b = 2 }, new MultiListedPair { a = 3, b = 4 } };
+        }
+
+        public static string VecsText(MultiListedVec[] v)
+        {
+            return string.Join(",", Array.ConvertAll(v, e => (e.x * 10 + e.y).ToString()));
+        }
+
+        public static string PairsText(MultiListedPair[] p)
+        {
+            return string.Join(",", Array.ConvertAll(p, e => (e.a * 10 + e.b).ToString()));
+        }
     }
 
     public class MultiReflected
@@ -2139,6 +2160,10 @@ namespace Coverage
         public string ParamsStructs(params ParityStruct[] s) { return s.Length + ":" + string.Join(",", Array.ConvertAll(s, v => v.X.ToString())); }
         public string ParamsNulStructs(params ParityStruct?[] s) { return s.Length + ":" + string.Join(",", Array.ConvertAll(s, v => v.HasValue ? v.Value.X.ToString() : "null")); }
         public string ParamsKinds(params ParityKind[] k) { return k.Length + ":" + string.Join(",", Array.ConvertAll(k, v => v.ToString())); }
+        // Arrays of structs (CaseParityStructArrays).
+        public static ParityStruct[] Structs() { return new ParityStruct[] { new ParityStruct(1), new ParityStruct(2) }; }
+        public static ParityStruct?[] NulStructs() { return new ParityStruct?[] { new ParityStruct(1), null }; }
+        public static string StructsText(ParityStruct[] s) { return string.Join(",", Array.ConvertAll(s, v => v.X.ToString())); }
     }
 
     // [BlackList] on an indexer: left out in every mode.
@@ -2259,6 +2284,10 @@ namespace Coverage
         public string ParamsStructs(params ParityReflectedStruct[] s) { return s.Length + ":" + string.Join(",", Array.ConvertAll(s, v => v.X.ToString())); }
         public string ParamsNulStructs(params ParityReflectedStruct?[] s) { return s.Length + ":" + string.Join(",", Array.ConvertAll(s, v => v.HasValue ? v.Value.X.ToString() : "null")); }
         public string ParamsKinds(params ParityReflectedKind[] k) { return k.Length + ":" + string.Join(",", Array.ConvertAll(k, v => v.ToString())); }
+        // Arrays of structs (CaseParityStructArrays).
+        public static ParityReflectedStruct[] Structs() { return new ParityReflectedStruct[] { new ParityReflectedStruct(1), new ParityReflectedStruct(2) }; }
+        public static ParityReflectedStruct?[] NulStructs() { return new ParityReflectedStruct?[] { new ParityReflectedStruct(1), null }; }
+        public static string StructsText(ParityReflectedStruct[] s) { return string.Join(",", Array.ConvertAll(s, v => v.X.ToString())); }
     }
 
     // ObsoleteOperator without configuration: reflection wrappers in the source
@@ -2563,6 +2592,20 @@ namespace Coverage
                 Nul(() => t.Get<ParityReflectedStruct?>(key), v => v.X.ToString()),
                 Nul(() => t.Get<MultiListedVec?>(key), v => v.x.ToString()),
                 Nul(() => t.Get<MultiListedPair?>(key), v => v.a.ToString()),
+            });
+        }
+
+        // LuaTable.Get of key as an array of each struct, and as a List, joined
+        // with " | " (CaseParityStructArrays).
+        public static string GetArrays(LuaTable t, string key)
+        {
+            return string.Join(" | ", new string[]
+            {
+                Text(() => Parity.StructsText(t.Get<ParityStruct[]>(key))),
+                Text(() => ParityReflected.StructsText(t.Get<ParityReflectedStruct[]>(key))),
+                Text(() => MultiListedB.VecsText(t.Get<MultiListedVec[]>(key))),
+                Text(() => MultiListedB.PairsText(t.Get<MultiListedPair[]>(key))),
+                Text(() => Parity.StructsText(t.Get<List<ParityStruct>>(key).ToArray())),
             });
         }
     }

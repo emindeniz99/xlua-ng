@@ -120,6 +120,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseParityReadonlyField"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParitySameResults"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityStructArgs"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseParityStructArrays"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityStructOtherObject"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityNullableStructArgs"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityStructParams"] = true,

@@ -989,6 +989,34 @@
      "overloads": [
       "Coverage.MultiListedB::NulVec(System.Nullable`1[Coverage.MultiListedVec])"
      ]
+    },
+    {
+     "name": "Pairs",
+     "static": true,
+     "overloads": [
+      "Coverage.MultiListedB::Pairs()"
+     ]
+    },
+    {
+     "name": "PairsText",
+     "static": true,
+     "overloads": [
+      "Coverage.MultiListedB::PairsText(Coverage.MultiListedPair[])"
+     ]
+    },
+    {
+     "name": "Vecs",
+     "static": true,
+     "overloads": [
+      "Coverage.MultiListedB::Vecs()"
+     ]
+    },
+    {
+     "name": "VecsText",
+     "static": true,
+     "overloads": [
+      "Coverage.MultiListedB::VecsText(Coverage.MultiListedVec[])"
+     ]
     }
    ],
    "getters": [],
@@ -1454,6 +1482,27 @@
      "overloads": [
       "Coverage.Parity::NulInnerText()"
      ]
+    },
+    {
+     "name": "NulStructs",
+     "static": true,
+     "overloads": [
+      "Coverage.Parity::NulStructs()"
+     ]
+    },
+    {
+     "name": "Structs",
+     "static": true,
+     "overloads": [
+      "Coverage.Parity::Structs()"
+     ]
+    },
+    {
+     "name": "StructsText",
+     "static": true,
+     "overloads": [
+      "Coverage.Parity::StructsText(Coverage.ParityStruct[])"
+     ]
     }
    ],
    "getters": [
@@ -1736,6 +1785,13 @@
      "static": true,
      "overloads": [
       "Coverage.ParityResults::NulInterfaceKinds(Coverage.IParityResults)"
+     ]
+    },
+    {
+     "name": "GetArrays",
+     "static": true,
+     "overloads": [
+      "Coverage.ParityResults::GetArrays(XLua.LuaTable,System.String)"
      ]
     }
    ],

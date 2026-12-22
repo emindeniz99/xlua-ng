@@ -582,7 +582,15 @@ namespace XLua
                     }
                 }
 
-                object val = translator.GetObject(L, 3, type.GetElementType());
+                Type elementType = type.GetElementType();
+                object val = translator.GetObject(L, 3, elementType);
+                if (val == null && ObjectCasters.IsStrictStruct(elementType))
+                {
+                    // nil or a value of another kind: raise, as for a struct
+                    // argument (owner decision of 2026-12-22). SetValue would
+                    // store the zero struct for null.
+                    throw ObjectCasters.StructExpected(L, 3, elementType);
+                }
                 array.SetValue(val, i);
 
                 return 0;

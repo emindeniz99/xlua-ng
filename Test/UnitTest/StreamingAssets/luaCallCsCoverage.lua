@@ -1464,6 +1464,104 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityStructParams(self)
     ASSERT_EQ(firstLine(errorOf(B.SumPairs, { a = 1, b = 2 }, nil)), "c# exception:System.InvalidCastException: Coverage.MultiListedPair expected, got nil")
 end
 
+-- An element of a struct array is a struct argument: nil raises "S expected,
+-- got nil" in every binding mode (owner decision of 2026-12-22), written with
+-- arr[i] = nil or as a hole in a Lua table converted to S[], for a parameter
+-- and for LuaTable.Get. Before, the zero struct was stored without an error,
+-- except by the generated readers of GCOptimize structs. The other element
+-- types and List<S> are unchanged.
+function CMyTestCaseLuaCallCSCoverage.CaseParityStructArrays(self)
+    -- text gives an array's elements: `before`, then `after` with `one` at 0.
+    local function check(sname, arr, text, one, before, after)
+        local expected = "System.InvalidCastException: " .. sname .. " expected, got "
+        -- The generated setters report the message without the exception's class.
+        local function refused(v, got)
+            expectErrorText(sname .. " expected, got " .. got, function() arr[0] = v end)
+            ASSERT_EQ(text(arr), before)
+        end
+        ASSERT_EQ(text(arr), before)
+        refused(nil, "nil")
+        refused(5, "number")
+        -- A C# object of another class raised before too, with .NET's text.
+        errorOf(function() arr[0] = CS.Coverage.MultiListedA(1) end)
+        ASSERT_EQ(text(arr), before)
+        arr[0] = one
+        ASSERT_EQ(text(arr), after)
+        -- A table with a hole. Its length is 4 on every Lua version.
+        local hole = {nil, one, one, one}
+        ASSERT_EQ(#hole, 4)
+        ASSERT_EQ(firstLine(errorOf(text, hole)), "c# exception:" .. expected .. "nil")
+        ASSERT_EQ(firstLine(errorOf(text, {one, 5})), "c# exception:" .. expected .. "number")
+        ASSERT_EQ(text({}), "")
+    end
+    for _, name in ipairs(parityTypes) do
+        local T = CS.Coverage[name]
+        local S = CS.Coverage[name .. "Struct"]
+        check("Coverage." .. name .. "Struct", T.Structs(), T.StructsText, S(3), "1,2", "3,2")
+        ASSERT_EQ(T.StructsText({S(4), {X = 5}}), "4,5")
+        -- The zero struct, written on purpose.
+        local arr = T.Structs()
+        arr[1] = S()
+        ASSERT_EQ(T.StructsText(arr), "1,0")
+        arr[0] = {X = 6}
+        ASSERT_EQ(T.StructsText(arr), "6,0")
+        -- Nullable<S> elements take nil.
+        local nul = T.NulStructs()
+        ASSERT_EQ(nul[0].X, 1)
+        nul[0] = nil
+        ASSERT_EQ(nul[0], nil)
+        nul[0] = S(7)
+        ASSERT_EQ(nul[0].X, 7)
+        -- An array with two dimensions raises as before (it has no arr[i]), and
+        -- System.Array's own method, whose parameter is an object, takes nil.
+        local grid = CS.System.Array.CreateInstance(typeof(S), 2, 2)
+        errorOf(function() grid[0] = S(1) end)
+        errorOf(function() grid[0] = nil end)
+        grid:SetValue(S(8), 1, 1)
+        ASSERT_EQ(grid:GetValue(1, 1).X, 8)
+        grid:SetValue(nil, 1, 1)
+        ASSERT_EQ(grid:GetValue(1, 1).X, 0)
+    end
+    local B = CS.Coverage.MultiListedB
+    check("Coverage.MultiListedVec", B.Vecs(), B.VecsText, { x = 5, y = 6 }, "12,34", "56,34")
+    check("Coverage.MultiListedPair", B.Pairs(), B.PairsText, { a = 5, b = 6 }, "12,34", "56,34")
+    -- Values C# reads back: the same, and a List still leaves the element out.
+    local s = CS.Coverage.ParityStruct(3)
+    local function got(kind)
+        local t = {}
+        for i, n in ipairs({"ParityStruct", "ParityReflectedStruct", "MultiListedVec", "MultiListedPair"}) do
+            t[i] = "InvalidCastException: Coverage." .. n .. " expected, got " .. kind
+        end
+        return table.concat(t, " | ")
+    end
+    ASSERT_EQ(CS.Coverage.ParityResults.GetArrays({k = {nil, s, s, s}}, "k"), got("nil") .. " | 3,3,3")
+    ASSERT_EQ(CS.Coverage.ParityResults.GetArrays({k = {5}}, "k"), got("number") .. " | ")
+    -- Element types that are no strict struct are unchanged: int, bool and
+    -- IntPtr take nil as 0, false and zero, classes as null, enums raise.
+    local function array(t) return CS.System.Array.CreateInstance(typeof(t), 1) end
+    local a = array(CS.System.Int32)
+    a[0] = 5
+    a[0] = nil
+    ASSERT_EQ(a[0], 0)
+    a = array(CS.System.Boolean)
+    a[0] = true
+    a[0] = nil
+    ASSERT_EQ(a[0], false)
+    a = array(CS.System.IntPtr)
+    a[0] = nil
+    ASSERT_EQ(a[0], CS.System.IntPtr.Zero)
+    a = array(CS.Coverage.Parity)
+    a[0] = CS.Coverage.Parity(4)
+    a[0] = nil
+    ASSERT_EQ(a[0], nil)
+    for _, E in ipairs({CS.Coverage.ParityKind, CS.Coverage.ParityReflectedKind}) do
+        a = array(E)
+        a[0] = E.B
+        expectErrorText("Kind", function() a[0] = nil end)
+        ASSERT_EQ(a[0], E.B)
+    end
+end
+
 -- A Nullable<S> parameter or field of a struct type S given a value that is
 -- no S (a number, a string, a boolean, a function, a C# object of another
 -- class) raises "c# exception:System.InvalidCastException: S expected, got
