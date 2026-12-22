@@ -14,7 +14,8 @@ touch `build/`, `native-build.yml` on pull requests, `codeql.yml` on pushes to
 `main`, pull requests and weekly, `unity-matrix.yml` on matching pushes, pull
 requests and weekly (its Unity steps skip without the licence secrets), and
 `docs.yml` on documentation pushes, `windows-host.yml` (since 2026-10-28) on
-pull requests that change what it reads, and `analysis.yml`'s `coverage` job
+pull requests that change what it reads (since 2026-12-18 also on such pushes
+to `main`), and `analysis.yml`'s `coverage` job
 (since 2026-10-28) on pushes to `main` and pull requests that change
 `build/`, the coverage scripts or the workflow. The rest of `analysis.yml`,
 `publish.yml` and `renovate.yml` stay manual (Renovate needs the
@@ -437,10 +438,13 @@ it.
   `.github/scripts/mono.sh` and itself. This list is narrower than what the
   job reads (the managed suite and the native checks also add coverage), by
   the owner's choice of 2026-10-28; a manual run covers the rest.
-- `windows-host.yml` (pull requests) runs for `build/`, `Assets/XLua/` except
-  the guides, `General/`, `Test/UnitTest/`, `Test/Native/`,
-  `Tools/presets.py` (run_managed.py imports it), its Mono installer and
-  itself.
+- `windows-host.yml` (pull requests, and pushes to `main` since 2026-12-18)
+  runs for `build/`, `Assets/XLua/` except the guides, `General/`,
+  `Test/UnitTest/`, `Test/Native/`, `Tools/presets.py` (run_managed.py
+  imports it), its Mono installer and itself. The push trigger exists
+  because `CaseLuaTableRawPaths`, pushed to `main` on 2026-10-30 without a
+  pull request, failed with `NATIVE_LUA_PUSHSTRING` until a pull request ran
+  the workflow on 2026-12-18.
 - `docs.yml` keeps its list of page sources. Pages also link to other files
   in the repository; `sync.mjs` only checks that the targets exist, so a
   deleted or renamed link target shows up in the next docs run, not in the
