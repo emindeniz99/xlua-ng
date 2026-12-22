@@ -2156,6 +2156,34 @@ namespace Game
         Assert.True(all.Contains("Structs.Push_Game_Packed_"), "Pack() keeps the GCOptimize pusher:\n" + all);
     }
 
+    // translator.Push(L, value) picks the LuaBase or LuaCSFunction overload for a
+    // struct that converts to one implicitly, so Lua receives the table or the
+    // function (nil for a null one). BindingApi.PushStruct would push the struct
+    // as userdata, a silent change for such a type.
+    public static void StructsThatConvertToLuaValuesKeepPush()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    public struct AsTable { public LuaTable T; public static implicit operator LuaTable(AsTable v) { return v.T; } }
+    public struct AsFunction { public static implicit operator XLua.LuaDLL.lua_CSFunction(AsFunction v) { return null; } }
+    public struct AsNumber { public static implicit operator int(AsNumber v) { return 0; } }
+    [LuaCallCSharp] public class User
+    {
+        public static AsTable Table() { return default(AsTable); }
+        public static AsFunction Function() { return default(AsFunction); }
+        public static AsNumber Number() { return default(AsNumber); }
+    }
+}");
+        Assert.Diagnostics(run);
+        Assert.Compiles(run);
+        string all = string.Join("\n", run.Result.GeneratedSources.Select(s => s.SourceText.ToString()));
+        int typed = all.Split(new[] { "BindingApi.PushStruct(translator, L, " }, StringSplitOptions.None).Length - 1;
+        int push = all.Split(new[] { "translator.Push(L, gen_ret)" }, StringSplitOptions.None).Length - 1;
+        Assert.Equal(1, typed, "PushStruct for Number() only:\n" + all);
+        Assert.Equal(3, push, "Push for the constructor, Table() and Function():\n" + all);
+    }
+
     // Owner decisions Q59 and Q62 of 2026-10-28: a Nullable<S> argument of a
     // strict struct (a parameter or a field setter) is read with
     // BindingApi.GetNullableStructArg, which gives null for nil and raises
