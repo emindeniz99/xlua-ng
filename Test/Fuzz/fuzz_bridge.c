@@ -472,7 +472,10 @@ static const char DRIVER[] =
     "  elseif k == 3 then keep(pack(pcall(sfind, srep('ab', n) .. 'c', 'abc', 1, true)))\n"
     "  elseif k == 4 and tmove then keep(pack(pcall(tmove, {1, 2, 3}, 1, n, 2, {})))\n"
     "  elseif k == 5 then\n"
-    "    local m = u8() % (limited and 28 or 12)\n"
+    /* m doubles this pattern's backtracking with each step, from n start positions, and only a
+     * limited call is cut off by the C budget. Until 2026-12-22 m went up to 11 without one,
+     * and lstrlib.c's match took three quarters of the weekly corpus's replay. */
+    "    local m = u8() % (limited and 28 or 4)\n"
     "    keep(pack(pcall(smatch, s, srep('a?', m) .. srep('a', m) .. 'b')))\n"
     "  elseif tconcat then keep(pack(pcall(tconcat, {s, s, s}, get()))) end\n"
     "end\n"

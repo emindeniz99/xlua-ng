@@ -197,9 +197,9 @@ jobs:
     # Weekly for 30 minutes, by hand for fuzz-seconds. The corpus each run grows is merged and
     # kept in the Actions cache, so every week starts where the last one stopped;
     # Test/Fuzz/corpus/bridge stays the seed.
-    # 75 minutes: the merge and the coverage replay grow with the corpus. Legacy 5.5.1 took 42
-    # minutes on 2026-12-07 and 49 on 2026-12-14, and the limit of 50 cancelled a run by hand
-    # on 2026-12-18.
+    # 75 minutes: legacy 5.5.1 took 42 to 49 minutes in December 2026, 11 to 18 of them for the
+    # merge and the coverage replay, before fuzz_bridge.c bounded the pattern that took most of
+    # both (Test/README.md, "Slow inputs"); the limit of 50 cancelled a run by hand on 2026-12-18.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 75
