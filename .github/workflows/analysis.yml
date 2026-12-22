@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       fuzz-seconds:
-        description: Seconds to run each libFuzzer target (the weekly run uses 300, and 1800 for the bridge)
+        description: Seconds to run each libFuzzer target, at most 1800 (the weekly run uses 300, and 1800 for the bridge)
         type: number
         default: 300
 
@@ -113,7 +113,8 @@ jobs:
     # in the Actions cache like fuzz-bridge's; Test/Fuzz/corpus stays the seed.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    # The targets run one after another: five times fuzz-seconds (150 minutes for 1800) by hand.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 180 }}
     permissions:
       contents: read # check out the repository
     strategy:
