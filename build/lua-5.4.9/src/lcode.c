@@ -1469,6 +1469,9 @@ static int finishbinexpneg (FuncState *fs, expdesc *e1, expdesc *e2,
     lua_Integer i2 = e2->u.ival;
     if (!(fitsC(i2) && fitsC(-i2)))
       return 0;  /* not in the proper range */
+    /* xlua-ng: (-0.0 - 0) is -0.0, but (-0.0 + 0) is 0.0 (upstream b35736b9) */
+    if (event == TM_SUB && i2 == 0)
+      return 0;
     else {  /* operating a small integer constant */
       int v2 = cast_int(i2);
       finishbinexpval(fs, e1, e2, op, int2sC(-v2), 0, line, OP_MMBINI, event);

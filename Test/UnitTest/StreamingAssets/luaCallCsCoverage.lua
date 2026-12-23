@@ -1746,6 +1746,13 @@ function CMyTestCaseLuaCallCSCoverage.CaseReflectedIndexerNil(self)
     local ints = C.Ints()
     pcall(function() ints[1] = 7 end)
     ASSERT_EQ(ints[1], 7)
+    -- A value that does not convert raises and leaves the element alone.
+    local tables = C.Tables()
+    tables[0] = {n = 1}
+    ASSERT_EQ(pcall(function() tables[0] = true end), false)
+    ASSERT_EQ(tables[0].n, 1)
+    tables[0] = nil
+    ASSERT_EQ(tables[0], nil)
 end
 
 -- A null path raises; GetInPath and SetInPath gave it to C, which ended the process.

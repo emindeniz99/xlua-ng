@@ -131,11 +131,11 @@ ACTIONS_LATEST = {
 RENOVATE_LATEST = "44.164.7"
 
 # npm registry dist-tags.latest. value: (latest, license)
-# Latest npm versions, checked 2026-10-15. Newer releases inside the docs'
+# Latest npm versions, checked 2026-10-15 (astro and starlight 2026-12-23). Newer releases inside the docs'
 # seven-day quarantine show as "behind" until they age in.
 NPM_LATEST = {
-    "astro": ("7.4.0", "MIT"), "@astrojs/starlight": ("0.42.6", "MIT"),
-    "@astrojs/markdown-remark": ("7.3.3", "MIT"),
+    "astro": ("7.5.3", "MIT"), "@astrojs/starlight": ("0.43.4", "MIT"),
+    "@astrojs/markdown-remark": ("7.4.0", "MIT"),
 }
 
 # SHA-256 of luaunit.lua from github.com/bluebird75/luaunit tag LUAUNIT_V3_5

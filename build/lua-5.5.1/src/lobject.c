@@ -264,10 +264,18 @@ static lua_Number lua_strx2number (const char *s, char **endptr) {
     neg1 = isneg(&s);  /* sign */
     if (!lisdigit(cast_uchar(*s)))
       return l_mathop(0.0);  /* invalid; must have at least one digit */
-    while (lisdigit(cast_uchar(*s)))  /* read exponent */
-      exp1 = exp1 * 10 + *(s++) - '0';
-    if (neg1) exp1 = -exp1;
-    e += exp1;
+    /* xlua-ng: saturate instead of overflowing 'exp1' and 'e' (upstream
+       84f4a376, 750892d8 and c7a98059; build/LUA_PATCHES.md) */
+    for (; lisdigit(cast_uchar(*s)); s++) {  /* read exponent */
+      if (exp1 < (INT_MAX - 9) / 10)
+        exp1 = exp1 * 10 + (*s - '0');
+      else
+        exp1 = INT_MAX;
+    }
+    if (neg1)
+      e = (e < INT_MIN + exp1) ? INT_MIN : e - exp1;
+    else
+      e = (e > INT_MAX - exp1) ? INT_MAX : e + exp1;
     *endptr = cast_charp(s);  /* valid up to here */
   }
   if (neg) r = -r;
@@ -536,8 +544,11 @@ static void pushbuff (lua_State *L, void *ud) {
 static const char *clearbuff (BuffFS *buff) {
   lua_State *L = buff->L;
   const char *res;
-  if (luaD_rawrunprotected(L, pushbuff, buff) != LUA_OK)  /* errors? */
-    res = NULL;  /* error message is on the top of the stack */
+  if (luaD_rawrunprotected(L, pushbuff, buff) != LUA_OK) {  /* errors? */
+    /* xlua-ng: push the message; 'pushbuff' did not (upstream cd5e9cb4) */
+    luaD_seterrorobj(L, LUA_ERRMEM, L->top.p);
+    res = NULL;
+  }
   else
     res = getstr(tsvalue(s2v(L->top.p - 1)));
   if (buff->b != buff->space)  /* using dynamic buffer? */

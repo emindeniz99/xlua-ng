@@ -692,6 +692,16 @@ three defects that LuaJIT b82d612f fixed (nested ternary operators, `%f` of tiny
 values, `table.foreach` after the JIT compiler gives up on it) and the rule for
 a chunk's first line ([LUA_PATCHES.md](../build/LUA_PATCHES.md#the-update-to-b82d612f-2026-12-23)).
 
+The checks from `numeric_for_nan` to `hex_float_exponent` (2026-12-23) cover
+the fixes from Lua's development branch, one check per upstream commit
+([LUA_PATCHES.md](../build/LUA_PATCHES.md#fixes-from-luas-development-branch)
+says what each one shows on the unpatched versions). They skip LuaJIT. The
+ones about memory use a state of their own (`HookedState`): its allocator
+overwrites freed blocks and can refuse the n-th allocation, so most use after
+free shows without a sanitizer. `getlocal_overflow` and `generational_shrink`
+need UBSan (`sanitize.sh`) to fail on unpatched sources, and
+`hex_float_exponent` reaches the changed code on Windows only.
+
 `python3 Test/Native/apicheck_probe.py [--luajit] PLUGIN` checks that a
 library built with `-DXLUA_APICHECK=ON` has Lua's C API checks: a child
 process misuses the API once (`lua_pushvalue(L, 100)` on an empty stack; on

@@ -2744,6 +2744,7 @@ namespace Coverage
         public static string NullableInts(params int?[] v) { return string.Join(",", Array.ConvertAll(v, x => x.HasValue ? x.Value.ToString() : "null")); }
         public static List<string> Strings() { return new List<string> { "a", "b" }; }
         public static List<int> Ints() { return new List<int> { 1, 2 }; }
+        public static List<LuaTable> Tables() { return new List<LuaTable> { null }; }
         public static bool IsNull(List<string> l, int i) { return l[i] == null; }
         public static object GetNullPath(LuaTable t) { return t.GetInPath<object>(null); }
         public static void SetNullPath(LuaTable t) { t.SetInPath(null, 1); }
