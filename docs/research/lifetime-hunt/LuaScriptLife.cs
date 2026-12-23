@@ -158,7 +158,7 @@ function id(x) return x end
     for (int seed = from; seed < to; seed++) {
       if (trace) Console.WriteLine("SEED " + seed);
       rnd = new Random(seed); depth = 0; tabs = new List<LuaTableRef>(); funs = new List<LuaFunctionRef>(); cos = new List<LuaCoroutine>(); vals = new List<LuaValue>(); bufs = new List<LuaBufferRef>();
-      var o = LuaOptions.ScriptDefaults; o.MemoryLimit = 32 << 20; o.Libraries |= LuaLibs.Buffer; o.InstructionLimit = 200000; o.TimeLimit = TimeSpan.FromSeconds(2); if (rnd.Next(3) == 0) o.HashSeed = 1;
+      var o = LuaOptions.ScriptDefaults; o.MemoryLimit = 32 << 20; o.Libraries = LuaLibs.Safe | LuaLibs.Buffer; o.InstructionLimit = 200000; o.TimeLimit = TimeSpan.FromSeconds(2); if (rnd.Next(3) == 0) o.HashSeed = 1;
       s = new LuaScript(o);
       s.Register("op", Host); s.Register("hf", Host); s.Register("hret", Host); s.Register("hy", HostYield); s.Register("herr", HostErr); s.Register("hcall", HostCall); s.Register("hmany", HostMany);
       for (int n = 0; ; n++) try { s.Load(Code, "life"); break; } catch (LuaInterruptedException) when (n < 1000) { }

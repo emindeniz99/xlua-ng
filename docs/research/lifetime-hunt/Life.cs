@@ -18,10 +18,14 @@ using XLua;
 
 public class Obj {
     public int v; public Obj next; public List<int> list = new List<int> { 1, 2, 3 };
+    static readonly List<WeakReference> all = new List<WeakReference>();
+    public Obj() { all.Add(new WeakReference(this)); }
     public event Action Ev; public static event Action SEv;
     public void Fire() { var e = Ev; if (e != null) e(); }
     public static void SFire() { var e = SEv; if (e != null) e(); }
     public static void SClear() { SEv = null; }
+    // The events of every object still there: a subscribed Lua function keeps its env from being disposed.
+    public static void ClearAll() { SClear(); foreach (var w in all) { var o = (Obj)w.Target; if (o != null) o.Ev = null; } all.Clear(); }
     public object this[int i] { get { return Life.Op(); } set { Life.Op(); } }
     public int Prop { get { Life.Op(); return v; } set { Life.Op(); v = value; } }
     public static int Sum(int[] a) { return a.Length; }
@@ -44,7 +48,7 @@ public class Env {
     public LuaEnv e; public int id; public bool dead;
     public List<LuaTable> tables = new List<LuaTable>();
     public List<LuaFunction> funcs = new List<LuaFunction>();
-    public List<Delegate> dels = new List<Delegate>();
+    public List<Delegate> dels = new List<Delegate>(); public List<Delegate> dropped = new List<Delegate>(); // disposed only at the end
     public List<IThing> things = new List<IThing>();
 }
 
@@ -134,7 +138,7 @@ public static class Life
             case 0: case 1: case 2: case 3: case 4: case 5: case 6: case 7: {
                 int i = rnd.Next(x.funcs.Count); name += " call " + i; T(" call " + i); return x.funcs[i].Call(Val(x), Val(x)); }
             case 8: case 9: case 10: { int c = 1 + rnd.Next(nc); T(" dostring ctx " + c); name += " ctx " + c; return e.DoString("return ctx[" + c + "](...)"); }
-            case 11: { var f = x.e.LoadString<Action>("ctx[" + (1 + rnd.Next(nc)) + "]()"); if (rnd.Next(2) == 0) x.dels.Add(f); f(); return f; }
+            case 11: { var f = x.e.LoadString<Action>("ctx[" + (1 + rnd.Next(nc)) + "]()"); (rnd.Next(2) == 0 ? x.dels : x.dropped).Add(f); f(); return f; }
             case 12: { var f = Pick(x.funcs).Cast<IntFn>(); x.dels.Add(f); return f(1); }
             case 13: { var f = Pick(x.funcs).Cast<ObjFn>(); x.dels.Add(f); return f(Val(x)); }
             case 14: { var f = Pick(x.funcs).Cast<RefFn>(); int q = 1; string s; return f(ref q, out s); }
@@ -211,8 +215,16 @@ public static class Life
             budget = 30; maxDepth = 6;
             foreach (var x in envs.ToArray()) {
                 depth = 1;
-                try { Obj.SClear(); foreach (var d in x.dels) { var b = d.Target as IDisposable; if (b != null) b.Dispose(); } x.dels.Clear(); x.e.Dispose(); }
-                catch (Exception ex) { Note("final dispose", ex); }
+                x.dels.AddRange(x.dropped);
+                foreach (var d in x.dels) { var b = d.Target as IDisposable; if (b != null) b.Dispose(); }
+                x.dels.Clear();
+                for (int tries = 1; ; tries++) {
+                    try { Obj.ClearAll(); x.e.Dispose(); break; }
+                    catch (Exception ex) {
+                        if (tries == 100) { Console.WriteLine("LIFE_FAIL seed " + seed + ": an env stays open: " + ex); return 3; }
+                        GC.Collect(); GC.WaitForPendingFinalizers();
+                    }
+                }
                 depth = 0;
             }
         }
