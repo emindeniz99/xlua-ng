@@ -33,12 +33,9 @@ fi
 cp "$plugin" "$out/libxlua.so"
 preload=
 if [ "$(nm -D "$plugin" | grep -c __asan_init)" != 0 ]; then
-    # The runtime of the compiler that built the library: only Clang's defines __asan_init's Clang names.
-    if ldd "$plugin" | grep -q libasan; then
-        preload=$(gcc -print-file-name=libasan.so)
-    else
-        preload=$(clang -print-file-name=libclang_rt.asan-x86_64.so)
-    fi
+    # A GCC build names its runtime as a dependency; a Clang build does not.
+    preload=$(ldd "$plugin" | awk '/libasan/ {print $3}')
+    [ -n "$preload" ] || preload=$(clang -print-file-name=libclang_rt.asan-x86_64.so)
     export ASAN_OPTIONS=detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:abort_on_error=1:detect_stack_use_after_return=0
     export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 fi
