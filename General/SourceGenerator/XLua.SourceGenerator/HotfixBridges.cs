@@ -127,6 +127,7 @@ namespace XLua.SourceGenerator
             foreach (var c in type.InstanceConstructors)
             {
                 if (c.IsImplicitlyDeclared && type.IsValueType) continue; // not in metadata
+                if (!MemberContext.CanCrossBridge(c)) continue;
                 yield return c;
             }
         }

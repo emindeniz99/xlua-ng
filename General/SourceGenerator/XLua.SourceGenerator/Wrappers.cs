@@ -185,6 +185,11 @@ namespace XLua.SourceGenerator
                 // Generator.cs GetGenConfig: public, not obsolete, not a delegate, no compiler-generated name.
                 if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly) || named.TypeKind == TypeKind.Delegate
                     || named.MetadataName.Contains("<")) continue;
+                if (MemberContext.IsUnsupported(named))
+                {
+                    notWrapped.Add(e.LuaName + "|a ref struct, which cannot cross the bridge; Lua does not see its members");
+                    continue;
+                }
                 luaCallCSharp.Add(named);
             }
             foreach (var t in luaCallCSharp)
@@ -630,11 +635,11 @@ namespace XLua.SourceGenerator
             var methods = new List<IMethodSymbol>();
             foreach (var t in reflectionUse.Where(t => t.MightContainExtensionMethods))
             {
-                methods.AddRange(Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m)), ctx));
+                methods.AddRange(Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx));
             }
             foreach (var t in luaCallCSharp.Where(t => t.MightContainExtensionMethods))
             {
-                foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m)), ctx))
+                foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx))
                 {
                     var extended = m.Parameters[0].Type;
                     if (!ctx.Wrapped.Contains(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))

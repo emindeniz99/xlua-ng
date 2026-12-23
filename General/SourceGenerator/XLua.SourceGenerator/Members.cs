@@ -130,7 +130,21 @@ namespace XLua.SourceGenerator
 
         public bool IsObsolete(ISymbol symbol)
         {
-            return Names.IsObsolete(symbol, ObsoleteErrorsOnly);
+            return Names.IsObsolete(symbol, ObsoleteErrorsOnly) || Names.IsObsolete(FirstDeclaration(symbol), true);
+        }
+
+        // The member an override replaces, at the start of the chain: C# binds a
+        // call of the override to it, so its [Obsolete(..., true)] is an error
+        // there too (CS0619). Null for a member that is no override.
+        static ISymbol FirstDeclaration(ISymbol symbol)
+        {
+            ISymbol first = null;
+            for (var s = symbol; s != null; )
+            {
+                s = s is IMethodSymbol m ? m.OverriddenMethod : s is IPropertySymbol p ? p.OverriddenProperty : s is IEventSymbol e ? e.OverriddenEvent : (ISymbol)null;
+                first = s ?? first;
+            }
+            return first;
         }
 
         // ---- Generator.cs isMemberInBlackList / isMethodInBlackList ----
@@ -141,9 +155,20 @@ namespace XLua.SourceGenerator
         }
 
         // Pointers and ref structs cannot cross the bridge (Generator.cs isUnsupportedType).
+        // An array or a generic type of pointers is an object, but C# names it
+        // only in an unsafe context.
         public static bool IsUnsupported(ITypeSymbol type)
         {
-            return type is IPointerTypeSymbol || type.TypeKind == TypeKind.FunctionPointer || type.IsRefLikeType;
+            if (type is IArrayTypeSymbol array) return IsUnsupported(array.ElementType);
+            if (type is INamedTypeSymbol named && named.TypeArguments.Any(IsUnsupported)) return true;
+            return type is IPointerTypeSymbol || type.TypeKind == TypeKind.FunctionPointer || type.IsRefLikeType
+                || type.SpecialType == SpecialType.System_ArgIterator; // no ref struct in older class libraries, but as limited
+        }
+
+        // Utils.HasUnsupportedType: no pointer or ref struct in the signature.
+        public static bool CanCrossBridge(IMethodSymbol method)
+        {
+            return !method.Parameters.Any(p => IsUnsupported(p.Type)) && (method.MethodKind == MethodKind.Constructor || !IsUnsupported(method.ReturnType));
         }
 
         bool MatchesMember(BlackListRule rule, ISymbol member)
@@ -180,6 +205,7 @@ namespace XLua.SourceGenerator
         {
             if (HasBlackListAttribute(member)) return true;
             if (member is IFieldSymbol f && IsUnsupported(f.Type)) return true;
+            if (member is IEventSymbol e && IsUnsupported(e.Type)) return true;
             if (member is IPropertySymbol p)
             {
                 if (IsUnsupported(p.Type)) return true;
@@ -209,8 +235,7 @@ namespace XLua.SourceGenerator
         public bool IsMethodExcluded(IMethodSymbol method)
         {
             if (HasBlackListAttribute(method)) return true;
-            if (method.Parameters.Any(p => IsUnsupported(p.Type))) return true;
-            if (method.MethodKind != MethodKind.Constructor && IsUnsupported(method.ReturnType)) return true;
+            if (!CanCrossBridge(method)) return true;
             return BlackList.Any(rule => MatchesMethod(rule, method));
         }
 
@@ -487,8 +512,26 @@ namespace XLua.SourceGenerator
         {
             return type.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public
                 && m.MethodKind != MethodKind.Constructor && m.MethodKind != MethodKind.StaticConstructor
-                && m.MethodKind != MethodKind.Destructor && !(m.IsStatic && m.IsAbstract));
+                && m.MethodKind != MethodKind.Destructor && !IsStaticVirtual(m));
         }
+
+        // A static abstract or static virtual interface member (C# 11), which C#
+        // reaches through a type parameter only.
+        static bool IsStaticVirtual(ISymbol s)
+        {
+            return s.IsStatic && (s.IsAbstract || s.IsVirtual);
+        }
+
+        // The other operand's type declares the same operator with the same
+        // operand types, so that no C# expression can call either (CS0034).
+        static bool IsAmbiguousOperator(IMethodSymbol m)
+        {
+            return m.Parameters.Any(p => !SymbolEqualityComparer.Default.Equals(p.Type, m.ContainingType)
+                && p.Type.GetMembers(m.Name).OfType<IMethodSymbol>().Any(x => !SymbolEqualityComparer.Default.Equals(x, m)
+                    && x.Parameters.Select(q => q.Type).SequenceEqual(m.Parameters.Select(q => q.Type), SymbolEqualityComparer.Default)));
+        }
+
+        const string InitOnlyIndexer = "this[]: an init-only setter, which C# calls only in an object initializer";
 
         // The required fields and properties (C# 11) that `new T(...)` must set.
         // Roslyn 4.4 added IsRequired; this is built against 4.3.1.
@@ -518,6 +561,11 @@ namespace XLua.SourceGenerator
         public ClassInfo Build(INamedTypeSymbol type)
         {
             var info = new ClassInfo { Type = type };
+            foreach (var member in type.GetMembers())
+            {
+                if (member.IsOverride && member.CanBeReferencedByName && !Names.IsObsolete(member, ObsoleteErrorsOnly) && IsObsolete(member))
+                    info.Dropped.Add(member.Name + ": it overrides a member marked [Obsolete(..., true)], so C# cannot call it (CS0619)");
+            }
 
             if (!type.IsAbstract && !type.IsStatic)
             {
@@ -552,6 +600,11 @@ namespace XLua.SourceGenerator
                 {
                     // get_Item and set_Item of a string key are methods for Lua.
                     if (IsIndexerAccessorExcluded(indexer, m) || RefReadOnlyUnusable(m)) continue;
+                    if (m.IsInitOnly)
+                    {
+                        info.Dropped.Add(InitOnlyIndexer);
+                        continue;
+                    }
                 }
                 else
                 if (IsMethodBlackListed(m) || IsObsolete(m))
@@ -601,7 +654,7 @@ namespace XLua.SourceGenerator
 
             foreach (var p in properties)
             {
-                if (p.Parameters.Length != 0 || !IsPublic(p.GetMethod) || (p.IsStatic && p.IsAbstract)) continue;
+                if (p.Parameters.Length != 0 || !IsPublic(p.GetMethod) || IsStaticVirtual(p)) continue;
                 if (IsObsolete(p) || IsObsolete(p.GetMethod) || IsMemberBlackListed(p) || IsMemberBlackListed(p.GetMethod)) continue;
                 if (IsDoNotGen(type, p.Name)) continue;
                 info.Getters.Add(new Accessor { Name = p.Name, IsStatic = p.GetMethod.IsStatic, Type = p.Type });
@@ -613,7 +666,7 @@ namespace XLua.SourceGenerator
             }
             foreach (var p in properties)
             {
-                if (p.Parameters.Length != 0 || !IsPublic(p.SetMethod) || (p.IsStatic && p.IsAbstract)) continue;
+                if (p.Parameters.Length != 0 || !IsPublic(p.SetMethod) || IsStaticVirtual(p)) continue;
                 if (IsObsolete(p) || IsObsolete(p.SetMethod) || IsMemberBlackListed(p) || IsMemberBlackListed(p.SetMethod)) continue;
                 if (IsDoNotGen(type, p.Name)) continue;
                 if (p.SetMethod.IsInitOnly)
@@ -639,6 +692,11 @@ namespace XLua.SourceGenerator
                 // As the emitted and reflection wrappers: [BlackList] (also an
                 // entry with the parameter types) and [Obsolete] leave it out.
                 if (IsMethodBlackListed(m) || IsObsolete(m)) continue;
+                if (IsAmbiguousOperator(m))
+                {
+                    info.Dropped.Add(m.Name + ": an operator that the other operand's type declares too, so C# cannot call it (CS0034)");
+                    continue;
+                }
                 var group = info.Operators.FirstOrDefault(g => g.Name == m.Name);
                 if (group == null)
                 {
@@ -665,13 +723,17 @@ namespace XLua.SourceGenerator
             {
                 var set = p.SetMethod;
                 if (IsPublic(set) && set.Parameters.Length == 2 && !AcceptsString(set.Parameters[0].Type) && !RefReadOnlyUnusable(set)
-                    && !IsIndexerAccessorExcluded(p, set)) info.NewIndexers.Add(set);
+                    && !IsIndexerAccessorExcluded(p, set))
+                {
+                    if (set.IsInitOnly) info.Dropped.Add(InitOnlyIndexer);
+                    else info.NewIndexers.Add(set);
+                }
             }
 
             foreach (var e in type.GetMembers().OfType<IEventSymbol>())
             {
                 bool add = IsPublic(e.AddMethod), remove = IsPublic(e.RemoveMethod);
-                if (!add && !remove) continue;
+                if ((!add && !remove) || IsStaticVirtual(e)) continue;
                 if (IsObsolete(e) || IsMemberBlackListed(e) || IsDoNotGen(type, e.Name)) continue;
                 bool isStatic = add ? e.AddMethod.IsStatic : e.RemoveMethod.IsStatic;
                 // As Generator.cs: CanAdd follows the remove accessor.

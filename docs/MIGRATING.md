@@ -1410,6 +1410,16 @@ pushers (M4):
   without boxing in the assemblies that use it too, through their own copy of
   the helpers. A `[GCOptimize]` struct that cannot be packed (a field that is
   not a primitive, `decimal` or packable struct) gets warning `XLSG010`.
+- **Members left out because C# cannot call them** (the generated code did not
+  compile, or the generator stopped with `CS8785` and bound nothing): operators
+  that both operand types declare, overrides of a member marked
+  `[Obsolete("...", true)]` (Lua still sees them without generated code), arrays and generic types of pointers, `static
+  virtual` interface members, generic methods where no class fits a type
+  parameter (`new()` with an abstract class, a parameter without a class
+  constraint in an array or `out` parameter). A `ref struct` in `LuaCallCSharp`
+  gets info `XLSG004` and no wrapper, and so does an interface in
+  `CSharpCallLua` with a non-public abstract member. A C# 13 `params List<T>` or
+  `params ReadOnlySpan<T>` parameter is one argument, not the rest of them.
 - **Hotfix bridges per assembly (M7):** an assembly with `[Hotfix]` types (on
   the type or `[assembly: Hotfix(typeof(T), flags)]` in that assembly) gets an
   internal `HotfixBridges` class with the bridges of its injectable methods,

@@ -291,7 +291,7 @@ namespace XLua.SourceGenerator
             {
                 entry.Problem = TypeProblem.NotDelegateOrInterface;
             }
-            if (entry.Problem == TypeProblem.None && !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+            if (entry.Problem == TypeProblem.None && (!compilation.IsSymbolAccessibleWithin(type, compilation.Assembly) || IsFileLocal(type)))
             {
                 entry.Problem = TypeProblem.NotAccessible;
             }
@@ -304,6 +304,17 @@ namespace XLua.SourceGenerator
                 entry.Obsolete = Names.IsObsolete(type, Names.ObsoleteErrorsOnly(compilation));
             }
             return entry;
+        }
+
+        // A `file` type (C# 11) has no name in the generated files. Roslyn 4.4
+        // added IsFileLocal; its metadata name starts with <file>.
+        static bool IsFileLocal(ITypeSymbol type)
+        {
+            for (ISymbol t = type; t != null; t = t.ContainingType)
+            {
+                if (t.MetadataName.StartsWith("<", StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         static void CheckMembers(ConfigEntry entry, ConfigKind kind, ITypeSymbol type, ImmutableArray<TypedConstant> args, Compilation compilation)

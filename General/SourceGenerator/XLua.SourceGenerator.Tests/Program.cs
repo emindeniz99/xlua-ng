@@ -1840,6 +1840,42 @@ namespace Game
             Assert.True(Overloads(player, name, false).Length > 0, name + " is bound");
     }
 
+    // Members that C# itself cannot call, or whose type it cannot name in a
+    // wrapper, are left out: the code did not compile.
+    public static void MembersCSharpCannotCallAreLeftOut()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    [LuaCallCSharp] public ref struct Window { public int Size; public int Read() { return 1; } }
+    [LuaCallCSharp] public class A { public static A operator +(A a, B b) { return a; } public static A operator -(A a, B b) { return a; } }
+    [LuaCallCSharp] public class B { public static A operator +(A a, B b) { return a; } }
+    [LuaCallCSharp] public unsafe class Pointers
+    {
+        public int*[] Field;
+        public event Action<int*[]> Event;
+        public int Take(int*[] a) { return 1; }
+        public List<int*[]> Give() { return null; }
+        public int Ok(int a) { return a; }
+    }
+    public class Old { [Obsolete(""no"", true)] public virtual int F(int a) { return 1; } [Obsolete(""no"", true)] public virtual int P { get { return 1; } } }
+    [LuaCallCSharp] public class Init { public int this[int i] { get { return i; } init { } } public int this[string s] { get { return 1; } init { } } }
+    [LuaCallCSharp] public class New : Old { public override int F(int a) { return 2; } public override int P { get { return 2; } } public int Ok(int a) { return a; } }
+}");
+        Assert.Compiles(run);
+        Assert.Diagnostics(run, Enumerable.Repeat("XLSG004:Info", 7).ToArray());
+        var text = string.Join("\n", run.Result.Diagnostics.Select(d => d.GetMessage()));
+        Contains(text, "Window");
+        Contains(text, "this[]: an init-only setter");
+        Contains(text, "F: it overrides a member marked [Obsolete(..., true)], so C# cannot call it (CS0619)");
+        Contains(text, "op_Addition: an operator that the other operand's type declares too, so C# cannot call it (CS0034)");
+        Same(new[] { "op_Subtraction" }, ManifestType(run, "Game.A").GetProperty("operators").EnumerateArray().Select(o => o.GetProperty("name").GetString()).ToArray(), "operators of A");
+        foreach (var type in new[] { "Game.Pointers", "Game.New" })
+            Same(new[] { "Ok" }, ManifestType(run, type).GetProperty("methods").EnumerateArray().Select(o => o.GetProperty("name").GetString()).ToArray(), "methods of " + type);
+        Assert.Equal(0, ManifestType(run, "Game.Pointers").GetProperty("events").GetArrayLength(), "events of Pointers");
+        Assert.Equal(0, ManifestType(run, "Game.New").GetProperty("getters").GetArrayLength(), "getters of New");
+    }
+
     // dynamic is object to Lua: the wrappers and bridges compile without the
     // runtime binder of Microsoft.CSharp.
     public static void DynamicIsObject()
