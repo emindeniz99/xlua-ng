@@ -1,7 +1,8 @@
 # Releasing xLua-NG
 
 Status: prepared 2026-10-19; the dry run (step 1) passed on 2026-12-22 (run
-51135058714, `main` at `4ed74cc`). Nothing has been released, tagged or
+51135058714, `main` at `4ed74cc`); every step checked against the code on
+2026-12-23 (`main` at `f39e2c4`). Nothing has been released, tagged or
 pushed to a `upm` branch. The owner starts every release by hand; agents
 prepare it and never run `publish.yml` with `release` or `upm_branch`
 ([AGENTS.md](../../AGENTS.md#git)).
@@ -22,6 +23,12 @@ release and pushes the package to the `upm` branch.
 | `sbom.cdx.json` | The CycloneDX SBOM of the repository | Dependency audits |
 | `SHA256SUMS.txt` | SHA-256 of every file above | Checking a download |
 
+Every `.tgz` carries its licences: the package in `LICENSE.md` and
+`Third Party Notices.md`, the other archives in `xLua-NG-LICENSE.txt` at their
+root (the repository's `LICENSE.TXT`, which has the notices of Lua, LuaJIT,
+LuaSocket, lua-snapshot and Mono.Cecil; since 2026-12-23, so the archives of
+the dry run lack it).
+
 The git URL install takes the same package from the `upm` branch
 (`https://github.com/emindeniz99/xlua-ng.git#upm`, the newest version) or
 from the tag `upm/v<version>` (`...xlua-ng.git#upm/v0.1.0`, pinned).
@@ -30,7 +37,7 @@ from the tag `upm/v<version>` (`...xlua-ng.git#upm/v0.1.0`, pinned).
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `release` | off | Create the GitHub release `v<VERSION>` with the files above. Off: build and check everything, and leave the files as the run's artifacts `release-files` and `upm-package` (seven days) |
+| `release` | off | Create the GitHub release `v<VERSION>` with the files above. Off: build and check everything, and leave the files as the run's artifacts `release-files` and `upm-package` (90 days, GitHub's default) |
 | `prerelease` | on | Mark the release as a prerelease |
 | `draft` | on | Create the release as a draft. A draft is visible only to people with write access and has no git tag yet; GitHub creates `v<VERSION>` when you publish it |
 | `upm_branch` | off | Push the package to the branch `upm` (one commit per version, on top of the previous one, no force push) and the tag `upm/v<VERSION>`. Public as soon as it runs, also when the release is a draft |
@@ -42,8 +49,14 @@ before any build when:
 - `VERSION` contains `-dev`;
 - `CHANGELOG.md` has no section `## <VERSION>`;
 - the run is not on `main`;
-- the tag `v<VERSION>` or a release of that name (draft or not) exists, or,
-  with `upm_branch`, the tag `upm/v<VERSION>` exists.
+- with `release`, the tag `v<VERSION>` or a published release of that name
+  exists;
+- with `upm_branch`, the tag `upm/v<VERSION>` exists, or, without `release`,
+  there is no published release `v<VERSION>`.
+
+A **draft** `v<VERSION>` stops the run only in its last job: GitHub shows
+drafts only to a token with write access, which the first job does not have.
+Delete an old draft before you start a second release run.
 
 Permissions: the workflow reads the repository; only the `release` job
 (creating the release) and the `upm-branch` job (pushing `upm` and its tag)
@@ -54,52 +67,92 @@ be moved or deleted, so a wrong release needs a new version.
 
 ## Steps the owner runs
 
-1. **Dry run.** Actions > publish > Run workflow on `main`, inputs left at
-   their defaults (`release` off), or
+The version, the package name and Unity 2021.3 are settled
+([Owner's decisions](#owners-decisions)).
+
+1. **Dry run.** Open the
+   [publish workflow](https://github.com/emindeniz99/xlua-ng/actions/workflows/publish.yml),
+   press "Run workflow" on `main` with the inputs at their defaults
+   (`release` off), or
    `gh workflow run publish.yml -R emindeniz99/xlua-ng --ref main`.
    Every job must pass except possibly the two reproducibility jobs (below).
-   Download `upm-package` and check it in a Unity project (step 5).
-   **Done 2026-12-22:** run 51135058714 took 18 minutes and all 15 build and
-   check jobs passed; `release` and `upm-branch` were skipped, as they should
-   be. Checked on the downloaded files: `SHA256SUMS.txt` matches, the package
-   holds the macOS bundle and 24 libraries (with the source generator's
-   DLL), every asset has its `.meta`, and `luajit_<tag>.tgz` has no `.dll`.
-   Not done: opening the package in Unity (step 5). Run it again before a
-   release, because `main` has moved on.
-2. **Bump the version** in a commit on `main`: set `VERSION` (for example
-   `0.1.0`), rename `## 0.0.1-dev (unreleased)` in `CHANGELOG.md` to
-   `## 0.1.0 (<date>)` and write what changed, and add an empty
-   `## 0.1.1-dev (unreleased)` section above it only after the release.
-   README's "Work in progress" note says nothing is published; change it
-   in the same commit.
+   Download the package,
+   `gh run download RUN_ID -R emindeniz99/xlua-ng -n upm-package -D DIR`, and
+   check it in a Unity project (step 5).
+   **Done 2026-12-22, and needed again:** run 51135058714 took 18 minutes and
+   all 15 build and check jobs passed; `release` and `upm-branch` were
+   skipped, as they should be. `SHA256SUMS.txt` matched the downloaded files.
+   Since then pull requests #13 to #24 changed the three Lua trees (fixes
+   from Lua's development branch), LuaJIT (now `b82d612f`), LuaSocket's
+   `tcp.c`, `xlua.c`, `xlua_core.c`, the runtime C# and the source generator,
+   so every plugin and the package differ from that run's.
+   **Not done:** opening a package with the real Windows and Linux plugins in
+   Unity (step 5).
+2. **Bump the version** in one commit on `main` (example: `0.1.0`):
+   - `VERSION`: `0.1.0`.
+   - `CHANGELOG.md`: rename `## 0.0.1-dev (unreleased)` to
+     `## 0.1.0 (<date>)`. That section is the text of the GitHub release;
+     read it once more and delete what is no longer true, above all under
+     "Not tested yet".
+   - `README.md`: the "Work in progress" note says that nothing is published,
+     and "As a UPM package" that no version has been released.
+   - `SECURITY.md` (first line), `Assets/XLua/Doc/Security.md` ("Supported
+     versions") and `Assets/XLua/Doc/LuaScript.md` ("The API can still change
+     before the first release").
+   Check it with
+   `python3 Tools/make_upm_package.py --output DIR --no-samples`, which prints
+   the version, and `(cd docs/source && node sync.mjs --check)`.
 3. **Release run:** Run workflow on `main` with `release` on (keep
    `draft` and `prerelease` on for the first one):
    `gh workflow run publish.yml -R emindeniz99/xlua-ng --ref main -f release=true`.
-4. **Check the draft** (step 5), then publish it on the releases page. That
-   creates the tag `v<VERSION>` on the release commit.
-5. **Verify** the published files:
-   - `sha256sum -c SHA256SUMS.txt` over the downloaded files.
-   - The package in a fresh project of the oldest and the newest editor:
-     `python3 Test/UnityMatrix/prepare.py --output DIR --unity-version 2021.3.45f2
-     --platform macos --editor-tools --source-gen DIR --fast-enter-play-mode
-     --package-tarball com.xlua-ng.xlua-<version>.tgz --samples`, then
-     `Test/UnityMatrix/editor_tests.py run` (Test/README.md, "UPM package
-     layout"); the same with 6000.x.
-   - An IL2CPP player from it:
-     `python3 Test/MobileSmoke/prepare.py --output DIR --package-tarball
-     com.xlua-ng.xlua-<version>.tgz --source-gen DIR`, `SmokeBuild.BuildAndroid`,
-     run it on a device or the emulator (Test/MobileSmoke/README.md).
+4. **Check the draft** on the
+   [releases page](https://github.com/emindeniz99/xlua-ng/releases) (step 5),
+   then Edit > Publish release, or
+   `gh release edit v<VERSION> -R emindeniz99/xlua-ng --draft=false`. That
+   creates the tag `v<VERSION>` on the release commit, and the tag can never
+   be moved or deleted.
+5. **Verify** the files of the dry run
+   (`gh run download RUN_ID -R emindeniz99/xlua-ng -n release-files -D DIR`) or
+   of the draft (`gh release download v<VERSION> -R emindeniz99/xlua-ng -D DIR`),
+   from a clone of the release commit. `TGZ` is `com.xlua-ng.xlua-<version>.tgz`; the
+   output folders must be empty and outside the clone.
+   - `(cd DIR && sha256sum -c SHA256SUMS.txt)` (on macOS
+     `(cd DIR && shasum -a 256 -c SHA256SUMS.txt)`).
+   - The package in a fresh project of the oldest and the newest editor
+     (2021.3.45f2 and 6000.6.7f1, on macOS):
+
+     ```sh
+     python3 Test/UnityMatrix/prepare.py --output PROJECT --unity-version 2021.3.45f2 \
+         --platform macos --editor-tools --source-gen GENERATOR_BUILD --fast-enter-play-mode \
+         --package-tarball TGZ --samples
+     python3 Test/UnityMatrix/editor_tests.py run --unity UNITY_EXECUTABLE \
+         --project PROJECT --out LOGS --download-luals
+     ```
+
+     The run must end with every test passed (Test/README.md, "UPM package
+     layout"). `prepare.py` accepted a tarball of 2026-12-23 with every
+     plugin; the editor launch has not run with one.
+   - The same on Windows: no script covers it. Add the tarball to a new
+     Unity 2022.3 or Unity 6 project by hand, import the Examples sample, run
+     `01_Helloworld`, run XLua > Validate Setup, and build an IL2CPP player
+     with a `[CSharpCallLua]` delegate. No Unity process has loaded the
+     Windows or Linux plugin yet.
+   - An IL2CPP Android player:
+     `python3 Test/MobileSmoke/prepare.py --output PROJECT --package-tarball TGZ
+     --source-gen GENERATOR_BUILD`, then `SmokeBuild.BuildAndroid`, and run it
+     on a device or the emulator (Test/MobileSmoke/README.md).
    - The run's summary: the package's SHA-256, `SHA256SUMS.txt`, and the
      tables of the reproducibility jobs.
-6. **Git URL install (optional):** after the release is published, run the
-   workflow again on the same commit with `upm_branch` on and `release` off:
+6. **Git URL install (optional):** after the release is published and before
+   step 7, run the workflow again with `upm_branch` on and `release` off:
    `gh workflow run publish.yml -R emindeniz99/xlua-ng --ref main -f upm_branch=true`.
-   It rebuilds and pushes the package; compare its SHA-256 in the run summary
-   with the release's. Then install
-   `https://github.com/emindeniz99/xlua-ng.git#upm/v<VERSION>` in a fresh
-   project ("Add package from git URL").
-7. **After the release:** open `## <next>-dev (unreleased)` in
-   `CHANGELOG.md`, set `VERSION` to it, and update ROADMAP.md.
+   It builds everything again as a check, but pushes the package of the
+   published release, after comparing it with the release's `SHA256SUMS.txt`.
+   Then install `https://github.com/emindeniz99/xlua-ng.git#upm/v<VERSION>` in
+   a fresh project ("Add package from git URL").
+7. **After the release:** add an empty `## <next>-dev (unreleased)` section
+   at the top of `CHANGELOG.md`, set `VERSION` to it (a `-dev` version stops
+   any release run), and update ROADMAP.md.
 
 ## Reproducibility
 
@@ -175,42 +228,34 @@ r30, Xcode 27.1, on a Mac):
   [core-luascript.md](core-luascript.md) (`XLUA_LUASCRIPT=ON` by default,
   about 7 KB native).
 
-## Open for the owner
+## Owner's decisions
 
-- **LuaJIT on Windows builds (since 2026-10-28).** Before,
-  `make_win64_luajit.bat` and `make_win32_luajit.bat` asked for Visual
-  Studio 2019 and went on after the failure, so the `plugin_luajit_window`
-  and `plugin_luajit_window32` artifacts held no DLL (`build.yml` runs
-  39168098003 and 40668980945), and this list left Windows LuaJIT out of
-  `luajit_<tag>.tgz`. The scripts now use the newest Visual Studio and stop at a
-  failure, and `build.yml` run
-  [40671930012](https://github.com/emindeniz99/xlua-ng/actions/runs/40671930012)
-  built both DLLs and passed `check_exports.py` on both and
-  `native_regression.py` on x64 ([build/README.md](../../build/README.md#windows-libraries)).
-  `publish.yml` runs the same scripts and its `assemble` job takes every
-  `plugin_luajit_*` artifact, so the next run puts Windows x64 and x86
-  LuaJIT into `luajit_<tag>.tgz`. Whether the first release ships them is
-  for the owner to decide; leaving them out means excluding the two
-  artifacts in `assemble`. Not checked: a Unity player or Editor loading
-  them.
-
-  **Decided 2026-10-28 (owner, Q42): Windows LuaJIT stays out of the first
-  release.** What ships where:
-  - `com.xlua-ng.xlua-<version>.tgz` (the UPM package, also the `upm`
-    branch): the Lua 5.5.1 plugins only (the `upm` job takes the
-    `plugin_lua55_*` artifacts). It never had LuaJIT for any platform, so
-    nothing changes there.
-  - `luajit_<tag>.tgz`: `assemble` still downloads every `plugin_luajit_*`
-    artifact, then deletes `Plugins/x86_64/xlua.dll`, `Plugins/x86/xlua.dll`
-    and `Plugins/arm64/xlua.dll` (Windows x64, x86 and ARM64 from the
-    `windows`, `windows-luajit-32` and `windows-arm64` jobs) and fails if any
-    `.dll` is left. The archive holds LuaJIT for Android, iOS, macOS and
-    Linux x64 only.
-  - The Windows LuaJIT jobs still run, so a publish run keeps checking that
-    the DLLs build (`windows` and `windows-luajit-32` fail without them).
-    Shipping them later means removing that step.
-  The dry run of 2026-12-22 built all three DLLs and left them out of
-  `luajit_<tag>.tgz`.
+- **The version is `0.1.0`**, released with `prerelease` on (owner,
+  2026-12-23). A 0.x version says that the API may still change, which the
+  README says too, and leaves 0.1.1 and 0.2.0 for what the first users find; a
+  published tag cannot be reused, so a mistake costs a number.
+- **The package name is `com.xlua-ng.xlua`** (owner, 2026-12-23). Unity stores
+  it in every project's `manifest.json`, so changing it after the release
+  breaks those projects.
+- **Unity 2021.3 stays supported, with its limit written down** (owner,
+  2026-12-23). The source generator does not load in 2021.3 on Windows and
+  Linux: Unity 2021.3.45f2's compiler is Roslyn 3.9.0 on those systems and
+  4.3.1 on macOS ([SOURCEGEN_SPIKE.md](../../build/SOURCEGEN_SPIKE.md#notes)).
+  A project gets no generated bindings there, and IL2CPP builds with
+  `[CSharpCallLua]` configuration fail with xLua's own error. The README, the
+  changelog and the configuration guide say so. Not chosen: a minimum of
+  2022.3, and a second generator built against Roslyn 3.8, which has neither
+  incremental generators nor `ForAttributeWithMetadataName`. Left: the 2021.3
+  legs of `unity-matrix.yml` that use the generator will fail on their Linux
+  image, so change them before that workflow is turned on.
+- **Windows LuaJIT stays out of the first release** (owner, Q42, 2026-10-28).
+  The UPM package holds Lua 5.5.1 only and never had LuaJIT. The jobs
+  `windows`, `windows-luajit-32` and `windows-arm64` still build the x64, x86
+  and ARM64 DLLs, so a publish run keeps checking that they build. `assemble`
+  deletes them and fails if any `.dll` is left, so `luajit_<tag>.tgz` holds
+  Android, iOS, macOS and Linux x64. The dry run of 2026-12-22 did exactly
+  that. Shipping them later means removing that step; no Unity player or
+  Editor has loaded them.
 
 ## Decisions taken here
 

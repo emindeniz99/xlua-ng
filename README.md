@@ -74,8 +74,8 @@ Reflection.Emit.
 | | Supported | Notes |
 | --- | --- | --- |
 | Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
-| Unity | 2021.3 LTS to 6000.6 | Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
-| Scripting backends | IL2CPP and Mono | IL2CPP players need the source generator for `[CSharpCallLua]` delegates and interfaces |
+| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#3-install-the-source-generator)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
+| Scripting backends | IL2CPP and Mono | Players need the source generator for `[CSharpCallLua]` delegates and interfaces; only the Editor creates them without it |
 | Outside Unity | .NET and Mono applications | [General/README.md](General/README.md) |
 
 Each platform needs a native library built from this repository
@@ -123,17 +123,31 @@ XLUA_BUILD_ROOT=../xlua-build build/make_osx_lua55.sh           # Plugins/xlua.b
 XLUA_BUILD_ROOT=../xlua-build build/make_osx_silicon_lua55.sh   # Plugins/arm64/libxlua.dylib
 ```
 
-These write `plugin_lua55/Plugins/...` under `XLUA_BUILD_ROOT`. A
-`native-build.yml` run also uploads the libraries as artifacts. WebGL has no
-prebuilt library: Unity compiles the C sources into the player
-([Unity WebGL](build/README.md#unity-webgl)).
+For the Editor on Linux (in `build/`, since this script writes to the
+current directory; the parentheses keep your shell in the repository) and on Windows (with Visual Studio's C++ tools):
+
+```sh
+(cd build && ./make_linux_lua55.sh)    # build/plugin_lua55/Plugins/x86_64/libxlua.so
+```
+
+```bat
+build\make_win_lua55.bat
+```
+
+The macOS, iOS and Android scripts write `plugin_lua55/Plugins/...` under
+`XLUA_BUILD_ROOT`, and without that variable into `build/`, as the Linux and
+Windows scripts do. A `native-build.yml` run also uploads the libraries as
+artifacts. WebGL has no prebuilt library: Unity compiles the C sources into
+the player ([Unity WebGL](build/README.md#unity-webgl)).
 
 ### 2. Add xLua to a Unity project
 
 Copy `Assets/XLua` (at least `Core` and `Src`) and `Assets/Plugins` from this
 repository into your project's `Assets` folder, then copy the built
 `Plugins` folder over `Assets/Plugins`. The committed `.meta` files carry
-the plugins' import settings. The [examples](docs/EXAMPLES.md) and the
+the plugins' import settings. For a WebGL player also copy `build/` next to
+your `Assets` folder: `Assets/Plugins/WebGL/xlua_webgl.cpp` includes the C
+sources from `../../../build/`. The [examples](docs/EXAMPLES.md) and the
 [tutorial](Assets/XLua/Tutorial/) are learning material; leave them out of a
 production project.
 
@@ -154,8 +168,14 @@ python3 Tools/build_source_generator.py --output ../xlua-sourcegen \
 
 Then configure the types Lua uses with attributes
 ([Configuration](Assets/XLua/Doc/Configure_EN.md)). Without the generator,
-xLua binds every type through reflection, and an IL2CPP player cannot turn
-Lua functions into `[CSharpCallLua]` delegates.
+xLua binds every type through reflection, and a player cannot turn Lua
+functions into most `[CSharpCallLua]` delegates.
+
+**Unity 2021.3 on Windows and Linux cannot run the generator.** Its compiler
+is Roslyn 3.9 and the generator needs 4.3 or later. Unity logs warning CS8032
+and generates no bindings. Scripts still run in the Editor, but an IL2CPP
+build with `[CSharpCallLua]` configuration fails. Use Unity 2022.3 or later on
+those systems ([compiler versions](build/SOURCEGEN_SPIKE.md#notes)).
 
 ### As a UPM package (preview)
 
@@ -174,12 +194,13 @@ it one of these ways:
   `https://github.com/emindeniz99/xlua-ng.git#upm/v<version>` for one version,
   or `#upm` for the newest. The `upm` branch is created with the first
   release that publishes it ([release.md](docs/design/release.md)).
-- **From source:** build the plugins (step 1) and the package yourself:
+- **From source:** build the plugins (step 1) and the package yourself
+  (on Linux and Windows, `--plugins build/plugin_lua55`):
 
   ```sh
   python3 Tools/make_upm_package.py --output ../xlua-package \
       --plugins ../xlua-build/plugin_lua55 --source-gen ../xlua-sourcegen \
-      --tarball ../com.xlua-ng.xlua-0.0.1-dev.tgz
+      --tarball ../com.xlua-ng.xlua.tgz
   ```
 
   and add the `.tgz` with "Add package from tarball...", or the folder's
@@ -233,7 +254,10 @@ creating one per call. A `LuaEnv` is not a sandbox: its scripts can reach C#
 
 `LuaScript` needs the scripting define `XLUA_LUASCRIPT` and a native library
 built with `XLUA_LUASCRIPT=ON`, or the `core` preset for a project without the
-C# bridge ([setting up](Assets/XLua/Doc/LuaScript.md#setting-up)):
+C# bridge ([setting up](Assets/XLua/Doc/LuaScript.md#setting-up)). The UPM
+package has only the `core` library, for Android and iOS (define
+`XLUA_CORE_ONLY`). For `LuaScript` next to `LuaEnv`, and for the Editor and
+desktop players, build the library yourself:
 
 ```csharp
 using System;
