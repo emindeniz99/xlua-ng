@@ -55,6 +55,7 @@ The checks are in `Test/Native/native_regression.py`.
 | `3fb64007` (hook table) | 5.5.1, 5.4.9, 5.3.6 | `db_sethook` (`ldblib.c`) registered its table before it set `__mode`. A memory error in between left a table that kept every hooked coroutine. It is registered when complete. | `hook_table_oom`: fails on the three unpatched versions |
 | `cd5e9cb4` (memory error in `lua_pushvfstring`) | 5.5.1 | `clearbuff` (`lobject.c`) took the top of the stack for the error message, but nothing had pushed one. It pushes "not enough memory". 5.4.9 and 5.3.6 raise the memory error directly. | `error_message_oom`: fails on unpatched 5.5.1 |
 | `e92ec2dc` (`va_start` without `va_end`) | 5.5.1, 5.4.9, 5.3.6 | `luaL_error` (`lauxlib.c`) called `luaL_where`, which can raise a memory error, after `va_start`. The two lines are swapped. | None: undefined behaviour in C without an effect on the ABIs xLua builds for |
+| `4f620271`, `15b2a781` (a coroutine that closes itself) | 5.5.1 | `lua_closethread` jumped to the base level of the coroutine, over finalizers, C functions and C# frames. A finalizer that did so left the collector stopped. It raises "cannot close self when non-yieldable" there, and otherwise ends the coroutine as before (`lstate.c`; `luaD_throwbaselevel`, an internal function, is gone). 5.4.9 and 5.3.6 refuse to close the running coroutine. | `close_running_coroutine`: fails on unpatched 5.5.1 |
 
 ## LuaSocket patches
 
@@ -105,7 +106,7 @@ with `LUAC_COMPATIBLE_FORMAT`. `Test/Native/lua_tests.py` builds the
 interpreter from the libxlua core sources and options; see
 [Test/README.md](../Test/README.md#luas-official-test-suites).
 
-Four patches change what the suites see. Each is an intended difference,
+Five patches change what the suites see. Each is an intended difference,
 and the runner adjusts the suite for it instead of changing Lua:
 
 - `os.execute` removal: `main.lua` and `files.lua` need `os.execute` in the
@@ -124,6 +125,9 @@ and the runner adjusts the suite for it instead of changing Lua:
   failure in `api.lua`. An assertion inside a finalizer (the finalization
   order in `gc.lua`) would now only print a warning; the checks after the
   collection, which the runner extends to every finalizer, still fail the run.
+- A coroutine that closes itself (5.5.1, since 2026-12-23): `coroutine.lua`
+  closes a coroutine where it cannot yield. The runner makes upstream's
+  changes to that file from `4f620271` and `15b2a781`.
 
 The suites found no defect in the patches. They do not exercise the UWP
 guards or the Android decimal-point patch, which need those platforms.

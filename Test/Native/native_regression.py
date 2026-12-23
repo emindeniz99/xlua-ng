@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -2037,6 +2037,82 @@ def check_error_message_oom(state):
                 end
             end
         """)
+
+
+def check_close_running_coroutine(state):
+    """coroutine.close on the running coroutine (Lua 5.5) from a place that must return: a
+    finalizer (the collector stayed stopped), a load reader, a __close handler, or below
+    a C function that called lua_pcall, as every C# to Lua call is: the close jumped over
+    that function's frames. It raises where the coroutine cannot yield (upstream 4f620271
+    and 15b2a781, build/LUA_PATCHES.md)."""
+    if is_luajit(state) or lua_version(state) != "Lua 5.5":
+        return
+    run(state, """
+        local refused = "cannot close self when non-yieldable"
+        -- Where the coroutine can yield it still ends there.
+        local closed
+        local co = coroutine.create(function(fail)
+            local x <close> = setmetatable({}, {__close = function() closed = true if fail then error("boom", 0) end end})
+            pcall(coroutine.close)
+            closed = "returned"
+        end)
+        assert(select("#", coroutine.resume(co)) == 1 and closed == true and coroutine.status(co) == "dead")
+        co = coroutine.create(function()
+            local x <close> = setmetatable({}, {__close = function() error("boom", 0) end})
+            coroutine.close()
+        end)
+        local ok, err = coroutine.resume(co)
+        assert(ok == false and err == "boom" and coroutine.status(co) == "dead")
+        -- A finalizer.
+        local reached, finalized
+        co = coroutine.wrap(function()
+            setmetatable({}, {__gc = function() ok, err = pcall(coroutine.close) end})
+            collectgarbage()
+            reached = true
+        end)
+        co()
+        assert(collectgarbage("isrunning"), "a finalizer that closed its coroutine stopped the collector")
+        assert(reached and not ok and err == refused, tostring(err))
+        setmetatable({}, {__gc = function() finalized = true end})
+        collectgarbage()
+        assert(finalized)
+        -- A load reader.
+        reached = nil
+        coroutine.wrap(function()
+            local f, msg = load(function() coroutine.close() end)
+            assert(f == nil and msg == refused, msg)
+            reached = true
+        end)()
+        assert(reached)
+        -- A __close handler, while the coroutine is closed and after an error in it.
+        co = coroutine.create(function()
+            local x <close> = setmetatable({}, {__close = function() coroutine.close() end})
+            coroutine.yield()
+        end)
+        coroutine.resume(co)
+        ok, err = coroutine.close(co)
+        assert(not ok and err == refused, tostring(err))
+        ok, err = pcall(coroutine.wrap(function()
+            local x <close> = setmetatable({}, {__close = function() coroutine.close() end})
+            error("y")
+        end))
+        assert(not ok and err == refused, tostring(err))
+    """)
+    returned = []
+
+    @CSFunction
+    def call(L):
+        status = lib.lua_pcall(L, 0, 0, 0)  # as LuaFunction.Call, a delegate or DoString
+        returned.append((status, lib.lua_tolstring(L, -1, None)))
+        lib.lua_settop(L, 0)
+        return 0
+
+    lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+    lib.lua_pushcclosure.restype = None
+    lib.lua_pushcclosure(state, C.cast(call, P), 0)
+    lib.lua_setglobal(state, b"csharp_call")
+    run(state, "coroutine.wrap(function() csharp_call(coroutine.close) end)() csharp_call = nil")
+    assert returned == [(LUA_ERRRUN, b"cannot close self when non-yieldable")], returned
 
 
 def check_csharp_functions(state):
@@ -4327,7 +4403,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
