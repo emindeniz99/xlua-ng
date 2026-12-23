@@ -2294,6 +2294,19 @@ def check_csharp_functions(state):
         lib.lua_pushstring(L, b"error object from C#")
         return lib.xlua_csharp_error(L)
 
+    # The same errors with the 20 slots of a C function (LUA_MINSTACK) in use, as C# leaves
+    # them that fails deep in nested tables. The error had no room; Lua's API checks abort.
+    def fail_str_full(L):
+        for i in range(20):
+            lib.xlua_pushinteger(L, i)
+        return lib.xlua_csharp_str_error(L, b"str error on a full stack")
+
+    def fail_full(L):
+        for i in range(19):
+            lib.xlua_pushinteger(L, i)
+        lib.lua_pushstring(L, b"error object on a full stack")
+        return lib.xlua_csharp_error(L)
+
     def upvalue(L):
         # xlua_upvalueindex(1) is the first upvalue after the C function and the error flag.
         lib.lua_pushvalue(L, lib.xlua_upvalueindex(1))
@@ -2302,8 +2315,8 @@ def check_csharp_functions(state):
     def none(L):
         return 0
 
-    callbacks = [CSFunction(f) for f in (twice, fail_str, fail, upvalue, none)]
-    for name, fn in zip([b"twice", b"fail_str", b"fail", None, b"none"], callbacks):
+    callbacks = [CSFunction(f) for f in (twice, fail_str, fail, upvalue, none, fail_str_full, fail_full)]
+    for name, fn in zip([b"twice", b"fail_str", b"fail", None, b"none", b"fail_str_full", b"fail_full"], callbacks):
         if name is None:
             continue
         lib.xlua_push_csharp_function(state, C.cast(fn, P), 0)
@@ -2322,6 +2335,8 @@ end
 assert(twice(21) == 42)
 raises("str error from C#", fail_str)
 raises("error object from C#", fail)
+raises("str error on a full stack", fail_str_full)
+raises("error object on a full stack", fail_full)
 assert(twice(2) == 4)  -- the error flag was reset
 assert(upvalue() == "first upvalue")
 raises("g_csharp_wrapper_caller not set", wrapper)

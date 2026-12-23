@@ -771,8 +771,22 @@ LUALIB_API int xlua_upvalueindex(int n) {
 	return lua_upvalueindex(2 + n);
 }
 
+/* A C function has room for LUA_MINSTACK values besides its arguments. C# that
+ * fails in the middle of a conversion leaves its values on the stack, one or more
+ * for each nested table, up to the last slot. The call is over, so they go; the
+ * error object on the top stays when there is one. */
+static void make_room_for_error(lua_State *L, int has_error) {
+	if (lua_gettop(L) > LUA_MINSTACK - 2) {
+		if (has_error) {
+			lua_replace(L, LUA_MINSTACK - 2);
+		}
+		lua_settop(L, LUA_MINSTACK - 2);
+	}
+}
+
 LUALIB_API int xlua_csharp_str_error(lua_State* L, const char* msg)
 {
+    make_room_for_error(L, 0);
     lua_pushboolean(L, 1);
     lua_replace(L, lua_upvalueindex(2));
     lua_pushstring(L, msg);
@@ -781,6 +795,7 @@ LUALIB_API int xlua_csharp_str_error(lua_State* L, const char* msg)
 
 LUALIB_API int xlua_csharp_error(lua_State* L)
 {
+    make_room_for_error(L, 1);
     lua_pushboolean(L, 1);
     lua_replace(L, lua_upvalueindex(2));
     return 1;
