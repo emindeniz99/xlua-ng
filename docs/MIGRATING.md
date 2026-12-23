@@ -119,6 +119,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `list[i] = nil` or `dict[k] = nil` through a reflection wrapper, where the element type is a class or `T?` | Raised `List`1.Item Expected type ...` | Writes null, as emitted and generated code do. An element of another value type still raises | `fix(runtime): write null through an indexer in reflection` |
 | `p[i] = v` on a struct with an indexer, through a generated wrapper, or a reflection wrapper of a `[GCOptimize]` struct | Set a copy: `p` kept its old value | Changes `p`, as `p.field = v` does | `fix(runtime): write a struct back after its indexer is set` |
 | `LuaTable.GetInPath` and `SetInPath` with a null path | The process ended (SIGSEGV) | Throw `ArgumentNullException` | `fix(runtime): throw for a null path in GetInPath and SetInPath` |
+| `f(int a = 4, params T[] rest)` and constructors like it (a default value before a `params` array), called through a generated wrapper (also `GEN_CODE_MINIMIZE`) with arguments that match no form of it, such as `f("x")` or `f(nil, 2)` | Ran `f` with its default values and dropped the arguments | Raises `invalid arguments to T.f!`, as emitted and reflection wrappers do | `fix(generator): refuse arguments a left-out params array dropped` |
 
 ## Opt-in defines (no change unless defined)
 
