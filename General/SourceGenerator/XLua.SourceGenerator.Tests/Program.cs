@@ -1029,6 +1029,14 @@ namespace Game
             "the four bridges with results restore the stack in finally");
         Assert.True(!System.Text.RegularExpressions.Regex.IsMatch(bridges, @"void __Gen_Delegate_Imp\d+\(this global::XLua.DelegateBridge __gen_bridge, int p0\)\s*\{[^}]*try"),
             "a bridge without results has no try");
+        // An argument that cannot be pushed raises before Lua is called: the
+        // values already pushed come off the stack. Pushes of numbers and
+        // strings cannot raise and get no try. Results and Many here, Sum, the
+        // two accessors of Changed below.
+        const string restores = @"catch\s*\{\s*global::XLua\.LuaDLL\.Bridge\.lua_settop\(L, err_?[fF]unc - 1\);\s*throw;";
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(bridges, restores).Count, "delegate bridges that restore the stack when a push raises");
+        var script = run.Result.GeneratedSources.Select(s => s.SourceText.ToString()).Single(s => s.Contains("class " + Wrappers.BridgeClassName("Game.IScript") + " "));
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(script, restores).Count, "interface methods that restore the stack when a push raises");
 
         var itf = root.GetProperty("interfaceBridges").EnumerateArray().Single();
         Assert.Equal("Game.IScript", itf.GetProperty("type").GetString(), "the interface bridge");

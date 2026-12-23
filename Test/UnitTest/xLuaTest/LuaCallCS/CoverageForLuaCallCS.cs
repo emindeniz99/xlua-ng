@@ -2824,4 +2824,46 @@ namespace Coverage
             return string.Join(";", results.ToArray());
         }
     }
+
+    // An argument that cannot be pushed raises before Lua is called. The values
+    // already on the Lua stack stayed there, and the stack of a game that catches
+    // the exception filled until the process crashed (CaseFailedPushLeavesStack).
+    public static class FailedPush
+    {
+        // The names of the calls that did not raise ObjectDisposedException or
+        // left values on the stack.
+        public static string Check(LuaTable t, LuaTable dead, LuaFunction f)
+        {
+            var wrong = new List<string>();
+            dead.Dispose();
+            Action<string, Action> check = (name, call) =>
+            {
+                IntPtr L = XLua.Binding.BindingApi.State(t);
+                int top = XLua.LuaDLL.Bridge.lua_gettop(L);
+                bool raised = false;
+                try { call(); }
+                catch (ObjectDisposedException) { raised = true; }
+                int left = XLua.LuaDLL.Bridge.lua_gettop(L) - top;
+                if (!raised || left != 0) wrong.Add(name + (raised ? " " + left : " no error"));
+                XLua.LuaDLL.Bridge.lua_settop(L, top);
+            };
+            check("Action1", () => f.Action(dead));
+            check("Action2", () => f.Action(1, dead));
+            check("Func1", () => f.Func<LuaTable, int>(dead));
+            check("Func2", () => f.Func<int, LuaTable, int>(1, dead));
+            check("Call", () => f.Call(1, dead));
+            check("SetInPath", () => t.SetInPath("a", dead));
+
+            // The bridges of delegates: made for the type, or generic.
+            var rest = f.Cast<ParamsCallback>();
+            check("params", () => rest("a", 1, dead));
+            var a1 = f.Cast<Action<LuaTable>>();
+            check("Action<T>", () => a1(dead));
+            var a2 = f.Cast<Action<LuaTable, LuaTable>>();
+            check("Action<T1, T2>", () => a2(null, dead));
+            var f1 = f.Cast<Func<LuaTable, LuaTable>>();
+            check("Func<T, R>", () => f1(dead));
+            return string.Join("; ", wrong.ToArray());
+        }
+    }
 }

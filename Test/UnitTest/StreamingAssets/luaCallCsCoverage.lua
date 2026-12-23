@@ -1857,3 +1857,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseOptionalWithoutDefault(self)
     ASSERT_EQ(W.OptionalObjects(), "null,null")
     ASSERT_EQ(W.OptionalObjects("s", W.Player()), "s,p")
 end
+
+-- A bridge or LuaFunction call whose argument cannot be pushed leaves nothing
+-- on the Lua stack.
+function CMyTestCaseLuaCallCSCoverage.CaseFailedPushLeavesStack(self)
+    ASSERT_EQ(CS.Coverage.FailedPush.Check({}, {}, function() return 1 end), "")
+end

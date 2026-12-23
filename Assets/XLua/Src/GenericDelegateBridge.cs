@@ -37,7 +37,17 @@ namespace XLua {
                 int oldTop = LuaAPI.lua_gettop(L);
                 int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
                 LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
+                // An argument that cannot be pushed (a disposed LuaTable, a type Lua
+                // cannot hold) raises here: take the values below it off the stack.
+                try
+                {
+                    translator.PushByType(L, p1);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
                 int error = LuaAPI.lua_pcall(L, 1, 0, errFunc);
                 if (error != 0)
                     luaEnv.ThrowExceptionFromError(oldTop);
@@ -56,8 +66,16 @@ namespace XLua {
                 int oldTop = LuaAPI.lua_gettop(L);
                 int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
                 LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
-				translator.PushByType(L, p2);
+                try
+                {
+                    translator.PushByType(L, p1);
+                    translator.PushByType(L, p2);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
                 int error = LuaAPI.lua_pcall(L, 2, 0, errFunc);
                 if (error != 0)
                     luaEnv.ThrowExceptionFromError(oldTop);
@@ -76,9 +94,17 @@ namespace XLua {
                 int oldTop = LuaAPI.lua_gettop(L);
                 int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
                 LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
-				translator.PushByType(L, p2);
-				translator.PushByType(L, p3);
+                try
+                {
+                    translator.PushByType(L, p1);
+                    translator.PushByType(L, p2);
+                    translator.PushByType(L, p3);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
                 int error = LuaAPI.lua_pcall(L, 3, 0, errFunc);
                 if (error != 0)
                     luaEnv.ThrowExceptionFromError(oldTop);
@@ -97,10 +123,18 @@ namespace XLua {
                 int oldTop = LuaAPI.lua_gettop(L);
                 int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
                 LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
-				translator.PushByType(L, p2);
-				translator.PushByType(L, p3);
-				translator.PushByType(L, p4);
+                try
+                {
+                    translator.PushByType(L, p1);
+                    translator.PushByType(L, p2);
+                    translator.PushByType(L, p3);
+                    translator.PushByType(L, p4);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
                 int error = LuaAPI.lua_pcall(L, 4, 0, errFunc);
                 if (error != 0)
                     luaEnv.ThrowExceptionFromError(oldTop);
@@ -146,7 +180,15 @@ namespace XLua {
 				int oldTop = LuaAPI.lua_gettop(L);
 				int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
 				LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
+                try
+                {
+                    translator.PushByType(L, p1);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
 				int error = LuaAPI.lua_pcall(L, 1, 1, errFunc);
 				if (error != 0)
 					luaEnv.ThrowExceptionFromError(oldTop);
@@ -173,8 +215,16 @@ namespace XLua {
 				int oldTop = LuaAPI.lua_gettop(L);
 				int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
 				LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
-				translator.PushByType(L, p2);
+                try
+                {
+                    translator.PushByType(L, p1);
+                    translator.PushByType(L, p2);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
 				int error = LuaAPI.lua_pcall(L, 2, 1, errFunc);
 				if (error != 0)
 					luaEnv.ThrowExceptionFromError(oldTop);
@@ -201,9 +251,17 @@ namespace XLua {
 				int oldTop = LuaAPI.lua_gettop(L);
 				int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
 				LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
-				translator.PushByType(L, p2);
-				translator.PushByType(L, p3);
+                try
+                {
+                    translator.PushByType(L, p1);
+                    translator.PushByType(L, p2);
+                    translator.PushByType(L, p3);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
 				int error = LuaAPI.lua_pcall(L, 3, 1, errFunc);
 				if (error != 0)
 					luaEnv.ThrowExceptionFromError(oldTop);
@@ -230,10 +288,18 @@ namespace XLua {
 				int oldTop = LuaAPI.lua_gettop(L);
 				int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
 				LuaAPI.lua_getref(L, luaReference);
-				translator.PushByType(L, p1);
-				translator.PushByType(L, p2);
-				translator.PushByType(L, p3);
-				translator.PushByType(L, p4);
+                try
+                {
+                    translator.PushByType(L, p1);
+                    translator.PushByType(L, p2);
+                    translator.PushByType(L, p3);
+                    translator.PushByType(L, p4);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
 				int error = LuaAPI.lua_pcall(L, 4, 1, errFunc);
 				if (error != 0)
 					luaEnv.ThrowExceptionFromError(oldTop);
