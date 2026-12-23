@@ -2866,4 +2866,21 @@ namespace Coverage
             return string.Join("; ", wrong.ToArray());
         }
     }
+
+    // LuaFunction.Call with types for fewer or more results than the function
+    // returns (CaseCallReturnTypes).
+    public static class CallReturnTypes
+    {
+        public static string Check(LuaFunction f)
+        {
+            return Text(f, typeof(int)) + ";" + Text(f, typeof(int), typeof(string)) + ";" + Text(f, typeof(int), typeof(string), typeof(int), typeof(int))
+                + ";" + Text(f) + ";" + Text(f, typeof(void)) + ";" + Text(f, typeof(void), typeof(int));
+        }
+
+        static string Text(LuaFunction f, params Type[] types)
+        {
+            object[] results = f.Call(new object[0], types);
+            return string.Join(",", Array.ConvertAll(results, r => r.GetType().Name + " " + r));
+        }
+    }
 }

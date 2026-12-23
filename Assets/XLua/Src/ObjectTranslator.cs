@@ -2313,6 +2313,7 @@ namespace XLua
 			}
 		}
 
+		// Results after the last type are left out, as a delegate leaves them out.
 		internal object[] popValues(RealStatePtr L,int oldTop,Type[] popTypes)
 		{
 			int newTop=LuaAPI.lua_gettop(L);
@@ -2324,13 +2325,13 @@ namespace XLua
 			{
 				int iTypes;
 				ArrayList returnValues=new ArrayList();
-				if(popTypes[0] == typeof(void))
+				if(popTypes.Length > 0 && popTypes[0] == typeof(void))
 					iTypes=1;
 				else
 					iTypes=0;
 				try
 				{
-					for(int i=oldTop+1;i<=newTop;i++)
+					for(int i=oldTop+1;i<=newTop && iTypes<popTypes.Length;i++)
 					{
 						returnValues.Add(GetObject(L,i,popTypes[iTypes]));
 						iTypes++;

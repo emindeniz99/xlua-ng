@@ -1863,3 +1863,10 @@ end
 function CMyTestCaseLuaCallCSCoverage.CaseFailedPushLeavesStack(self)
     ASSERT_EQ(CS.Coverage.FailedPush.Check({}, {}, function() return 1 end), "")
 end
+
+-- LuaFunction.Call(args, returnTypes): results after the last type are left
+-- out, as a delegate leaves them out. It was an IndexOutOfRangeException.
+function CMyTestCaseLuaCallCSCoverage.CaseCallReturnTypes(self)
+    ASSERT_EQ(CS.Coverage.CallReturnTypes.Check(function() return 1, "two", 3 end),
+        "Int32 1;Int32 1,String two;Int32 1,String two,Int32 3;;;Int32 1")
+end

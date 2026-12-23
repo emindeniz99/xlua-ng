@@ -93,6 +93,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseBlackListAttributes"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseBlackListFilterReflected"] = "lists",
     ["CMyTestCaseLuaCallCSCoverage.CaseBridgesOnThreads"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseCallReturnTypes"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseCheckers"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseConstrainedGenericMethod"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseDefaultValues"] = true,
