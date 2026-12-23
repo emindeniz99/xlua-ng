@@ -2609,7 +2609,9 @@ namespace XLua
 					}
 				}
 			}
-			return hasValidGenericParameter && returnTypeValid;
+			// A type parameter that only an array, by-ref or optional parameter has can
+			// lack the constraint, and the constraint the constructor new() asks for.
+			return hasValidGenericParameter && returnTypeValid && MakeGenericMethodWithConstraints(method) != null;
 		}
 
 		public static MethodInfo MakeGenericMethodWithConstraints(MethodInfo method)

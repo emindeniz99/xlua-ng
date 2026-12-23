@@ -1804,6 +1804,42 @@ namespace Game
         Contains(text, "global::Game.Ext.E(gen_to_be_invoked, _x, (string)(\"s\"));");
     }
 
+    // A generic method is bound with the class each type parameter is
+    // constrained to. One where no such class fits is left out: a parameter
+    // without one, also as an element or an out parameter, and `new()` on an
+    // abstract class. An extension method like that ended the generator.
+    public static void GenericMethodsWithoutAClassForAParameter()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    public abstract class Shape { }
+    public class Box { }
+    public class Sized { public Sized(int n) { } }
+    [LuaCallCSharp] public class Player
+    {
+        public int Out<A, B>(A a, out B b) where A : Box { b = default(B); return 1; }
+        public int Array<A, B>(A a, B[] b) where A : Box { return 1; }
+        public int NewAbstract<A>(A a) where A : Shape, new() { return 1; }
+        public int NewArgument<A>(A a) where A : Sized, new() { return 1; }
+        public int New<A>(A a) where A : Box, new() { return 1; }
+        public A[] Element<A>(A a, out A b) where A : Box { b = null; return null; }
+    }
+    [LuaCallCSharp] public static class Extensions
+    {
+        public static void Pair<A, B>(this A a, B[] b) where A : Player { }
+        public static int Open<A, B>(this A a, out B b) where A : Player { b = default(B); return 1; }
+        public static int Fits<A>(this A a, int n = 1) where A : Player { return n; }
+    }
+}");
+        Assert.Compiles(run);
+        var player = ManifestType(run, "Game.Player");
+        foreach (var name in new[] { "Out", "Array", "NewAbstract", "NewArgument", "Pair", "Open" })
+            Assert.True(Overloads(player, name, false).Length == 0, name + " is left out");
+        foreach (var name in new[] { "New", "Element", "Fits" })
+            Assert.True(Overloads(player, name, false).Length > 0, name + " is bound");
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,

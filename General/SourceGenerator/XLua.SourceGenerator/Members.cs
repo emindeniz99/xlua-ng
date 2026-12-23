@@ -308,7 +308,28 @@ namespace XLua.SourceGenerator
             {
                 if (!SupportGenericParameter(p.Type, p.RefKind, true, ref has)) return false;
             }
-            return has;
+            return has && Closable(method);
+        }
+
+        // Whether each type parameter has a type to stand for it, its class
+        // constraint (Wrappers.Effective): one that only an array, a by-ref or an
+        // optional parameter has can lack it, and the class can lack the
+        // constructor that new() asks for.
+        bool Closable(IMethodSymbol method)
+        {
+            return method.TypeParameters.All(p =>
+            {
+                var constraints = Constraints(p, Compilation);
+                return constraints.Count > 0 && constraints.All(t => IsClass(t) && t.SpecialType != SpecialType.System_ValueType && !HasGenericParameter(t))
+                    && MeetsNew(p, constraints[0]);
+            });
+        }
+
+        // The new() constraint.
+        static bool MeetsNew(ITypeParameterSymbol p, ITypeSymbol t)
+        {
+            return !p.HasConstructorConstraint || t.IsValueType || (!t.IsAbstract && RequiredMembers(t).Count == 0 && t is INamedTypeSymbol n
+                && n.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public));
         }
 
         bool IsAssignable(ITypeSymbol from, ITypeSymbol to)
@@ -340,6 +361,7 @@ namespace XLua.SourceGenerator
                         var constraints = Constraints(tp, Compilation);
                         if (constraints.Count == 0) return false;
                         if (!constraints.Any(c => c.SpecialType != SpecialType.System_ValueType && IsAssignable(extended, c))) return false;
+                        if (!MeetsNew(tp, extended)) return false;
                         has = true;
                     }
                     else if (p.RefKind != RefKind.None || !SymbolEqualityComparer.Default.Equals(p.Type, extended))
@@ -355,7 +377,7 @@ namespace XLua.SourceGenerator
                     return false;
                 }
             }
-            return has || !method.IsGenericMethod;
+            return !method.IsGenericMethod || (has && Closable(method));
         }
 
         // Public static methods of a type, as Type.GetMethods(Static | Public).
