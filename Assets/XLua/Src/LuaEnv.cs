@@ -1102,6 +1102,13 @@ namespace XLua
 
         public void ThrowExceptionFromError(int oldTop)
         {
+            ThrowExceptionFromError(L, oldTop);
+        }
+
+        // For an error on the stack of L, which is not the main thread when the
+        // C# function that found it runs in a coroutine.
+        internal void ThrowExceptionFromError(RealStatePtr L, int oldTop)
+        {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnvLock)
             {

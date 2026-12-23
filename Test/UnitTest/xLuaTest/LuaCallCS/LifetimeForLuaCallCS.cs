@@ -41,6 +41,11 @@ namespace Coverage
             return XLua.LuaDLL.Bridge.lua_gettop((IntPtr)property.GetValue(env, null));
         }
 
+        public static int Count(List<int> list)
+        {
+            return list.Count;
+        }
+
         // A value or an environment table that cannot be pushed left the values
         // pushed before it on the Lua stack.
         public static void FailedPushes()
@@ -86,6 +91,29 @@ namespace Coverage
             expect(calls == 3, calls + " calls of the action");
             throws<ArgumentException>(() => table.ForEach<int, int>((key, value) => { throw new ArgumentException(); }), "the action's exception");
             env.Dispose();
+        }
+
+        // An error of __len, for a table that a coroutine passes as a list, was read
+        // from the stack of the main thread, which then got the coroutine's size.
+        public static void LengthErrorInCoroutine()
+        {
+            using (var env = new LuaEnv())
+            {
+                object[] result = env.DoString(@"
+                    local bad = setmetatable({1}, {__len = function() error('len failed') end})
+                    local resume = coroutine.wrap(function(...)
+                        local a, b, c, d, e, f, g, h, i, j = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+                        local ok, message = pcall(CS.Coverage.Lifetime.Count, bad)
+                        coroutine.yield(ok, tostring(message), ...)
+                    end)
+                    return resume('first', 'second')");
+                if (env.DoString("return jit")[0] == null) // LuaJIT ignores __len of a table
+                {
+                    expect(!(bool)result[0] && ((string)result[1]).Contains("len failed"), "the error: " + result[1]);
+                }
+                expect((string)result[2] == "first" && (string)result[3] == "second", "the coroutine's arguments");
+                expect(Top(env) == 0, "stack " + Top(env));
+            }
         }
     }
 }

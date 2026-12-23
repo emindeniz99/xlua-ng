@@ -743,7 +743,7 @@ namespace XLua
             uint len;
             if (LuaAPI.xlua_plen(L, idx, out len) != 0)
             {
-                translator.luaEnv.ThrowExceptionFromError(LuaAPI.lua_gettop(L) - 1);
+                translator.luaEnv.ThrowExceptionFromError(L, LuaAPI.lua_gettop(L) - 1);
             }
             if (len > int.MaxValue)
             {

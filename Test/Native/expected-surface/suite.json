@@ -712,6 +712,13 @@
    "constructors": [],
    "methods": [
     {
+     "name": "Count",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::Count(System.Collections.Generic.List`1[System.Int32])"
+     ]
+    },
+    {
      "name": "DisposeInForEach",
      "static": true,
      "overloads": [
@@ -723,6 +730,13 @@
      "static": true,
      "overloads": [
       "Coverage.Lifetime::FailedPushes()"
+     ]
+    },
+    {
+     "name": "LengthErrorInCoroutine",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::LengthErrorInCoroutine()"
      ]
     }
    ],
