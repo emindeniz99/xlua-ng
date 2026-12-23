@@ -338,7 +338,7 @@ namespace Coverage
         }
 
         // Tables nested deeper than the free Lua stack slots of a C# function: generated
-        // code wrote past them.
+        // code wrote past them. In a table that contains itself, as above, it never ended.
         public static void NestedTables()
         {
             using (var env = new LuaEnv())
@@ -348,6 +348,16 @@ namespace Coverage
                     for i = 2, 200 do t = {value = i, next = t} end
                     return CS.Coverage.Lifetime.GeneratedDepth(t)")[0];
                 expect(Convert.ToInt32(depth) == 200, "200 nested tables, generated: " + depth);
+                foreach (int length in new[] { 1, 300 })
+                {
+                    object[] result = env.DoString(@"
+                        local last = {value = 1}
+                        local t = last
+                        for i = 2, " + length + @" do t = {value = i, next = t} end
+                        last.next = t
+                        return pcall(CS.Coverage.Lifetime.GeneratedDepth, t)");
+                    expect(!(bool)result[0] && ((string)result[1]).Contains("the table contains itself"), "a cycle of " + length + " tables, generated: " + result[1]);
+                }
                 expect(Top(env) == 0, "stack " + Top(env));
             }
         }
