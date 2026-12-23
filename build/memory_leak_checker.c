@@ -48,6 +48,17 @@
 #include "xlua_core.h" /* the protected entry of a core state (LuaOptions.MemoryLimit) */
 #endif
 
+#if LUA_VERSION_NUM >= 503 && !(defined(XLUA_NO_LEAK_CHECKER) && defined(XLUA_NO_MEMORY_SNAPSHOT))
+/* A Lua function whose chunk still loads. load's reader and a finalizer can run
+ * C# meanwhile, and the walks below find the function on the stack or in the
+ * collector's list, but its prototype or its upvalues are not set yet and
+ * lua_getinfo and lua_getupvalue read them. The upvalues come last, all at once. */
+static int is_loading(const LClosure *cl)
+{
+	return cl->p == NULL || (cl->nupvalues > 0 && cl->upvals[0] == NULL);
+}
+#endif
+
 /* the internal-header leak checker: not on LuaJIT, and not with XLUA_NO_LEAK_CHECKER
  * (CMake XLUA_LEAK_CHECKER=OFF) */
 #if LUA_VERSION_NUM >= 503 && !defined(XLUA_NO_LEAK_CHECKER)
@@ -236,6 +247,13 @@ LUA_API void xlua_report_object_relationship(lua_State *L, ObjectRelationshipRep
 		{
 			Table *h = gco2t(p);
 			report_table(L, h, cb);
+		}
+#if LUA_VERSION_NUM >= 504
+		else if (p->tt == LUA_VLCL && is_loading(gco2lcl(p)))
+#else
+		else if (p->tt == LUA_TLCL && is_loading(gco2lcl(p)))
+#endif
+		{
 		}
 #if LUA_VERSION_NUM >= 504
 		else if (closures && p->tt == LUA_VLCL)
@@ -938,6 +956,12 @@ static void lms_visit_function(lms_ctx *c, lua_State *L, int32_t node)
 	{
 		c->nodes[node].flags |= LMS_C_FUNCTION;
 	}
+#if LUA_VERSION_NUM >= 503
+	else if (is_loading((const LClosure *)lua_topointer(L, -1)))
+	{
+		return;
+	}
+#endif
 	else
 	{
 		lua_Debug ar;

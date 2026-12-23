@@ -151,6 +151,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A coroutine made while `xlua.sethook` (`perf.profiler`) was on, resumed after `xlua.sethook()` turned it off (Lua 5.3 to 5.5) | Failed with "attempt to call a nil value" | Goes on; its hook is removed | `fix(native): end the profiler's hook in coroutines` |
 | Endless recursion that goes from a coroutine to C# and from there to Lua (Lua 5.3 to 5.5) | Lua's count of nested C calls (200) started again in each round, because C# calls Lua on the main thread: a C stack overflow, which ends the process | Raises "C stack overflow" at 200 nested C calls, whatever threads they run on. LuaJIT counts only the C# functions, as before | `fix(native): count nested C calls across coroutines and C#` |
 | A Lua function given to C# as a delegate again at the moment the garbage collector frees its earlier delegate on another thread | `NullReferenceException`, once in about a million conversions in a test that collected all the time | Makes a new delegate | `fix(runtime): read a delegate bridge's weak reference once` |
+| A memory snapshot (`XLUA_MEMORY_DIAGNOSTICS`) or the old leak checker, run while `load` calls its reader function (Lua 5.3 to 5.5) | Read the upvalues of the function that is still loading through a null pointer: a crash | The unfinished function is reported without upvalues | `fix(native): skip a function that is still loading in a snapshot` |
 
 ## Opt-in defines (no change unless defined)
 

@@ -3603,6 +3603,17 @@ assert(finalizer_runs == 20, finalizer_runs)
 assert(collectgarbage("isrunning"))
 """)
         assert len(taken) == 20 and all(status == 0 for status, _ in taken), [st for st, _ in taken]
+        # In the reader of load: the function that is loading has no upvalues yet.
+        run(s, """
+local parts, n = {"return ", "1"}, 0
+local f = load(function()
+    n = n + 1
+    if n == 2 then snap() end
+    return parts[n]
+end)
+assert(f() == 1)
+""")
+        assert taken.pop()[0] == 0
         # The object being finalized is the finalizer's argument, so the walk reaches it.
         assert all(any(e["kind"] == SNAP_LOCAL and snap.key(e).startswith("o @") for e in snap.edges)
                    for _, snap in taken)
