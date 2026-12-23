@@ -824,11 +824,22 @@ namespace XLua
         private void emitLiteralLoad(ILGenerator il, Type type, object obj, int localIndex)
         {
             Type nullableOf = Nullable.GetUnderlyingType(type);
-            if (!type.IsValueType && ReferenceEquals(obj, null))
+            if (obj is Missing && type == typeof(object))
+            {
+                // [Optional] without a default value: a C# call passes Missing.Value for object.
+                il.Emit(OpCodes.Ldsfld, typeof(Missing).GetField("Value"));
+            }
+            else if (obj is Missing && type.IsValueType)
+            {
+                il.Emit(OpCodes.Ldloca, localIndex);
+                il.Emit(OpCodes.Initobj, type);
+                il.Emit(OpCodes.Ldloc, localIndex);
+            }
+            else if (!type.IsValueType && (ReferenceEquals(obj, null) || obj is Missing))
             {
                 il.Emit(OpCodes.Ldnull);
             }
-            else if (nullableOf != null && obj != null && !(obj is Missing) && nullableOf != typeof(IntPtr)
+            else if (nullableOf != null && obj != null && nullableOf != typeof(IntPtr)
                 && nullableOf != typeof(UIntPtr) && (nullableOf.IsPrimitive || nullableOf.IsEnum() || nullableOf == typeof(decimal)))
             {
                 // `int? x = 0`: the default is a boxed int (Tencent/xLua#991).

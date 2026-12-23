@@ -1779,6 +1779,32 @@ namespace Game
         return n;
     }
 
+    // f(int a = 4, params object[] rest): a call that leaves out a or rest takes
+    // exactly the arguments before them, so f("x") matches no form of f and
+    // raises. It ran f with its defaults.
+    public static void OmittedParamsTakesNoMoreArguments()
+    {
+        var run = Harness.Generate("Game", @"using XLua;
+namespace Game
+{
+    [LuaCallCSharp] public class Defaults
+    {
+        public Defaults(int a = 4, params object[] rest) { }
+        public static int F(int a = 4, params object[] rest) { return a; }
+        public int G(string s, int a = 4, params object[] rest) { return a; }
+    }
+}");
+        Assert.Compiles(run);
+        var text = run.Result.GeneratedSources.Single(s => s.HintName.StartsWith("W_Game_Defaults_")).SourceText.ToString();
+        // The three forms of each: all parameters, without rest, without a and rest.
+        foreach (var heads in new[] { new[] { "gen_param_count >= 1", "gen_param_count == 1", "gen_param_count == 0" },
+            new[] { "gen_param_count >= 3", "gen_param_count == 3", "gen_param_count == 2" } })
+        {
+            foreach (var head in heads) Assert.True(text.Contains("if (" + head), "no " + head + ":\n" + text);
+        }
+        Assert.Equal(3, Count(text, "gen_param_count >= ") + Count(text, "lua_gettop(L) >= "), "forms that take any number of arguments");
+    }
+
     // p[i] = v on a struct writes the copy back to its userdata, as a field or
     // property write does; a class has no copy.
     public static void StructIndexerWritesBack()

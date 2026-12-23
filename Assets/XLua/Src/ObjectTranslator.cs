@@ -886,7 +886,7 @@ namespace XLua
             // below, which calls GetEnumerator, MoveNext, Current and GetType through wrappers.
 #if !XLUA_NO_REFLECTION
             LuaFunction func = luaEnv.DoBuiltinChunk("enumerable_pairs", enumerablePairs, "chunk")[0] as LuaFunction;
-            func.push(L);
+            func.push(L, luaEnv);
             enumerable_pairs_func = LuaAPI.luaL_ref(L, LuaIndexes.LUA_REGISTRYINDEX);
             func.Dispose();
 #endif
@@ -1252,6 +1252,8 @@ namespace XLua
                     value = get(L, index);
                     return true;
                 }
+                // An unboxed struct for a class or T?: the caster gives null or 0.
+                objectCasters.RefuseOtherObject(L, index, type);
             }
             value = null;
             return false;
@@ -1929,7 +1931,7 @@ namespace XLua
             }
             else if (o is LuaBase)
             {
-                ((LuaBase)o).push(L);
+                ((LuaBase)o).push(L, luaEnv);
             }
             else if (o is LuaCSFunction)
             {
@@ -1999,7 +2001,7 @@ namespace XLua
             }
             else
             {
-                o.push(L);
+                o.push(L, luaEnv);
             }
         }
 
@@ -2129,6 +2131,13 @@ namespace XLua
 
         public void Update(RealStatePtr L, int index, object obj)
         {
+            // A ref T? result, which the caller also gets as a value: null
+            // leaves the argument as it is, and an enum's userdata is shared
+            // by every use of the value.
+            if (obj == null || obj is Enum)
+            {
+                return;
+            }
             int udata = toCSObjectIndex(L, index);
 
             if (udata != -1)
@@ -2140,9 +2149,13 @@ namespace XLua
                 UpdateCSObject update;
                 if (custom_update_funcs.TryGetValue(obj.GetType(), out update))
                 {
-                    update(L, index, obj);
+                    if (LuaAPI.lua_type(L, index) > LuaTypes.LUA_TNIL) // a T? given as nil
+                    {
+                        update(L, index, obj);
+                    }
                 }
-                else
+                // A T? given as nil or a number has nothing to update.
+                else if (LuaAPI.lua_type(L, index) > LuaTypes.LUA_TNIL && !obj.GetType().IsPrimitive() && !(obj is decimal))
                 {
                     throw new Exception("can not update [" + obj + "]");
                 }
@@ -2202,6 +2215,9 @@ namespace XLua
             int udata = LuaAPI.xlua_tocsobj_safe(L, index);
             if (udata != -1)
             {
+                // Every use of an enum value shares its userdata, which its class
+                // table keeps too: releasing it broke the value for the env.
+                if (objects.Get(udata) is Enum) return;
                 object o = objects.Replace(udata, null);
                 if (o != null && reverseMap.ContainsKey(o))
                 {

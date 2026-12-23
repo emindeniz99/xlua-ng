@@ -1459,9 +1459,8 @@ namespace XLua.SourceGenerator
             public List<ITypeSymbol> Types = new List<ITypeSymbol>();   // checked types by position from Start
             public bool[] Scored;                // which of Types are scored
             public int Required;                 // Types without a params element
-            public bool HasParams;
+            public bool HasParams;               // also when the params array is left out with the defaults
             public bool ParamsElement;           // the last of Types is a params element: every element is scored
-            public bool IgnoresExtra;            // a params array left out with the defaults: extra arguments are dropped
             public string Top;                   // the argument count expression
             public bool DefaultUsed;
             public Action Body;
@@ -1576,7 +1575,7 @@ namespace XLua.SourceGenerator
         static bool Accepts(Candidate k, int top)
         {
             int n = top - k.Start + 1;
-            return n >= k.Required && (k.HasParams || n <= k.Required);
+            return n >= k.Required && (k.ParamsElement || n <= k.Required);
         }
 
         static int Penalty(Candidate k)
@@ -1756,8 +1755,6 @@ namespace XLua.SourceGenerator
                     else if (CheckedObject(k.Types[t], c)) parts.Add("gen_s" + (k.Start + t));
                     else parts.Add(ScoreCall(k.Types[t], k.Start + t, c));
                 }
-                // An argument the call leaves out costs 100, as a value of the wrong type.
-                if (k.IgnoresExtra) parts.Add("global::System.Math.Max(0, " + k.Top + " - " + (k.Start + k.Types.Count - 1) + ") * 100");
                 string sum = parts.Count == 0 ? "" : (parts.Count == 1 ? parts[0] : "(" + string.Join(" + ", parts) + ")") + " * 4";
                 int penalty = Penalty(k);
                 string expr = sum.Length == 0 ? penalty.ToString() : (penalty == 0 ? sum : sum + " + " + penalty);
@@ -1784,15 +1781,18 @@ namespace XLua.SourceGenerator
         static Candidate CandidateFor(Overload o, int offset, string top, Compilation c)
         {
             var ps = o.Parameters;
-            int inNum = CountIn(ps);
             int real = ps.Length - o.DefaultCount;
             bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            // A call that leaves the params array out with the defaults takes no
+            // more arguments than its parameters, as in emitted and reflection
+            // wrappers: it dropped the others.
+            bool paramsElement = hasParams && real == ps.Length;
             var k = new Candidate
             {
-                Start = offset + 1, HasParams = hasParams, DefaultUsed = o.DefaultCount > 0, Top = top,
-                ParamsElement = hasParams && real == ps.Length, IgnoresExtra = hasParams && real < ps.Length,
+                Start = offset + 1, HasParams = hasParams, DefaultUsed = o.DefaultCount > 0, Top = top, ParamsElement = paramsElement,
+                Required = CountIn(ps.Take(real).ToArray()) - (paramsElement ? 1 : 0),
             };
-            k.Head = top + " " + (hasParams ? ">=" : "==") + " " + (inNum + offset - o.DefaultCount - (hasParams ? 1 : 0));
+            k.Head = top + " " + (paramsElement ? ">=" : "==") + " " + (k.Required + offset);
             var scored = new List<bool>();
             for (int pi = 0; pi < real; pi++)
             {
@@ -1807,7 +1807,6 @@ namespace XLua.SourceGenerator
                 }
             }
             k.Scored = scored.ToArray();
-            k.Required = inNum - o.DefaultCount - (hasParams ? 1 : 0);
             return k;
         }
 

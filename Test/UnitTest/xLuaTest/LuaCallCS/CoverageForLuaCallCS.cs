@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using XLua;
 
 // Configuration only in the assembly-level forms, with no list that says the
@@ -2752,6 +2753,76 @@ namespace Coverage
     public class ReflectedNullableEnumDefault
     {
         public static string Kind(ReflectedCallKind? kind = ReflectedCallKind.Two) { return kind.HasValue ? kind.Value.ToString() : "null"; }
+    }
+
+    // Arguments of the wrong kind that reflection wrappers took silently
+    // (CaseWrongObject*, CaseOtherEnv, CaseRefNullable, CaseRelease*): no
+    // configuration, so the source generator's passes use reflection.
+    public class WrongArguments
+    {
+        public interface IShape { }
+        public class Player : IShape { public string Name = "p"; }
+        public class Enemy { }
+        public Player Friend { get; set; }
+        public static string OfClass(Player p) { return p == null ? "null" : p.Name; }
+        public static string OfInterface(IShape s) { return s == null ? "null" : "shape"; }
+        public static string OfArray(Player[] a) { return a == null ? "null" : a.Length.ToString(); }
+        public static string OfList(List<int> l) { return l == null ? "null" : l.Count.ToString(); }
+        public static string OfAction(Action a) { return a == null ? "null" : "action"; }
+        public static string OfTable(LuaTable t) { return t == null ? "null" : "table"; }
+        public static string OfInt(int? i) { return i == null ? "null" : i.ToString(); }
+        public static string OfBool(bool? b) { return b == null ? "null" : b.ToString(); }
+
+        // ref T? (CaseRefNullable): each swaps null and a value.
+        public static bool SwapInt(ref int? v) { bool had = v.HasValue; v = had ? (int?)null : 1; return had; }
+        public static bool SwapKind(ref ReflectedCallKind? v) { bool had = v.HasValue; v = had ? (ReflectedCallKind?)null : ReflectedCallKind.Two; return had; }
+        public static bool SwapPoint(ref Point? v) { bool had = v.HasValue; v = had ? (Point?)null : new Point(3, 4); return had; }
+        public static bool SwapPacked(ref PackedPoint? v) { bool had = v.HasValue; v = had ? (PackedPoint?)null : new PackedPoint(3, 4); return had; }
+        public static void MovePoint(ref Point? v) { v = new Point(5, 6); }
+        public static void NextKind(ref ReflectedCallKind? v) { v = ReflectedCallKind.Two; }
+
+        // Optional parameters that declare no default value (CaseOptionalWithoutDefault).
+        public static string Optionals(string name, [Optional] int i, [Optional] bool b, [Optional] Point p, [Optional] ReflectedCallKind k,
+            [Optional] int? n, [Optional] decimal d, [Optional] object o)
+        {
+            return name + ":" + i + "," + b + "," + p.X + "," + k + "," + (n == null ? "null" : n.ToString()) + "," + d + ","
+                + (o == null ? "null" : o == Missing.Value ? "missing" : o.ToString());
+        }
+        public static string OptionalObjects([Optional] string s, [Optional] Player p)
+        {
+            return (s ?? "null") + "," + (p == null ? "null" : p.Name);
+        }
+
+        // Each use of a table and a function of this env in another one (CaseOtherEnv).
+        public static string OtherEnv(LuaTable t, LuaFunction f)
+        {
+            var results = new List<string>();
+            var other = new LuaEnv();
+            try
+            {
+                foreach (var use in new Action[]
+                {
+                    () => other.Global.Set("t", t),
+                    () => other.Global.Set("f", f),
+                    () => other.Global.SetInPath("t", t),
+                    () => other.Global.Set("o", (object)t),
+                    () => other.DoString("return 1", "chunk", t),
+                    () => other.LoadString("return 1", "chunk", t),
+                    () => other.Global.SetMetaTable(t),
+                    () => ((LuaFunction)other.DoString("return function(x) return x end")[0]).Call(t),
+                    () => other.Global.Set("own", other.NewTable()),
+                })
+                {
+                    try { use(); results.Add("ok"); }
+                    catch (InvalidOperationException e) { results.Add(e.Message); }
+                }
+            }
+            finally
+            {
+                other.Dispose();
+            }
+            return string.Join(";", results.ToArray());
+        }
     }
 
     // An argument that cannot be pushed raises before Lua is called. The values
