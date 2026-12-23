@@ -702,7 +702,9 @@ namespace XLua
                         il.Emit(OpCodes.Call, LuaAPI_lua_pushstring);
 
                         //translator.Push(L, value);
+                        bool guarded = beginGuardedPush(il, property.PropertyType);
                         emitPush(il, property.PropertyType, 1, false, L, translator, true);
+                        endGuardedPush(il, guarded, L, oldTop, 0);
 
                         //LuaAPI.xlua_psettable(L, -2)
                         il.Emit(OpCodes.Ldloc, L);
@@ -963,6 +965,33 @@ namespace XLua
 #endif
         }
 
+        // Around the pushes of a bridge's arguments:
+        //     try { ... } catch { LuaAPI.lua_settop(L, top - topOffset); throw; }
+        // An argument that cannot be pushed (a disposed LuaTable, a type Lua
+        // cannot hold) left the values below it on the stack, which a game that
+        // catches the exception filled until the process crashed. The pushes of
+        // numbers, bool and string (fixPush) cannot throw and get no try.
+        private bool beginGuardedPush(ILGenerator il, params Type[] types)
+        {
+            if (types.All(t => fixPush.ContainsKey(t.IsByRef ? t.GetElementType() : t))) return false;
+            il.BeginExceptionBlock();
+            return true;
+        }
+
+        private static void endGuardedPush(ILGenerator il, bool guarded, LocalBuilder L, LocalBuilder top, int topOffset)
+        {
+            if (!guarded) return;
+            il.BeginCatchBlock(typeof(object));
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldloc, L);
+            il.Emit(OpCodes.Ldloc, top);
+            il.Emit(OpCodes.Ldc_I4, topOffset);
+            il.Emit(OpCodes.Sub);
+            il.Emit(OpCodes.Call, LuaAPI_lua_settop);
+            il.Emit(OpCodes.Rethrow);
+            il.EndExceptionBlock();
+        }
+
         // lua_checkstack(L, count + the length of the params array argument, if
         // any, + Utils.PushSlack); throws LuaException when Lua has no room
         // (Tencent/xLua#1153).
@@ -1099,6 +1128,7 @@ namespace XLua
             int in_param_count = 0;
             int out_param_count = 0;
             bool has_params = false;
+            bool guarded = beginGuardedPush(il, parameters.Where(p => !p.IsOut).Select(p => p.ParameterType).ToArray());
             //translator.PushAny(L, param_in)
             for (int i = 0; i < parameters.Length; ++i)
             {
@@ -1123,6 +1153,7 @@ namespace XLua
                     ++out_param_count;
                 }
             }
+            endGuardedPush(il, guarded, L, err_func, 1);
 
             il.Emit(OpCodes.Ldloc, L);
             il.Emit(OpCodes.Ldc_I4, in_param_count + (isObj ? 1 : 0));

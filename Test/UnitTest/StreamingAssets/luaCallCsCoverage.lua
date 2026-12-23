@@ -1702,3 +1702,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseObjectPathCollected(self)
     ASSERT_TRUE(P.IsOne(P.BoxedEnum()))
     ASSERT_TRUE(rawequal(P.BoxedEnum(), P.BoxedEnum()))
 end
+
+-- A bridge or LuaFunction call whose argument cannot be pushed leaves nothing
+-- on the Lua stack.
+function CMyTestCaseLuaCallCSCoverage.CaseFailedPushLeavesStack(self)
+    ASSERT_EQ(CS.Coverage.FailedPush.Check({}, {}, function() return 1 end), "")
+end

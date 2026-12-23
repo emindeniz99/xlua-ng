@@ -355,7 +355,16 @@ namespace XLua
                 var L = State;
                 int oldTop = LuaAPI.lua_gettop(L);
                 LuaAPI.lua_getref(L, luaReference);
-                luaEnv.translator.PushByType(L, val);
+                try
+                {
+                    luaEnv.translator.PushByType(L, val);
+                }
+                catch
+                {
+                    // A value that cannot be pushed: take the table off the stack.
+                    LuaAPI.lua_settop(L, oldTop);
+                    throw;
+                }
                 if (0 != LuaAPI.xlua_psettable_bypath(L, -2, path))
                 {
                     luaEnv.ThrowExceptionFromError(oldTop);

@@ -98,6 +98,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseDefaultValues"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseEnumBitwise"] = "puc",
     ["CMyTestCaseLuaCallCSCoverage.CaseEnumBitwiseULong"] = "puc",
+    ["CMyTestCaseLuaCallCSCoverage.CaseFailedPushLeavesStack"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseGetGenericMethod"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseImportGenericType"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseInterfaceBridgeMembers"] = true,
