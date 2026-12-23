@@ -747,6 +747,13 @@
      ]
     },
     {
+     "name": "GeneratedDepth",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::GeneratedDepth(Coverage.LifetimeTypes.GeneratedNode)"
+     ]
+    },
+    {
      "name": "InterruptedRegistration",
      "static": true,
      "overloads": [
@@ -758,6 +765,13 @@
      "static": true,
      "overloads": [
       "Coverage.Lifetime::LengthErrorInCoroutine()"
+     ]
+    },
+    {
+     "name": "NestedTables",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::NestedTables()"
      ]
     },
     {
@@ -784,6 +798,27 @@
    ],
    "getters": [],
    "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.GeneratedNode",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.GeneratedNode::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "next",
+    "value"
+   ],
+   "setters": [
+    "next",
+    "value"
+   ],
    "operators": [],
    "indexers": [],
    "newindexers": [],
@@ -6728,6 +6763,18 @@
   "Coverage.AssemblyConfiguredTarget <- Coverage.AssemblyConfiguredExtensions::Plus(Coverage.AssemblyConfiguredTarget,System.Int32)"
  ],
  "structs": [
+  {
+   "type": "Coverage.LifetimeTypes.GeneratedNode",
+   "kind": "table",
+   "pushed": false,
+   "flag": 0,
+   "size": -1,
+   "fields": [
+    "value System.Int32",
+    "next Coverage.LifetimeTypes.GeneratedNode"
+   ],
+   "groups": []
+  },
   {
    "type": "Coverage.MultiListedPair",
    "kind": "value",

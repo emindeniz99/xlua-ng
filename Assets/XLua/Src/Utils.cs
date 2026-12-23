@@ -99,6 +99,10 @@ namespace XLua
 		public static bool LoadField(RealStatePtr L, int idx, string field_name)
 		{
 			idx = idx > 0 ? idx : LuaAPI.lua_gettop(L) + idx + 1;// abs of index
+			if (idx > UncheckedPushes)
+			{
+				EnsureStack(L, 1); // tables in tables: each level keeps its value on the stack
+			}
 			LuaAPI.xlua_pushasciistring(L, field_name);
 			LuaAPI.lua_rawget(L, idx);
 			return !LuaAPI.lua_isnil(L, -1);

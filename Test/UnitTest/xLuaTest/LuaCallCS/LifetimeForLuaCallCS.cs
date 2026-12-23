@@ -29,6 +29,15 @@ namespace Coverage.LifetimeTypes
         public Node next;
         public List<Node> children;
     }
+
+    // Converted by generated code where there is any (Utils.LoadField).
+    [LuaCallCSharp]
+    [GCOptimize]
+    public class GeneratedNode
+    {
+        public int value;
+        public GeneratedNode next;
+    }
 }
 
 namespace Coverage
@@ -72,6 +81,16 @@ namespace Coverage
         {
             int depth = 0;
             for (; node != null; node = node.next ?? (node.children == null ? null : node.children[0]))
+            {
+                depth++;
+            }
+            return depth;
+        }
+
+        public static int GeneratedDepth(LifetimeTypes.GeneratedNode node)
+        {
+            int depth = 0;
+            for (; node != null; node = node.next)
             {
                 depth++;
             }
@@ -238,6 +257,21 @@ namespace Coverage
                         expect(Convert.ToInt32(result[4]) == 1000, "1000 nested tables: " + result[4]);
                     }
                 }
+                expect(Top(env) == 0, "stack " + Top(env));
+            }
+        }
+
+        // Tables nested deeper than the free Lua stack slots of a C# function: generated
+        // code wrote past them.
+        public static void NestedTables()
+        {
+            using (var env = new LuaEnv())
+            {
+                object depth = env.DoString(@"
+                    local t = {value = 1}
+                    for i = 2, 200 do t = {value = i, next = t} end
+                    return CS.Coverage.Lifetime.GeneratedDepth(t)")[0];
+                expect(Convert.ToInt32(depth) == 200, "200 nested tables, generated: " + depth);
                 expect(Top(env) == 0, "stack " + Top(env));
             }
         }

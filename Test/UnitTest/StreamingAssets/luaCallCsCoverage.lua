@@ -788,6 +788,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLifetimeCyclicTables(self)
     CS.Coverage.Lifetime.CyclicTables()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeNestedTables(self)
+    CS.Coverage.Lifetime.NestedTables()
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLifetimeSharedEnv(self)
     CS.Coverage.Lifetime.SharedEnv()
 end
