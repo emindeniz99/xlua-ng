@@ -114,6 +114,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A C# exception while `LuaTable.Get`, `ContainsKey` or `Set` pushes the key or the value (for example a registered push function that throws) | Left the table, and for `Set` the key, on the env's Lua stack | Leaves the stack as it was | `perf(runtime): LuaTable.Get, ContainsKey and Set in one native call` |
 | A numeric `for` loop whose start or limit is NaN (Lua 5.3 to 5.5) | `for i = 1, 0/0, -1` counted down from 1 to `math.mininteger`, and some float loops with NaN ran once | The body does not run, as on LuaJIT. Fix from Lua's development branch, in no release yet (`build/LUA_PATCHES.md`) | `fix(lua): do not run a numeric for loop with NaN` |
 | `x - 0` with the integer constant 0 when `x` is `-0.0` (Lua 5.4, 5.5) | `0.0`, while `x - y` with `y = 0` gave `-0.0` | `-0.0` in both. A chunk compiled before the fix keeps the old result until it is compiled again. Fix from Lua's development branch | `fix(lua): keep the sign of -0.0 in x - 0` |
+| `file:read`, `io.read` or `io.lines` when a finalizer closes the file during the read (Lua 5.3 to 5.5) | Read from a freed `FILE`: a crash or garbage | Raises "attempt to use a closed file". Fix from Lua's development branch | `fix(lua): stop a read from a file that a finalizer closed` |
 
 ## Opt-in defines (no change unless defined)
 

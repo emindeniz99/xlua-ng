@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -37,6 +37,7 @@ import os
 from pathlib import Path
 import struct
 import sys
+import tempfile
 
 lib = C.CDLL(str(Path(sys.argv[1]).resolve()))
 P = C.c_void_p
@@ -1809,6 +1810,58 @@ def check_type_error_name(state):
                 assert(msg:find(("a"):rep(300), 1, true), "the message lost the type name")
             end
         """)
+
+
+def check_read_closed_file(state):
+    """A finalizer that closes a file while file:read makes its result strings: the next
+    part of the read used the closed FILE, a use after free in Lua 5.3.6, 5.4.9 and
+    5.5.1 (upstream 564aab76, build/LUA_PATCHES.md). It raises "attempt to use a
+    closed file"; so do io.read and the iterators of lines."""
+    if is_luajit(state):
+        return
+    push_results(state, "return io ~= nil and _VERSION", 1)
+    if not lib.lua_toboolean(state, -1):
+        return
+    lib.lua_settop(state, 0)
+    with tempfile.TemporaryDirectory() as folder:
+        name = Path(folder, "data.txt")
+        name.write_bytes((b"1" * 1999 + b"\n") * 200)
+        with HookedState() as L:
+            run(L, """
+                local name = %r
+                local f
+                local dying = {__gc = function() f:close() end}
+                local reads = {
+                    chars = function() return f:read(1000, 1000, 1000) end,
+                    line = function() return f:read("l", "l", "l") end,
+                    all = function() return f:read(10, "a") end,
+                    number = function() return f:read("l", "n") end,
+                    eof = function() return f:read("l", 0) end,
+                    input = function() io.input(f) collect_next() return io.read("l", "l") end,
+                    lines = function() local next = f:lines("l", "l") collect_next() return next() end,
+                }
+                for what, read in pairs(reads) do
+                    collect_ready()
+                    f = assert(io.open(name, "rb"))
+                    setmetatable({}, dying)
+                    if what ~= "input" and what ~= "lines" then collect_next() end
+                    local ok, err = pcall(read)
+                    assert(io.type(f) == "closed file", what .. ": the finalizer did not run in the read")
+                    assert(not ok and tostring(err):find("attempt to use a closed file", 1, true), what .. ": " .. tostring(err))
+                end
+                collect_ready()
+                collectgarbage("restart")
+                f = assert(io.open(name, "rb"))
+                local n = 0
+                for line in f:lines() do n = n + 1 end
+                assert(n == 200)
+                f:close()
+                -- An iterator that closed its own file keeps its message.
+                local next = io.lines(name)
+                while next() do end
+                local ok, err = pcall(next)
+                assert(not ok and err:find("file is already closed", 1, true), err)
+            """ % str(name).replace("\\", "/"))
 
 
 def check_csharp_functions(state):
@@ -4099,7 +4152,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
