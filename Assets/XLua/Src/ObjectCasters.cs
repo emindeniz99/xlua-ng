@@ -893,7 +893,7 @@ namespace XLua
         // one an array of et takes as an element, before Array.SetValue sees it:
         // - null for a struct S, which SetValue would store as the zero struct,
         //   or for a Nullable<S> given anything but nil (owner decisions of
-        //   2026-12-22 and Q62);
+        //   2026-12-22 and 2026-12-23, after Q62);
         // - an object of another class for a struct S (Q36) or any Nullable<T>.
         //   Mono ends the process there (an assertion in SetValueImpl) instead
         //   of raising an exception.

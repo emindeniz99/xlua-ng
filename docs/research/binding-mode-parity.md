@@ -443,8 +443,7 @@ Compatibility questions the search found, not changed:
        the array ends there without an error.
      - **`Nullable<S>[]`** follows Q59 and Q62: a value of another kind raises,
        where it stored null, and nil still stores null. Those decisions do not
-       name array elements, so this extends them (2026-12-22, for the owner to
-       confirm). Both places above call `ObjectCasters.RequireElement`, which
+       name array elements; the owner extended them on 2026-12-23. Both places above call `ObjectCasters.RequireElement`, which
        also stops a C# object of another class from ending the Mono process in
        an array of any `Nullable<T>`
        ([crash-inventory.md](crash-inventory.md#found-later)).
