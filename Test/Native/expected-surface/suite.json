@@ -815,6 +815,13 @@
      "overloads": [
       "Coverage.Lifetime::StoppedGet()"
      ]
+    },
+    {
+     "name": "SumOfNodes",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::SumOfNodes(Coverage.LifetimeTypes.GeneratedNode[])"
+     ]
     }
    ],
    "getters": [],

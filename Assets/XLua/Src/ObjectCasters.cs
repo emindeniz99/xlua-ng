@@ -1640,6 +1640,7 @@ namespace XLua
                         if (!LuaAPI.lua_isnil(L, -1))
                         {
                             setFields++;
+                            Exception error = null;
                             try
                             {
                                 field.SetValue(obj, GetCaster(field.FieldType)(L, n + 1,
@@ -1647,7 +1648,13 @@ namespace XLua
                             }
                             catch (Exception e)
                             {
-                                throw new Exception("exception in tran " + field.Name + ", msg=" + e.Message);
+                                error = e;
+                            }
+                            if (error != null)
+                            {
+                                // Not in the catch block: .NET Framework keeps the stack of each exception until its
+                                // catch block ends, so an error under many tables in tables overflowed the C# stack.
+                                throw new Exception("exception in tran " + field.Name + ", msg=" + error.Message);
                             }
                         }
                         LuaAPI.lua_pop(L, 1);

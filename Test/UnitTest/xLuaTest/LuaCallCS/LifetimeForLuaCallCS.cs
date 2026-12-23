@@ -370,6 +370,12 @@ namespace Coverage
                     for i = 2, 100000 do t = {value = i, next = t} end
                     return pcall(CS.Coverage.Lifetime.GeneratedDepth, t)");
                 expect(!(bool)deep[0] && ((string)deep[1]).Contains("more than 200 tables"), "100000 nested tables, generated: " + deep[1]);
+                // One table given many times to a call is no table that contains itself.
+                object sum = env.DoString(@"
+                    local t, args = {value = 1}, {}
+                    for i = 1, 200 do args[i] = t end
+                    return CS.Coverage.Lifetime.SumOfNodes((table.unpack or unpack)(args))")[0];
+                expect(Convert.ToInt32(sum) == 200, "the same table 200 times: " + sum);
                 foreach (int length in new[] { 1, 150 })
                 {
                     object[] result = env.DoString(@"
@@ -382,6 +388,13 @@ namespace Coverage
                 }
                 expect(Top(env) == 0, "stack " + Top(env));
             }
+        }
+
+        public static int SumOfNodes(params LifetimeTypes.GeneratedNode[] nodes)
+        {
+            int sum = 0;
+            foreach (var node in nodes) sum += node.value;
+            return sum;
         }
 
         static LuaFunction recursion;
