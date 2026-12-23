@@ -406,6 +406,25 @@ namespace Coverage
             }
             expect(failure == null, failure);
 
+            // Two threads that dispose one object released its reference twice, and the
+            // next two objects shared it.
+            for (int n = 0; n < 50; n++)
+            {
+                LuaTable old = env.NewTable();
+                using (var both = new Barrier(2))
+                {
+                    var disposer = new Thread(() => { both.SignalAndWait(); old.Dispose(); });
+                    disposer.Start();
+                    both.SignalAndWait();
+                    old.Dispose();
+                    disposer.Join();
+                }
+                using (LuaTable first = env.NewTable(), second = env.NewTable())
+                {
+                    expect(!first.Equals(second), "two new tables are one after round " + n);
+                }
+            }
+
             var started = new ManualResetEvent(false);
             env.Global.Set<string, Action>("wait", () => { started.Set(); Thread.Sleep(100); });
             var caller = new Thread(() =>

@@ -102,6 +102,13 @@ namespace XLua
 #if THREAD_SAFE || HOTFIX_ENABLE
                         lock (luaEnv.luaEnvLock)
                         {
+                            if (disposed)
+                            {
+                                return; // by another thread
+                            }
+                            // Set under the lock: another thread's call that waits for it
+                            // must not use the released reference.
+                            disposed = true;
 #endif
                             // After LuaEnv.Dispose (another OnDestroy, often when play mode
                             // exits) lua_close has already released the reference.
