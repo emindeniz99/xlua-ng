@@ -1898,3 +1898,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
         end
     end
 end
+
+-- A __gc that runs in LuaEnv.Dispose can call C# and use C# objects.
+function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
+    local once = "close a;close b;close c;close b;answer 42"
+    ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
+end

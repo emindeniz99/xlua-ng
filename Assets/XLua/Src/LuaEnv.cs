@@ -1046,7 +1046,10 @@ namespace XLua
                     throw new InvalidOperationException("try to dispose a LuaEnv with C# callback!");
                 }
                 
-                ObjectTranslatorPool.Instance.Remove(L);
+                // The __gc functions that run while the state closes may call C#,
+                // which finds the translator in the pool: it leaves afterwards.
+                var state = LuaAPI.xlua_gl(L);
+                translator.closing = true;
 
                 if (coreState)
                 {
@@ -1062,6 +1065,7 @@ namespace XLua
                 {
                     LuaAPI.lua_close(L);
                 }
+                ObjectTranslatorPool.Instance.Remove(state, translator);
                 translator = null;
 
                 rawL = IntPtr.Zero;

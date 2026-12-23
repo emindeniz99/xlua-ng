@@ -2913,4 +2913,55 @@ namespace Coverage
         public static string OfList(List<int> l) { return string.Join(",", l.ConvertAll(i => i.ToString()).ToArray()); }
         public static string OfArray(string[] a) { return string.Join(",", Array.ConvertAll(a, s => s ?? "null")); }
     }
+
+    // A __gc that runs when LuaEnv.Dispose closes the state and calls C#
+    // (CaseGcAtDisposeCallsCSharp).
+    public static class GcAtDispose
+    {
+        public class Handle
+        {
+            public string Name;
+            public void Close() { log.Add("close " + Name); }
+        }
+
+        static List<string> log;
+        static LuaEnv current;
+
+        public static Handle Open(string name) { return new Handle { Name = name }; }
+        public static void Log(string s) { log.Add(s); }
+        public static int Read(string name) { return current.Global.Get<int>(name); }
+
+        public static string Check()
+        {
+            log = new List<string>();
+            // The states are often made at the address of the one before.
+            for (int i = 0; i < 3; i++)
+            {
+                current = new LuaEnv();
+                // LuaJIT, as Lua 5.1, runs __gc for userdata only (newproxy).
+                // b is made after the finalizer: Lua finalizes it first.
+                current.DoString(@"
+                    local G = CS.Coverage.GcAtDispose
+                    answer = 42
+                    local a, b = G.Open('a')
+                    local function gc()
+                        a:Close()
+                        b:Close()
+                        G.Open('c'):Close()
+                        b:Close()
+                        G.Log('answer ' .. G.Read('answer'))
+                    end
+                    if newproxy then
+                        keep = newproxy(true)
+                        getmetatable(keep).__gc = gc
+                    else
+                        keep = setmetatable({}, {__gc = gc})
+                    end
+                    b = G.Open('b')");
+                current.Dispose();
+            }
+            current = null;
+            return string.Join(";", log.ToArray());
+        }
+    }
 }

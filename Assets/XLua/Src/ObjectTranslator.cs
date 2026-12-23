@@ -105,6 +105,8 @@ namespace XLua
         internal readonly ObjectPool objects = new ObjectPool();
         internal readonly Dictionary<object, int> reverseMap = new Dictionary<object, int>(new ReferenceEqualsComparer());
 		internal LuaEnv luaEnv;
+        // Set while LuaEnv.Dispose closes the state (StaticLuaCallbacks.LuaGC).
+        internal bool closing;
 		internal StaticLuaCallbacks metaFunctions;
 		internal List<Assembly> assemblies;
 		private LuaCSFunction importTypeFunction,loadAssemblyFunction, castFunction;

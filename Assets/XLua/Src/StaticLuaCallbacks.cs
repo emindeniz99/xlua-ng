@@ -206,7 +206,9 @@ namespace XLua
                 if (udata != -1)
                 {
                     ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
-                    if ( translator != null )
+                    // While the state closes, a __gc of a script may still use the
+                    // objects that Lua finalized before it.
+                    if ( translator != null && !translator.closing )
                     {
                         translator.collectObject(udata);
                     }
