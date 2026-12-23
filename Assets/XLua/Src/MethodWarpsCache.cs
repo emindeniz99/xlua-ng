@@ -600,6 +600,12 @@ namespace XLua
             }
         }
 
+        // Whether an overload takes the arguments of the call.
+        internal bool Takes(RealStatePtr L)
+        {
+            return overloads.Exists(overload => overload.Check(L));
+        }
+
         int invalidArgumentsError(RealStatePtr L)
         {
             if (operatorType != null)
@@ -648,6 +654,10 @@ namespace XLua
                     {
                         constructorCache[type] = (L) =>
                         {
+                            if (LuaAPI.lua_gettop(L) != 1)
+                            {
+                                return LuaAPI.luaL_error(L, MethodWrap.InvalidArgumentsText(type, ".ctor"));
+                            }
                             translator.PushAny(L, Activator.CreateInstance(type));
                             return 1;
                         };
@@ -665,34 +675,21 @@ namespace XLua
                     
                     if (type.IsValueType())
                     {
-                        bool hasZeroParamsCtor = false;
-                        for (int i = 0; i < constructors.Length; i++)
+                        constructorCache[type] = (L) =>
                         {
-                            if (constructors[i].GetParameters().Length == 0)
+                            // As generated and emitted code: a constructor that takes no
+                            // argument from Lua (optional, params and out parameters)
+                            // comes before the zero struct.
+                            if (LuaAPI.lua_gettop(L) == 1 && !ctorWrap.Takes(L))
                             {
-                                hasZeroParamsCtor = true;
-                                break;
+                                translator.PushAny(L, Activator.CreateInstance(type));
+                                return 1;
                             }
-                        }
-                        if (hasZeroParamsCtor)
-                        {
-                            constructorCache[type] = ctor;
-                        }
-                        else
-                        {
-                            constructorCache[type] = (L) =>
+                            else
                             {
-                                if (LuaAPI.lua_gettop(L) == 1)
-                                {
-                                    translator.PushAny(L, Activator.CreateInstance(type));
-                                    return 1;
-                                }
-                                else
-                                {
-                                    return ctor(L);
-                                }
-                            };
-                        }
+                                return ctor(L);
+                            }
+                        };
                     }
                     else
                     {
