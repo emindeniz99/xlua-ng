@@ -101,7 +101,7 @@ The version, the package name and Unity 2021.3 are settled
      before the first release").
    Check it with
    `python3 Tools/make_upm_package.py --output DIR --no-samples`, which prints
-   the version, and `cd docs/source && node sync.mjs --check`.
+   the version, and `(cd docs/source && node sync.mjs --check)`.
 3. **Release run:** Run workflow on `main` with `release` on (keep
    `draft` and `prerelease` on for the first one):
    `gh workflow run publish.yml -R emindeniz99/xlua-ng --ref main -f release=true`.
@@ -111,9 +111,10 @@ The version, the package name and Unity 2021.3 are settled
    `gh release edit v<VERSION> -R emindeniz99/xlua-ng --draft=false`. That
    creates the tag `v<VERSION>` on the release commit, and the tag can never
    be moved or deleted.
-5. **Verify** the files of the dry run or of the draft
-   (`gh release download v<VERSION> -R emindeniz99/xlua-ng -D DIR`), from a
-   clone of the release commit. `TGZ` is `com.xlua-ng.xlua-<version>.tgz`; the
+5. **Verify** the files of the dry run
+   (`gh run download RUN_ID -R emindeniz99/xlua-ng -n release-files -D DIR`) or
+   of the draft (`gh release download v<VERSION> -R emindeniz99/xlua-ng -D DIR`),
+   from a clone of the release commit. `TGZ` is `com.xlua-ng.xlua-<version>.tgz`; the
    output folders must be empty and outside the clone.
    - `(cd DIR && sha256sum -c SHA256SUMS.txt)` (on macOS
      `(cd DIR && shasum -a 256 -c SHA256SUMS.txt)`).

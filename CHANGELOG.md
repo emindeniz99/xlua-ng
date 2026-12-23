@@ -98,9 +98,10 @@ memory before.
 ### Install
 
 1. Move your own files out of `Assets/XLua`, above all the configuration lists
-   (often in its `Editor` folder; step 4 above converts them) and
-   `Assets/XLua/Gen/Resources` if it holds hotfix id maps. Then remove
-   `Assets/XLua` and the xLua libraries in `Assets/Plugins`.
+   (often in its `Editor` folder; step 4 above converts them). Then remove
+   `Assets/XLua` and the xLua libraries in `Assets/Plugins`. Leave
+   `Assets/XLua/Gen/Resources` where it is if it holds hotfix id maps, because
+   the injector writes them there.
 2. Download `com.xlua-ng.xlua-<version>.tgz` below and put it into your
    project, for example into `Packages/`. `SHA256SUMS.txt` has its checksum.
 3. Window > Package Manager > "+" > "Add package from tarball...", and pick
