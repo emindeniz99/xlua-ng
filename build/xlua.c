@@ -865,7 +865,9 @@ LUA_API int xlua_plen(lua_State *L, int idx, uint32_t *len) {
 	lua_pushvalue(L, idx);
 	status = lua_pcall(L, 1, 1, 0);
 	if (status == 0) {
-		*len = (uint32_t)lua_tointeger(L, -1);
+		/* a length that 32 bits cut could pass for a valid one */
+		lua_Integer n = lua_tointeger(L, -1);
+		*len = n < INT32_MIN || n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
 		lua_pop(L, 1);
 	}
 	return status;

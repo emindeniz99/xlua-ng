@@ -1894,7 +1894,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
     ASSERT_EQ(T.OfList(sized({1, 2, 3, 4}, 2)), "1,2")
     ASSERT_EQ(T.OfArray(sized({"a", nil, "c"}, 4)), "a,null,c,null")
     ASSERT_EQ(T.OfList(sized({1, 2}, 0)), "")
-    for _, n in ipairs({2147483648, 4294967295, -1, math.maxinteger}) do
+    for _, n in ipairs({2147483648, 4294967295, 4294967297, -1, -4294967295, math.maxinteger, math.mininteger}) do
         for _, f in ipairs({"OfList", "OfArray"}) do
             local ok, e = pcall(T[f], sized({}, n))
             ASSERT_EQ(ok, false)
