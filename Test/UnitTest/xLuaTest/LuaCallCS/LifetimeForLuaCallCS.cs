@@ -479,6 +479,47 @@ namespace Coverage
                 }
             }
 
+            // The first limit of an env creates its messages in Lua, which must wait for a
+            // call of another thread.
+            for (int n = 0; n < 100 && failure == null; n++)
+            {
+                using (var limited = new LuaEnv(new LuaOptions()))
+                {
+                    var add = limited.LoadString("local t = {} for i = 1, 20 do t[i] = {} end return ... + 1");
+                    using (var both = new Barrier(2))
+                    {
+                        var caller2 = new Thread(() =>
+                        {
+                            try
+                            {
+                                both.SignalAndWait();
+                                for (int i = 0; i < 300 && failure == null; i++)
+                                {
+                                    int sum = add.Func<int, int>(i);
+                                    if (sum != i + 1) failure = "add(" + i + ") = " + sum;
+                                }
+                            }
+                            catch (Exception e)
+                            {
+                                failure = e.ToString();
+                            }
+                        });
+                        caller2.Start();
+                        both.SignalAndWait();
+                        try
+                        {
+                            limited.InstructionLimit = 1000000;
+                        }
+                        catch (NotSupportedException)
+                        {
+                            n = 100; // Lua 5.3 and LuaJIT
+                        }
+                        caller2.Join();
+                    }
+                }
+            }
+            expect(failure == null, "a limit set during a call: " + failure);
+
             var started = new ManualResetEvent(false);
             env.Global.Set<string, Action>("wait", () => { started.Set(); Thread.Sleep(100); });
             var caller = new Thread(() =>

@@ -615,36 +615,44 @@ namespace XLua
 
         void SetLimits(long instructions, TimeSpan time)
         {
-            if (!coreState)
+#if THREAD_SAFE || HOTFIX_ENABLE
+            // After the call of another thread: the first limits create their messages in Lua.
+            lock (luaEnvLock)
             {
-                throw new InvalidOperationException("InstructionLimit and TimeLimit need a LuaEnv created with LuaOptions");
+#endif
+                if (!coreState)
+                {
+                    throw new InvalidOperationException("InstructionLimit and TimeLimit need a LuaEnv created with LuaOptions");
+                }
+                // A __gc that Dispose runs: the watchdog has let go of the state, which
+                // is about to be freed, and must not get it back.
+                if (translator.closing)
+                {
+                    throw new InvalidOperationException("InstructionLimit and TimeLimit cannot change while the LuaEnv is disposed");
+                }
+                long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
+                bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
+                int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
+                int set = LuaAPI.xlua_core_set_limits(L, instructions, ns, flags);
+                if (set == 0)
+                {
+                    throw new NotSupportedException(LimitsNotSupported);
+                }
+                if (set == XLUA_ERRMEM)
+                {
+                    throw new OutOfMemoryException(LimitsOutOfMemory);
+                }
+                if (watchdog)
+                {
+                    LuaWatchdog.Add(rawL, time);
+                }
+                else
+                {
+                    LuaWatchdog.Remove(rawL);
+                }
+#if THREAD_SAFE || HOTFIX_ENABLE
             }
-            // A __gc that Dispose runs: the watchdog has let go of the state, which
-            // is about to be freed, and must not get it back.
-            if (translator.closing)
-            {
-                throw new InvalidOperationException("InstructionLimit and TimeLimit cannot change while the LuaEnv is disposed");
-            }
-            long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
-            bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
-            int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
-            int set = LuaAPI.xlua_core_set_limits(L, instructions, ns, flags);
-            if (set == 0)
-            {
-                throw new NotSupportedException(LimitsNotSupported);
-            }
-            if (set == XLUA_ERRMEM)
-            {
-                throw new OutOfMemoryException(LimitsOutOfMemory);
-            }
-            if (watchdog)
-            {
-                LuaWatchdog.Add(rawL, time);
-            }
-            else
-            {
-                LuaWatchdog.Remove(rawL);
-            }
+#endif
         }
 
         /// <summary>
