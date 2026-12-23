@@ -545,7 +545,7 @@ namespace XLua
 					{
 						arg[0] = translator.GetArgObject(L, 2, params_type[i]);
 						object val = translator.GetArgObject(L, 3, prop.PropertyType);
-						if (val == null)
+						if (prop.PropertyType.IsValueType() && Nullable.GetUnderlyingType(prop.PropertyType) == null && val == null)
 						{
 							return LuaAPI.luaL_error(L, type.Name + "." + prop.Name + " Expected type " + prop.PropertyType);
 						}
