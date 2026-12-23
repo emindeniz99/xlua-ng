@@ -761,9 +761,9 @@ namespace XLua
 
         // Tables in tables recurse in C#, and a C# stack overflow ends the process:
         // a table that contains itself, such as a child with a parent field, for a
-        // class whose fields lead back to the class, or 1000 levels on the 1 MB
-        // stack of a Windows thread. Mono does not raise from
-        // RuntimeHelpers.EnsureSufficientExecutionStack, so the levels are counted.
+        // class whose fields lead back to the class, or 100,000 levels on Mono.
+        // Mono does not raise from RuntimeHelpers.EnsureSufficientExecutionStack,
+        // so the levels are counted.
         internal void EnterTable(RealStatePtr L, int idx)
         {
             if (nestedTables >= MaxNestedTables)

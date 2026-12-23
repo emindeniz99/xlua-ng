@@ -21,7 +21,7 @@ each.
 | `Dispose` in the action of `LuaTable.ForEach`, or in a loop over `LuaTable.GetKeys` | Heap use after free | every Lua |
 | Tables nested deeper than about 18 for a generated `[GCOptimize]` class reader | Writes past the Lua stack: `malloc(): memory corruption` | every Lua |
 | A table that contains itself, converted to a class or struct that has a field of its own type | C# stack overflow, the process ends | every Lua |
-| A table with very many tables in each other, converted to such a class | the same: below 1000 levels on .NET Framework on Windows, below 100,000 on Mono on Linux | every Lua |
+| A table with very many tables in each other, converted to such a class | the same below 100,000 levels on Mono on Linux; on .NET Framework an error under 200 levels was enough | every Lua |
 | C# that fails with the 20 stack slots of a C function in use, as deep in nested tables | The error message goes past the last slot; Lua's API checks abort | every Lua |
 | Endless recursion through coroutine, C# and Lua | C stack overflow, the process ends | 5.3 to 5.5 |
 | Memory snapshot or leak checker in the reader of `load` | Null pointer read, the process ends | 5.3 to 5.5 |
