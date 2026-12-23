@@ -12,7 +12,7 @@ The repository ships no prebuilt plugin binaries; build them per runtime.
 
 ## Managed compatibility
 
-The native bridge version is 112 (106 until the 2026-10-17 integer
+The native bridge version is 113 (106 until the 2026-10-17 integer
 conversion change added `xlua_tointeger64`, 107 until the 2026-10-18
 bridge hardening defines added `xlua_tryget_cachedud_checked` and
 `xlua_check_struct_accessors`, 108 until the 2026-10-19 crash fixes added
@@ -21,7 +21,8 @@ overload selection added `xlua_number_kind`, 110 until the 2026-10-28
 struct bounds added `xlua_tostructbuffer`, 111 until the 2026-10-28
 registry checks added `xlua_pushcsobj_checked`, `xlua_pushstruct_checked`,
 `xlua_pushcstable_checked`, `lua_pushint64_checked`, `lua_pushuint64_checked`
-and `xlua_check_registry_refs`). Native adaptation handles the
+and `xlua_check_registry_refs`, 112 until the 2026-10-31 table reads added
+`xlua_getref_getvalue` and `xlua_getref_getfieldvalue`). Native adaptation handles the
 following differences without changing signatures:
 
 - `xlua_gc` maps the existing managed pause and multiplier operations to
