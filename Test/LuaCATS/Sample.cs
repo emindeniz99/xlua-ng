@@ -114,6 +114,9 @@ namespace LuaCATSSample
         // [In] ref without IsReadOnlyAttribute is a normal ref.
         public void Nudge([In] ref int steps) { steps++; }
 
+        // [Out] on an array is a marshaling hint, not an `out` parameter.
+        public int Fill([Out] int[] buffer, int count) { return count; }
+
         public int Sum(string label, params int[] values) { return values.Length; }
 
         public long Offset(long by, ulong[] masks) { return Id + by; }

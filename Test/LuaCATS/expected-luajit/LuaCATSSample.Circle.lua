@@ -36,6 +36,11 @@ function CS.LuaCATSSample.Circle:Area() end
 ---@return CS.LuaCATSSample.Shape
 function CS.LuaCATSSample.Circle:Clone(source) end
 
+---@param buffer number[]|xlua.Array<number>
+---@param count number
+---@return number
+function CS.LuaCATSSample.Circle:Fill(buffer, count) end
+
 ---@param fallback CS.LuaCATSSample.Shape|table
 ---@return CS.LuaCATSSample.Shape
 function CS.LuaCATSSample.Circle:Find(fallback) end
