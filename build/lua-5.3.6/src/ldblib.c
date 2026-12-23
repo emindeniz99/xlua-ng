@@ -100,6 +100,27 @@ static lua_State *getthread (lua_State *L, int *arg) {
 
 
 /*
+** xlua-ng: while 'db_getinfo' or 'db_traceback' copies from another thread,
+** a finalizer could run that thread and free what they still have to copy.
+** So they call that part, 'f', with the collector stopped, and protected,
+** so that a memory error restarts it too. Leaves the result of 'f' on the
+** top of the stack (upstream 8bbc4863, which needs the to-be-closed
+** variables of Lua 5.4; build/LUA_PATCHES.md).
+*/
+static void withoutGC (lua_State *L, lua_CFunction f, void *ud) {
+  int running = lua_gc(L, LUA_GCISRUNNING, 0);
+  int status;
+  lua_pushcfunction(L, f);
+  lua_pushlightuserdata(L, ud);
+  if (running) lua_gc(L, LUA_GCSTOP, 0);
+  status = lua_pcall(L, 1, 1, 0);
+  if (running) lua_gc(L, LUA_GCRESTART, 0);
+  if (status != LUA_OK)
+    lua_error(L);
+}
+
+
+/*
 ** Variations of 'lua_settable', used by 'db_getinfo' to put results
 ** from 'lua_getinfo' into result table. Key is always a string;
 ** value can be a string, an int, or a boolean.
@@ -136,6 +157,56 @@ static void treatstackoption (lua_State *L, lua_State *L1, const char *fname) {
 }
 
 
+/* xlua-ng: what 'getinfotable' and 'threadtraceback' need (see 'withoutGC') */
+typedef struct ThreadArgs {
+  lua_State *L1;
+  lua_Debug *ar;
+  const char *str;  /* options or message */
+  int level;
+} ThreadArgs;
+
+
+/*
+** Collects the results of 'lua_getinfo' in a new table (split from
+** 'db_getinfo').
+*/
+static int getinfotable (lua_State *L, lua_State *L1, const char *options,
+                         lua_Debug *ar) {
+  lua_newtable(L);  /* table to collect results */
+  if (strchr(options, 'S')) {
+    settabss(L, "source", ar->source);
+    settabss(L, "short_src", ar->short_src);
+    settabsi(L, "linedefined", ar->linedefined);
+    settabsi(L, "lastlinedefined", ar->lastlinedefined);
+    settabss(L, "what", ar->what);
+  }
+  if (strchr(options, 'l'))
+    settabsi(L, "currentline", ar->currentline);
+  if (strchr(options, 'u')) {
+    settabsi(L, "nups", ar->nups);
+    settabsi(L, "nparams", ar->nparams);
+    settabsb(L, "isvararg", ar->isvararg);
+  }
+  if (strchr(options, 'n')) {
+    settabss(L, "name", ar->name);
+    settabss(L, "namewhat", ar->namewhat);
+  }
+  if (strchr(options, 't'))
+    settabsb(L, "istailcall", ar->istailcall);
+  if (strchr(options, 'L'))
+    treatstackoption(L, L1, "activelines");
+  if (strchr(options, 'f'))
+    treatstackoption(L, L1, "func");
+  return 1;  /* return table */
+}
+
+
+static int threadinfotable (lua_State *L) {
+  ThreadArgs *a = (ThreadArgs *)lua_touserdata(L, 1);
+  return getinfotable(L, a->L1, a->str, a->ar);
+}
+
+
 /*
 ** Calls 'lua_getinfo' and collects all results in a new table.
 ** L1 needs stack space for an optional input (function) plus
@@ -161,32 +232,13 @@ static int db_getinfo (lua_State *L) {
   }
   if (!lua_getinfo(L1, options, &ar))
     return luaL_argerror(L, arg+2, "invalid option");
-  lua_newtable(L);  /* table to collect results */
-  if (strchr(options, 'S')) {
-    settabss(L, "source", ar.source);
-    settabss(L, "short_src", ar.short_src);
-    settabsi(L, "linedefined", ar.linedefined);
-    settabsi(L, "lastlinedefined", ar.lastlinedefined);
-    settabss(L, "what", ar.what);
+  if (L != L1) {
+    ThreadArgs a;
+    a.L1 = L1; a.ar = &ar; a.str = options;
+    withoutGC(L, threadinfotable, &a);
+    return 1;  /* return table */
   }
-  if (strchr(options, 'l'))
-    settabsi(L, "currentline", ar.currentline);
-  if (strchr(options, 'u')) {
-    settabsi(L, "nups", ar.nups);
-    settabsi(L, "nparams", ar.nparams);
-    settabsb(L, "isvararg", ar.isvararg);
-  }
-  if (strchr(options, 'n')) {
-    settabss(L, "name", ar.name);
-    settabss(L, "namewhat", ar.namewhat);
-  }
-  if (strchr(options, 't'))
-    settabsb(L, "istailcall", ar.istailcall);
-  if (strchr(options, 'L'))
-    treatstackoption(L, L1, "activelines");
-  if (strchr(options, 'f'))
-    treatstackoption(L, L1, "func");
-  return 1;  /* return table */
+  return getinfotable(L, L1, options, &ar);
 }
 
 
@@ -359,13 +411,15 @@ static int db_sethook (lua_State *L) {
     func = hookf; mask = makemask(smask, count);
   }
   if (lua_rawgetp(L, LUA_REGISTRYINDEX, &HOOKKEY) == LUA_TNIL) {
+    /* xlua-ng: goes into the registry only when it is complete, as a memory
+       error could leave a table that is not weak there (upstream 3fb64007) */
     lua_createtable(L, 0, 2);  /* create a hook table */
-    lua_pushvalue(L, -1);
-    lua_rawsetp(L, LUA_REGISTRYINDEX, &HOOKKEY);  /* set it in position */
     lua_pushstring(L, "k");
     lua_setfield(L, -2, "__mode");  /** hooktable.__mode = "k" */
     lua_pushvalue(L, -1);
     lua_setmetatable(L, -2);  /* setmetatable(hooktable) = hooktable */
+    lua_pushvalue(L, -1);
+    lua_rawsetp(L, LUA_REGISTRYINDEX, &HOOKKEY);  /* set it in position */
   }
   checkstack(L, L1, 1);
   lua_pushthread(L1); lua_xmove(L1, L, 1);  /* key (thread) */
@@ -414,6 +468,13 @@ static int db_debug (lua_State *L) {
 }
 
 
+static int threadtraceback (lua_State *L) {
+  ThreadArgs *a = (ThreadArgs *)lua_touserdata(L, 1);
+  luaL_traceback(L, a->L1, a->str, a->level);
+  return 1;
+}
+
+
 static int db_traceback (lua_State *L) {
   int arg;
   lua_State *L1 = getthread(L, &arg);
@@ -422,7 +483,13 @@ static int db_traceback (lua_State *L) {
     lua_pushvalue(L, arg + 1);  /* return it untouched */
   else {
     int level = (int)luaL_optinteger(L, arg + 2, (L == L1) ? 1 : 0);
-    luaL_traceback(L, L1, msg, level);
+    if (L != L1) {
+      ThreadArgs a;
+      a.L1 = L1; a.str = msg; a.level = level;
+      withoutGC(L, threadtraceback, &a);
+    }
+    else
+      luaL_traceback(L, L1, msg, level);
   }
   return 1;
 }

@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:6dd38b0f-7554-574e-af8d-80e9c30d2ef9",
+  "serialNumber": "urn:uuid:3e44301c-c014-5b2f-8764-b1663d6150fa",
   "version": 1,
   "metadata": {
     "timestamp": "2026-10-15T00:00:00Z",
@@ -3963,10 +3963,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "docs/@astrojs/markdown-remark@7.3.2",
+      "bom-ref": "docs/@astrojs/markdown-remark@7.4.0",
       "name": "@astrojs/markdown-remark",
-      "version": "7.3.2",
-      "purl": "pkg:npm/%40astrojs/markdown-remark@7.3.2",
+      "version": "7.4.0",
+      "purl": "pkg:npm/%40astrojs/markdown-remark@7.4.0",
       "licenses": [
         {
           "license": {
@@ -3991,20 +3991,20 @@
         },
         {
           "name": "xlua-ng:latest",
-          "value": "7.3.3 (checked 2026-10-15)"
+          "value": "7.4.0 (checked 2026-10-15)"
         },
         {
           "name": "xlua-ng:status",
-          "value": "behind"
+          "value": "current"
         }
       ]
     },
     {
       "type": "library",
-      "bom-ref": "docs/@astrojs/starlight@0.42.6",
+      "bom-ref": "docs/@astrojs/starlight@0.43.3",
       "name": "@astrojs/starlight",
-      "version": "0.42.6",
-      "purl": "pkg:npm/%40astrojs/starlight@0.42.6",
+      "version": "0.43.3",
+      "purl": "pkg:npm/%40astrojs/starlight@0.43.3",
       "licenses": [
         {
           "license": {
@@ -4029,20 +4029,20 @@
         },
         {
           "name": "xlua-ng:latest",
-          "value": "0.42.6 (checked 2026-10-15)"
+          "value": "0.43.4 (checked 2026-10-15)"
         },
         {
           "name": "xlua-ng:status",
-          "value": "current"
+          "value": "behind"
         }
       ]
     },
     {
       "type": "library",
-      "bom-ref": "docs/astro@7.3.8",
+      "bom-ref": "docs/astro@7.5.2",
       "name": "astro",
-      "version": "7.3.8",
-      "purl": "pkg:npm/astro@7.3.8",
+      "version": "7.5.2",
+      "purl": "pkg:npm/astro@7.5.2",
       "licenses": [
         {
           "license": {
@@ -4067,7 +4067,7 @@
         },
         {
           "name": "xlua-ng:latest",
-          "value": "7.4.0 (checked 2026-10-15)"
+          "value": "7.5.3 (checked 2026-10-15)"
         },
         {
           "name": "xlua-ng:status",

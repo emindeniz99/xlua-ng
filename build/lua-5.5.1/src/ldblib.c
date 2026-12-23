@@ -86,21 +86,42 @@ static int db_setuservalue (lua_State *L) {
 }
 
 
+static int restartGC (lua_State *L) {
+  lua_gc(L, LUA_GCRESTART);
+  return 0;
+}
+
+
 /*
 ** Auxiliary function used by several library functions: check for
 ** an optional thread as function's first argument and set 'arg' with
 ** 1 if this argument is present (so that functions can skip it to
 ** access their other arguments)
+** xlua-ng: while a function looks at another thread, a finalizer could
+** run or close that thread and free what the function still has to copy.
+** So this function stops the collector then, and puts in the thread's
+** slot an object that restarts it when the function ends, also with an
+** error (upstream 8bbc4863; build/LUA_PATCHES.md).
 */
 static lua_State *getthread (lua_State *L, int *arg) {
-  if (lua_isthread(L, 1)) {
-    *arg = 1;
-    return lua_tothread(L, 1);
-  }
-  else {
+  lua_State *L1 = lua_tothread(L, 1);
+  if (L1 == NULL) {
     *arg = 0;
     return L;  /* function will operate over current thread */
   }
+  *arg = 1;
+  if (L1 != L && lua_gc(L, LUA_GCISRUNNING)) {
+    lua_createtable(L, 0, 2);  /* when closed, will restart the collector */
+    lua_pushcfunction(L, restartGC);
+    lua_setfield(L, -2, "__close");
+    lua_pushvalue(L, 1);
+    lua_rawsetp(L, -2, L1);  /* anchor thread in the table (arbitrary key) */
+    lua_copy(L, -1, 1);  /* table goes into thread's slot */
+    lua_setmetatable(L, 1);  /* make table its own metatable */
+    lua_toclose(L, 1);  /* mark it to be closed */
+    lua_gc(L, LUA_GCSTOP);
+  }
+  return L1;
 }
 
 
@@ -379,12 +400,16 @@ static int db_sethook (lua_State *L) {
     count = (int)luaL_optinteger(L, arg + 3, 0);
     func = hookf; mask = makemask(smask, count);
   }
-  if (!luaL_getsubtable(L, LUA_REGISTRYINDEX, HOOKKEY)) {
-    /* table just created; initialize it */
+  if (lua_getfield(L, LUA_REGISTRYINDEX, HOOKKEY) == LUA_TNIL) {
+    /* xlua-ng: goes into the registry only when it is complete, as a memory
+       error could leave a table that is not weak there (upstream 3fb64007) */
+    lua_createtable(L, 0, 2);  /* create a hook table */
     lua_pushliteral(L, "k");
     lua_setfield(L, -2, "__mode");  /** hooktable.__mode = "k" */
     lua_pushvalue(L, -1);
     lua_setmetatable(L, -2);  /* metatable(hooktable) = hooktable */
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, HOOKKEY);  /* set it in position */
   }
   checkstack(L, L1, 1);
   lua_pushthread(L1); lua_xmove(L1, L, 1);  /* key (thread) */

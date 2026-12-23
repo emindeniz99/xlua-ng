@@ -96,11 +96,12 @@ static lu_byte loadByte (LoadState *S) {
 
 static lua_Unsigned loadVarint (LoadState *S, lua_Unsigned limit) {
   lua_Unsigned x = 0;
+  lua_Unsigned limit_high = limit >> 7;
+  int limit_low = cast_int(limit & 0x7f);
   int b;
-  limit >>= 7;
   do {
     b = loadByte(S);
-    if (x > limit)
+    if (x >= limit_high && (x > limit_high || (b & 0x7f) > limit_low))
       error(S, "integer overflow");
     x = (x << 7) | (b & 0x7f);
   } while ((b & 0x80) != 0);
@@ -108,8 +109,10 @@ static lua_Unsigned loadVarint (LoadState *S, lua_Unsigned limit) {
 }
 
 
+/* xlua-ng: leaves room for the header of the string, so that its total size
+** cannot overflow (upstream 745b96db; build/LUA_PATCHES.md) */
 static size_t loadSize (LoadState *S) {
-  return cast_sizet(loadVarint(S, MAX_SIZE));
+  return cast_sizet(loadVarint(S, MAX_SIZE - sizeof(TString) + 1));
 }
 
 

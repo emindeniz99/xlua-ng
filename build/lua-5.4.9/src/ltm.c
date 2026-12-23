@@ -240,8 +240,11 @@ void luaT_adjustvarargs (lua_State *L, int nfixparams, CallInfo *ci,
   int i;
   int actual = cast_int(L->top.p - ci->func.p) - 1;  /* number of arguments */
   int nextra = actual - nfixparams;  /* number of extra arguments */
-  ci->u.l.nextraargs = nextra;
+  /* xlua-ng: a message handler for a stack overflow here must not see the
+     varargs, which are not in place yet (upstream 0accc329) */
+  ci->u.l.nextraargs = 0;
   luaD_checkstack(L, p->maxstacksize + 1);
+  ci->u.l.nextraargs = nextra;
   /* copy function to the top of the stack */
   setobjs2s(L, L->top.p++, ci->func.p);
   /* move fixed parameters to the top of the stack */

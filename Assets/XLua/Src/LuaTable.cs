@@ -308,6 +308,7 @@ namespace XLua
 
         public T GetInPath<T>(string path)
         {
+            if (path == null) throw new ArgumentNullException("path"); // xlua.c reads the path as a C string
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
             {
@@ -348,6 +349,7 @@ namespace XLua
 
         public void SetInPath<T>(string path, T val)
         {
+            if (path == null) throw new ArgumentNullException("path"); // xlua.c reads the path as a C string
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
             {

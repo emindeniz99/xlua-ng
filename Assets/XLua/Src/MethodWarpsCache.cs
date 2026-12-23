@@ -111,7 +111,7 @@ namespace XLua
                         if (defalutValue != null && defalutValue.GetType() != defaultType)
                         {
                             defalutValue = defalutValue.GetType() == typeof(Missing) ? (paramInfos[i].ParameterType.IsValueType() ? Activator.CreateInstance(paramInfos[i].ParameterType) : Missing.Value)
-                                : Convert.ChangeType(defalutValue, defaultType);
+                                : defaultType.IsEnum() ? Enum.ToObject(defaultType, defalutValue) : Convert.ChangeType(defalutValue, defaultType);
                         }
                         s.hasDefaultValue = true;
                     }
@@ -215,7 +215,10 @@ namespace XLua
 
         bool targetNeeded = false;
 
-        object[] args;
+        // The argument array of the next Call, null while one runs: a method that
+        // calls Lua back can be called again before it returns, and an array of
+        // the outer call's own keeps its ref and out results.
+        object[] freeArgs;
 
         int[] refPos;
 
@@ -285,7 +288,7 @@ namespace XLua
                 }
             }
 
-            args = new object[signature.parameterCount];
+            freeArgs = new object[signature.parameterCount];
         }
 
         public bool Check(RealStatePtr L)
@@ -363,6 +366,8 @@ namespace XLua
 
         public int Call(RealStatePtr L)
         {
+            object[] args = freeArgs ?? new object[signature.parameterCount];
+            freeArgs = null;
             try
             {
 #if UNITY_EDITOR && !DISABLE_OBSOLETE_WARNING
@@ -481,6 +486,7 @@ namespace XLua
                 {
                     args[i] = null;
                 }
+                freeArgs = args;
             }
         }
     }

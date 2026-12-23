@@ -545,11 +545,16 @@ namespace XLua
 					{
 						arg[0] = translator.GetArgObject(L, 2, params_type[i]);
 						object val = translator.GetArgObject(L, 3, prop.PropertyType);
-						if (val == null)
+						// Only nil writes null: a caster also gives null for a value it cannot convert.
+						if (val == null && (!LuaAPI.lua_isnil(L, 3) || (prop.PropertyType.IsValueType() && Nullable.GetUnderlyingType(prop.PropertyType) == null)))
 						{
 							return LuaAPI.luaL_error(L, type.Name + "." + prop.Name + " Expected type " + prop.PropertyType);
 						}
 						prop.SetValue(obj, val, arg);
+						if (type.IsValueType())
+						{
+							translator.Update(L, 1, obj);
+						}
 						LuaAPI.lua_pushboolean(L, true);
 
 						return 1;

@@ -28,6 +28,54 @@ Commit IDs below refer to the retained Tencent/xLua Git history.
 | Lua 5.3 signature check spelling | `lundump.c` spells the skipped first signature byte as `&LUA_SIGNATURE[1]`, as Lua 5.4 and 5.5 do, instead of `LUA_SIGNATURE + 1`. The pointer is identical; the old form triggers clang `-Wstring-plus-int`. Reported upstream in 2019 (lua-l, 2019-04 msg 186); 5.3.6 is the final 5.3 release. | Retain. Behavior-neutral warning fix. |
 | Lua 5.3 `log2` optimization removal | The 5.3.5 import `225dfc5` already lacks upstream's base-2 fast path. The initial 5.3.3 import `4eb59f8` also uses generic logarithms. No commit explaining the deliberate omission was found. | Retain existing behavior for now; avoiding a `log2` dependency is a plausible effect, not a verified historical motive. `math.log(8, 2)` is covered by the native regression check. |
 
+## Fixes from Lua's development branch
+
+Lua 5.5.1 and 5.4.9 are the newest releases and 5.3.6 is the last 5.3, but
+Lua's repository (github.com/lua/lua, branch `master`) has fixes made after
+5.5.1. On 2026-12-23 the fixes below were ported to every vendored version
+that has the defect; the branches `v5.4` and `v5.3` have no commits after
+their last release. Each patch is the smallest change, marked `xlua-ng` with
+the upstream commit. Bytecode formats and exported symbols are unchanged.
+Drop a patch when its version moves to a release that contains the commit.
+
+The checks are in `Test/Native/native_regression.py`.
+
+| Upstream commit | Patched | Defect and patch | Check and proof |
+| --- | --- | --- | --- |
+| `e8533201` (numeric `for` with NaN) | 5.5.1, 5.4.9, 5.3.6 | `forlimit` took a NaN limit for "less than `math.mininteger`" and `forprep` skipped a float loop only when the limit was already passed, which NaN never is. `for i = 1, 0/0, -1` ran 2^63 times or until a `break`. The tests in `lvm.c` are inverted, so NaN skips the loop. | `numeric_for_nan`: fails on the three unpatched versions |
+| `b35736b9` (`-0.0 - 0`) | 5.5.1, 5.4.9 | `finishbinexpneg` (`lcode.c`) compiled `x - 0` as `x + (-0)`, that is `x + 0`, which is `0.0` for `-0.0`. A zero constant now keeps the subtraction. The bytecode format is unchanged; chunks compiled before keep the old result. 5.3.6 has no immediate operands. | `minus_zero_constant`: fails on unpatched 5.5.1 and 5.4.9 |
+| `80f3ecc4` (`debug.getlocal`, `INT_MIN`) | 5.5.1, 5.4.9, 5.3.6 | `luaF_getlocalname` (`lfunc.c`) counts its argument down, and `debug.getlocal(f, -2^31)` starts at `INT_MIN`: signed overflow. The parameter is `unsigned int`. No wrong result was seen. | `getlocal_overflow`: under UBSan the three unpatched versions stop with "signed integer overflow: -2147483648 - 1" |
+| `8ce98dd5` (missing `__close`) | 5.5.1, 5.4.9 | `callclosemethod` (`lfunc.c`) pushed the metatable's "absent key" value (`LUA_VEMPTY`) when `__close` was gone at the end of the block. Scripts saw a nil that is not equal to nil. It pushes a real nil. 5.3.6 has no to-be-closed variables. | `close_without_metamethod`: fails on unpatched 5.5.1 and 5.4.9 |
+| `edb82e92` (`extraargs` of tail calls) | 5.5.1 | `luaD_pretailcall` (`ldo.c`) did not store the count of `__call` arguments of the new call, so `debug.getinfo(f, "t").extraargs` showed the caller's. New field in 5.5. | `call_extraargs`: fails on unpatched 5.5.1 |
+| `0accc329` (varargs after a stack overflow) | 5.5.1, 5.4.9 | A vararg call set `nextraargs` before `luaD_checkstack` (`ltm.c`). In a stack overflow there, the message handler's `debug.getlocal(2, -1)` read outside the stack. It is 0 until the arguments are in place. 5.3.6 checks the stack before it makes the frame. | `vararg_overflow`: SIGSEGV on unpatched 5.5.1 and 5.4.9 |
+| `7e5df65b` (type error, `__name`) | 5.5.1, 5.4.9, 5.3.6 | `luaG_runerror` (`ldebug.c`) stepped the collector before it formatted the message; a finalizer could free the `__name` string the message uses. The step moved behind the formatting. | `type_error_name`: ASan reports a heap use after free on the three unpatched versions, and their release builds lose the name |
+| `564aab76` (file closed while it is read) | 5.5.1, 5.4.9, 5.3.6 | The functions that read a file (`liolib.c`) kept the `FILE *` across allocations; a finalizer that closed the file left them with a freed one. They check the stream again after each allocation and raise "attempt to use a closed file". | `read_closed_file`: ASan reports a heap use after free on the three unpatched versions |
+| `8bbc4863` (debug functions on another coroutine) | 5.5.1, 5.4.9, 5.3.6 | `debug.getinfo(co)` and `debug.traceback(co)` copy names and sources out of `co` while they allocate; a finalizer could resume or close `co` and free them. `getthread` (`ldblib.c`) stops a running collector and a to-be-closed table in the thread's argument slot restarts it. 5.3.6 has no to-be-closed values: `withoutGC` runs the copying part of `db_getinfo` and `db_traceback` in a `lua_pcall` with the collector stopped (xLua's own code; upstream did not patch 5.3). | `inspect_thread`: ASan reports a heap use after free on the three unpatched versions; it also checks that the collector runs again after a result, an error and with a stopped collector |
+| `65c3845d` (resize of a weak table) | 5.5.1 | `luaH_resize` (`ltable.c`) filled the new hash part before it allocated the new array. An emergency collection in that allocation did not see the hash part and freed values a weak table kept. Both parts are now allocated first. The patch is the smallest reordering, not upstream's rewrite, so `9c85631`, `1ef81bd` and `4510575`, which fix the rewrite, do not apply (5.5.1's `setnodevector` accepts size 0 and checks its limits). 5.4.9 and 5.3.6 shrink the array in place with `realloc`; neither of xLua's allocators refuses a shrink. | `weak_resize`: SIGSEGV on unpatched 5.5.1, ASan reports a heap use after free |
+| `3fb64007` (hook table) | 5.5.1, 5.4.9, 5.3.6 | `db_sethook` (`ldblib.c`) registered its table before it set `__mode`. A memory error in between left a table that kept every hooked coroutine. It is registered when complete. | `hook_table_oom`: fails on the three unpatched versions |
+| `cd5e9cb4` (memory error in `lua_pushvfstring`) | 5.5.1 | `clearbuff` (`lobject.c`) took the top of the stack for the error message, but nothing had pushed one. It pushes "not enough memory". 5.4.9 and 5.3.6 raise the memory error directly. | `error_message_oom`: fails on unpatched 5.5.1 |
+| `e92ec2dc` (`va_start` without `va_end`) | 5.5.1, 5.4.9, 5.3.6 | `luaL_error` (`lauxlib.c`) called `luaL_where`, which can raise a memory error, after `va_start`. The two lines are swapped. | None: undefined behaviour in C without an effect on the ABIs xLua builds for |
+| `4f620271`, `15b2a781` (a coroutine that closes itself) | 5.5.1 | `lua_closethread` jumped to the base level of the coroutine, over finalizers, C functions and C# frames. A finalizer that did so left the collector stopped. It raises "cannot close self when non-yieldable" there, and otherwise ends the coroutine as before (`lstate.c`; `luaD_throwbaselevel`, an internal function, is gone). 5.4.9 and 5.3.6 refuse to close the running coroutine. | `close_running_coroutine`: fails on unpatched 5.5.1 |
+| `0b29f408` (generational mode, negative count) | 5.5.1 | `checkmajorminor` (`lgc.c`) passed a negative byte count to `luaO_applyparam`, which shifts it left. The limit is 0 then. New code in 5.5. | `generational_shrink`: UBSan stops unpatched 5.5.1 with "left shift of negative value" |
+| `745b96db` (string size in a binary chunk) | 5.5.1, 5.3.6 | The loader (`lundump.c`) added the string header to a size read from the chunk without room for it: a heap overflow in 5.3.6, and in 5.5.1 where `size_t` has 32 bits (Android armv7, WebGL; found by reading, no 32-bit build ran). The limit leaves room for the header, and 5.5.1's limit check is exact. 5.3.6's check is xLua's own, in upstream's spirit, for both chunk formats. 5.4.9's coarser limit leaves 128 bytes of room, more than the header. Untrusted bytecode stays unsafe to load. | `undump_string_size`: ASan reports a heap buffer overflow on unpatched 5.3.6; unpatched 5.5.1 tries the allocation instead of refusing the size |
+| `84f4a376`, `750892d8`, `c7a98059` (hexadecimal float exponents) | 5.5.1, 5.4.9, 5.3.6 | `lua_strx2number` (`lobject.c`) summed the exponent in an `int`, which overflowed; `0x1p4294967296` was `1.0`. Only builds with `LUA_USE_C89` use this function, which `luaconf.h` sets on Windows. The exponent saturates. Upstream's limit of 1024 characters per numeral is not taken: it refuses numerals that work today, and the overflow it still prevents (four times the number of digits) needs a numeral of about 512 MB. | `hex_float_exponent`: runs the changed code on Windows only. On Linux, stand-alone C89 builds with UBSan of the three unpatched versions stop at `lobject.c`, and plain ones fail the check's script; the patched ones pass |
+
+Fixes that were left out, each after reading the commit:
+
+- `4c32b2d`: `os.time` raises for the one second whose result is -1. The
+  wrong error is not a memory problem, and callers can depend on the check.
+- `bd1578b`: `io.lines` reports an error when it closes its file. A change of
+  behaviour, not a crash.
+- `5dc2a1f` and the numeral length of `84f4a376`: limits on the length of
+  numerals. They refuse numerals that work today.
+- `6fed017`: string buffers use Lua's allocator (`lua_Alloc`) directly. A
+  redesign, not a fix.
+- `4848b76`: the limit of line differences, which matters only where `int` has
+  16 bits.
+- `9c85631`, `1ef81bd`, `4510575`: fixes of the rewritten table resize (see
+  `65c3845d` above).
+- Refactoring, the test library (`ltests.c`), the suite and the manual.
+
 ## LuaSocket patches
 
 The vendored LuaSocket C core (`build/luasocket`) had no patch list before
@@ -77,7 +125,7 @@ with `LUAC_COMPATIBLE_FORMAT`. `Test/Native/lua_tests.py` builds the
 interpreter from the libxlua core sources and options; see
 [Test/README.md](../Test/README.md#luas-official-test-suites).
 
-Four patches change what the suites see. Each is an intended difference,
+Five patches change what the suites see. Each is an intended difference,
 and the runner adjusts the suite for it instead of changing Lua:
 
 - `os.execute` removal: `main.lua` and `files.lua` need `os.execute` in the
@@ -96,6 +144,12 @@ and the runner adjusts the suite for it instead of changing Lua:
   failure in `api.lua`. An assertion inside a finalizer (the finalization
   order in `gc.lua`) would now only print a warning; the checks after the
   collection, which the runner extends to every finalizer, still fail the run.
+- A coroutine that closes itself (5.5.1, since 2026-12-23): `coroutine.lua`
+  closes a coroutine where it cannot yield. The runner makes upstream's
+  changes to that file from `4f620271` and `15b2a781`.
+
+On 2026-12-23, with the fixes from Lua's development branch, the three trees
+passed the suites again in the three modes on Linux.
 
 The suites found no defect in the patches. They do not exercise the UWP
 guards or the Android decimal-point patch, which need those platforms.
