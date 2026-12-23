@@ -2470,6 +2470,21 @@ namespace XLua
 			LuaAPI.lua_pop(L, 1);
 		}
 
+		// Puts the class table of a registered type, if it has one, in the class table
+		// that its outer type has now.
+		internal static void AttachNestedType(RealStatePtr L, Type type)
+		{
+			LuaAPI.xlua_pushasciistring(L, LuaEnv.CSHARP_NAMESPACE);
+			LuaAPI.lua_rawget(L, LuaIndexes.LUA_REGISTRYINDEX);
+			ObjectTranslatorPool.Instance.Find(L).PushAny(L, type);
+			LuaAPI.lua_rawget(L, -2);
+			if (LuaAPI.lua_istable(L, -1))
+			{
+				SetCSTable(L, type, -1);
+			}
+			LuaAPI.lua_pop(L, 2);
+		}
+
 		public const string LuaIndexsFieldName = "LuaIndexs";
 
 		public const string LuaNewIndexsFieldName = "LuaNewIndexs";

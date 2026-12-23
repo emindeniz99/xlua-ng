@@ -20,6 +20,18 @@ namespace Coverage.LifetimeTypes
         {
             return 7;
         }
+
+        [LuaCallCSharp]
+        public class First
+        {
+            public const int Value = 1;
+        }
+
+        [LuaCallCSharp]
+        public class Second
+        {
+            public const int Value = 2;
+        }
     }
 
     // Converted from a Lua table by reflection.
@@ -206,6 +218,9 @@ namespace Coverage
                         return hits > 0")[0];
                     object value = env.DoString("return CS.Coverage.Lifetime.NewItem():Get() + CS.Coverage.LifetimeTypes.Item():Get()")[0];
                     expect(Convert.ToInt32(value) == 14, "after a stop at instruction " + count);
+                    // A stop after the first nested type was made: it was missing in the outer type.
+                    object nested = env.DoString("local Item = CS.Coverage.LifetimeTypes.Item return Item.First.Value .. Item.Second.Value")[0];
+                    expect((string)nested == "12", "nested types after a stop at instruction " + count + ": " + nested);
                     expect(Top(env) == 0, "stack " + Top(env) + " after a stop at instruction " + count);
                     if (!stopped)
                     {

@@ -870,6 +870,40 @@
    "lazy": []
   },
   {
+   "type": "Coverage.LifetimeTypes.Item+First",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.Item+First::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Value static readonly"
+   ],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.Item+Second",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.Item+Second::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Value static readonly"
+   ],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
    "type": "Coverage.ListedArrays",
    "kind": "class",
    "constructors": [],

@@ -133,7 +133,8 @@ namespace XLua
         public bool TryDelayWrapLoader(RealStatePtr L, Type type)
         {
             bool loaded;
-            if (loaded_types.TryGetValue(type, out loaded) && loaded) return true;
+            bool again = loaded_types.TryGetValue(type, out loaded);
+            if (again && loaded) return true;
             loaded_types[type] = true;
 
             int top = LuaAPI.lua_gettop(L);
@@ -141,7 +142,7 @@ namespace XLua
             delayWrap.TryGetValue(type, out delayed);
             try
             {
-                loadType(L, type);
+                loadType(L, type, again);
             }
             catch
             {
@@ -161,7 +162,7 @@ namespace XLua
             return true;
         }
 
-        void loadType(RealStatePtr L, Type type)
+        void loadType(RealStatePtr L, Type type, bool again)
         {
             Utils.EnsureStack(L, Utils.RegisterStack);
             LuaAPI.luaL_newmetatable(L, Utils.MetatableKey(type)); //Create the metatable first; loading may need it.
@@ -235,6 +236,11 @@ namespace XLua
                     continue;
                 }
                 GetTypeId(L, nested_type);
+                if (again)
+                {
+                    // Registered before an error stopped the outer type, whose class table is new now.
+                    Utils.AttachNestedType(L, nested_type);
+                }
             }
         }
         
