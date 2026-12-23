@@ -1757,3 +1757,31 @@ function CMyTestCaseLuaCallCSCoverage.CaseNullPath(self)
         ASSERT_TRUE(string.find(e, "ArgumentNullException", 1, true) ~= nil)
     end
 end
+
+-- A C# object of another class for a class, interface, array, delegate, table
+-- or T? parameter raises in every binding mode; reflection wrappers passed null
+-- or 0. nil and values of the type pass.
+function CMyTestCaseLuaCallCSCoverage.CaseWrongObjectArguments(self)
+    local W = CS.Coverage.WrongArguments
+    local others = {W.Enemy(), CS.Coverage.PackedPoint(1, 2)}
+    for _, f in ipairs({"OfClass", "OfInterface", "OfArray", "OfList", "OfAction", "OfTable", "OfInt", "OfBool"}) do
+        ASSERT_EQ(W[f](nil), "null")
+        for i, other in ipairs(others) do
+            local ok, e = pcall(W[f], other)
+            ASSERT_EQ(f .. i .. tostring(ok), f .. i .. "false")
+            ASSERT_TRUE(string.find(e, "InvalidCastException", 1, true) ~= nil)
+        end
+    end
+    ASSERT_EQ(W.OfClass(W.Player()), "p")
+    ASSERT_EQ(W.OfInterface(W.Player()), "shape")
+    ASSERT_EQ(W.OfArray({W.Player()}), "1")
+    ASSERT_EQ(W.OfList({1, 2}), "2")
+    ASSERT_EQ(W.OfAction(function() end), "action")
+    ASSERT_EQ(W.OfTable({}), "table")
+    ASSERT_EQ(W.OfInt(3), "3")
+    ASSERT_EQ(W.OfBool(false), "False")
+    local w = W()
+    ASSERT_EQ(pcall(function() w.Friend = W.Enemy() end), false)
+    w.Friend = W.Player()
+    ASSERT_EQ(w.Friend.Name, "p")
+end

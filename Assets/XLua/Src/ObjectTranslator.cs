@@ -1252,6 +1252,8 @@ namespace XLua
                     value = get(L, index);
                     return true;
                 }
+                // An unboxed struct for a class or T?: the caster gives null or 0.
+                objectCasters.RefuseOtherObject(L, index, type);
             }
             value = null;
             return false;

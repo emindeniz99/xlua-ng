@@ -2752,4 +2752,23 @@ namespace Coverage
     {
         public static string Kind(ReflectedCallKind? kind = ReflectedCallKind.Two) { return kind.HasValue ? kind.Value.ToString() : "null"; }
     }
+
+    // Arguments of the wrong kind that reflection wrappers took silently
+    // (CaseWrongObject*, CaseOtherEnv, CaseRefNullable, CaseRelease*): no
+    // configuration, so the source generator's passes use reflection.
+    public class WrongArguments
+    {
+        public interface IShape { }
+        public class Player : IShape { public string Name = "p"; }
+        public class Enemy { }
+        public Player Friend { get; set; }
+        public static string OfClass(Player p) { return p == null ? "null" : p.Name; }
+        public static string OfInterface(IShape s) { return s == null ? "null" : "shape"; }
+        public static string OfArray(Player[] a) { return a == null ? "null" : a.Length.ToString(); }
+        public static string OfList(List<int> l) { return l == null ? "null" : l.Count.ToString(); }
+        public static string OfAction(Action a) { return a == null ? "null" : "action"; }
+        public static string OfTable(LuaTable t) { return t == null ? "null" : "table"; }
+        public static string OfInt(int? i) { return i == null ? "null" : i.ToString(); }
+        public static string OfBool(bool? b) { return b == null ? "null" : b.ToString(); }
+    }
 }
