@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1621,6 +1621,38 @@ def check_getlocal_overflow(state):
         assert(debug.getlocal(f, 1) == "a" and debug.getlocal(f, 2) == "b")
         local name, value = f(5, 6, 7)
         assert(name == "a" and value == 5)
+    """)
+
+
+def check_close_without_metamethod(state):
+    """A to-be-closed variable whose __close is gone when it is closed: Lua 5.4.9 and
+    5.5.1 pushed the table's internal "absent" nil as the function to call, a value
+    that is nil but not equal to nil, and debug.getlocal in a message handler could
+    fetch it (upstream 8ce98dd5, build/LUA_PATCHES.md). The error stays."""
+    if is_luajit(state):
+        return
+    run(state, """
+        if _VERSION == "Lua 5.3" then return end
+        local f = assert(load([[
+            local mt = {__close = 0}
+            local x <close> = setmetatable({}, mt)
+            setmetatable(x, {})
+        ]]))
+        local seen = 0
+        local ok, err = xpcall(f, function(msg)
+            for level = 1, 4 do
+                for n = 1, 20 do
+                    local ok, name, value = pcall(debug.getlocal, level, n)
+                    if ok and name and type(value) == "nil" then
+                        seen = seen + 1
+                        assert(rawequal(value, nil), "a nil that is not equal to nil")
+                    end
+                end
+            end
+            return msg
+        end)
+        assert(not ok and err:find("attempt to call a nil value", 1, true), err)
+        assert(seen > 0)
     """)
 
 
@@ -3912,7 +3944,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

@@ -107,6 +107,8 @@ UpVal *luaF_findupval (lua_State *L, StkId level) {
 static void callclosemethod (lua_State *L, TValue *obj, TValue *err, int yy) {
   StkId top = L->top.p;
   const TValue *tm = luaT_gettmbyobj(L, obj, TM_CLOSE);
+  if (ttisnil(tm))  /* xlua-ng: not the "absent" nil of tables (upstream 8ce98dd5) */
+    tm = &G(L)->nilvalue;  /* (will raise a call error later) */
   setobj2s(L, top, tm);  /* will call metamethod... */
   setobj2s(L, top + 1, obj);  /* with 'self' as the 1st argument */
   setobj2s(L, top + 2, err);  /* and error msg. as 2nd argument */

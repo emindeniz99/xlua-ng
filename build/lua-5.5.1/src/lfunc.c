@@ -108,6 +108,8 @@ static void callclosemethod (lua_State *L, TValue *obj, TValue *err, int yy) {
   StkId top = L->top.p;
   StkId func = top;
   const TValue *tm = luaT_gettmbyobj(L, obj, TM_CLOSE);
+  if (ttisnil(tm))  /* xlua-ng: not the "absent" nil of tables (upstream 8ce98dd5) */
+    tm = &G(L)->nilvalue;  /* (will raise a call error later) */
   setobj2s(L, top++, tm);  /* will call metamethod... */
   setobj2s(L, top++, obj);  /* with 'self' as the 1st argument */
   if (err != NULL)  /* if there was an error... */

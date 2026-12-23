@@ -45,6 +45,7 @@ The checks are in `Test/Native/native_regression.py`.
 | `e8533201` (numeric `for` with NaN) | 5.5.1, 5.4.9, 5.3.6 | `forlimit` took a NaN limit for "less than `math.mininteger`" and `forprep` skipped a float loop only when the limit was already passed, which NaN never is. `for i = 1, 0/0, -1` ran 2^63 times or until a `break`. The tests in `lvm.c` are inverted, so NaN skips the loop. | `numeric_for_nan`: fails on the three unpatched versions |
 | `b35736b9` (`-0.0 - 0`) | 5.5.1, 5.4.9 | `finishbinexpneg` (`lcode.c`) compiled `x - 0` as `x + (-0)`, that is `x + 0`, which is `0.0` for `-0.0`. A zero constant now keeps the subtraction. The bytecode format is unchanged; chunks compiled before keep the old result. 5.3.6 has no immediate operands. | `minus_zero_constant`: fails on unpatched 5.5.1 and 5.4.9 |
 | `80f3ecc4` (`debug.getlocal`, `INT_MIN`) | 5.5.1, 5.4.9, 5.3.6 | `luaF_getlocalname` (`lfunc.c`) counts its argument down, and `debug.getlocal(f, -2^31)` starts at `INT_MIN`: signed overflow. The parameter is `unsigned int`. No wrong result was seen. | `getlocal_overflow`: under UBSan the three unpatched versions stop with "signed integer overflow: -2147483648 - 1" |
+| `8ce98dd5` (missing `__close`) | 5.5.1, 5.4.9 | `callclosemethod` (`lfunc.c`) pushed the metatable's "absent key" value (`LUA_VEMPTY`) when `__close` was gone at the end of the block. Scripts saw a nil that is not equal to nil. It pushes a real nil. 5.3.6 has no to-be-closed variables. | `close_without_metamethod`: fails on unpatched 5.5.1 and 5.4.9 |
 
 ## LuaSocket patches
 
