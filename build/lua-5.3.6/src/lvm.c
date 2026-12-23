@@ -139,7 +139,10 @@ static int forlimit (const TValue *obj, lua_Integer *p, lua_Integer step,
     lua_Number n;  /* try to convert to float */
     if (!tonumber(obj, &n)) /* cannot convert to float? */
       return 0;  /* not a number */
-    if (luai_numlt(0, n)) {  /* if true, float is larger than max integer */
+    /* xlua-ng: a NaN limit stops the loop in both directions (upstream
+       e8533201; build/LUA_PATCHES.md) */
+    if (luai_numlt(0, n) || (luai_numisnan(n) && step < 0)) {
+      /* float is larger than max integer */
       *p = LUA_MAXINTEGER;
       if (step < 0) *stopnow = 1;
     }

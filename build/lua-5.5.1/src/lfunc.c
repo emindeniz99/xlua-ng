@@ -108,6 +108,8 @@ static void callclosemethod (lua_State *L, TValue *obj, TValue *err, int yy) {
   StkId top = L->top.p;
   StkId func = top;
   const TValue *tm = luaT_gettmbyobj(L, obj, TM_CLOSE);
+  if (ttisnil(tm))  /* xlua-ng: not the "absent" nil of tables (upstream 8ce98dd5) */
+    tm = &G(L)->nilvalue;  /* (will raise a call error later) */
   setobj2s(L, top++, tm);  /* will call metamethod... */
   setobj2s(L, top++, obj);  /* with 'self' as the 1st argument */
   if (err != NULL)  /* if there was an error... */
@@ -300,7 +302,10 @@ void luaF_freeproto (lua_State *L, Proto *f) {
 ** Look for n-th local variable at line 'line' in function 'func'.
 ** Returns NULL if not found.
 */
-const char *luaF_getlocalname (const Proto *f, int local_number, int pc) {
+/* xlua-ng: 'local_number' is unsigned, so that counting INT_MIN down does not
+** overflow (upstream 80f3ecc4; build/LUA_PATCHES.md) */
+const char *luaF_getlocalname (const Proto *f, unsigned int local_number,
+                               int pc) {
   int i;
   for (i = 0; i<f->sizelocvars && f->locvars[i].startpc <= pc; i++) {
     if (pc < f->locvars[i].endpc) {  /* is variable active? */

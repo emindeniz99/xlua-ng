@@ -550,17 +550,17 @@ static size_t concretesize (unsigned int size) {
 
 
 /*
-** Resize the array part of a table. If new size is equal to the old,
+** Resize the array part of a table, with 'np' as the block for the new
+** array ('luaH_resize' allocated it). If new size is equal to the old,
 ** do nothing. Else, if new size is zero, free the old array. (It must
-** be present, as the sizes are different.) Otherwise, allocate a new
-** array, move the common elements to new proper position, and then
-** frees the old array.
+** be present, as the sizes are different.) Otherwise, move the common
+** elements to new proper position, and then frees the old array.
 ** We could reallocate the array, but we still would need to move the
 ** elements to their new position, so the copy implicit in realloc is a
 ** waste. Moreover, most allocators will move the array anyway when the
 ** new size is double the old one (the most common case).
 */
-static Value *resizearray (lua_State *L , Table *t,
+static Value *resizearray (lua_State *L , Table *t, Value *np,
                                unsigned oldasize,
                                unsigned newasize) {
   if (oldasize == newasize)
@@ -572,10 +572,6 @@ static Value *resizearray (lua_State *L , Table *t,
   }
   else {
     size_t newasizeb = concretesize(newasize);
-    Value *np = cast(Value *,
-                  luaM_reallocvector(L, NULL, 0, newasizeb, lu_byte));
-    if (np == NULL)  /* allocation error? */
-      return NULL;
     np += newasize;  /* shift pointer to the end of value segment */
     if (oldasize > 0) {
       /* move common elements to new position */
@@ -700,14 +696,18 @@ static void clearNewSlice (Table *t, unsigned oldasize, unsigned newasize) {
 ** Resize table 't' for the new given sizes. Both allocations (for
 ** the hash part and for the array part) can fail, which creates some
 ** subtleties. If the first allocation, for the hash part, fails, an
-** error is raised and that is it. Otherwise, it copies the elements from
-** the shrinking part of the array (if it is shrinking) into the new
-** hash. Then it reallocates the array part.  If that fails, the table
-** is in its original state; the function frees the new hash part and then
-** raises the allocation error. Otherwise, it sets the new hash part
-** into the table, initializes the new part of the array (if any) with
-** nils and reinserts the elements of the old hash back into the new
-** parts of the table.
+** error is raised and that is it. Otherwise, it allocates the new array
+** part.  If that fails, the table is in its original state; the function
+** frees the new hash part and then raises the allocation error.
+** Otherwise, it sets the new hash part into the table, copies the
+** elements from the shrinking part of the array (if it is shrinking)
+** into it, moves the array to its new block, initializes the new part of
+** the array (if any) with nils and reinserts the elements of the old hash
+** back into the new parts of the table.
+** xlua-ng: upstream 5.5.1 filled the new hash part before it allocated the
+** array, and an emergency collection in that allocation did not see those
+** values: it freed the ones of a weak table (upstream 65c3845d, which
+** rewrites this function; build/LUA_PATCHES.md).
 ** Note that if the new size for the array part ('newasize') is equal to
 ** the old one ('oldasize'), this function will do nothing with that
 ** part.
@@ -716,26 +716,26 @@ void luaH_resize (lua_State *L, Table *t, unsigned newasize,
                                           unsigned nhsize) {
   Table newt;  /* to keep the new hash part */
   unsigned oldasize = t->asize;
-  Value *newarray;
+  Value *newarray = NULL;
   if (newasize > MAXASIZE)
     luaG_runerror(L, "table overflow");
   /* create new hash part with appropriate size into 'newt' */
   newt.flags = 0;
   setnodevector(L, &newt, nhsize);
-  if (newasize < oldasize) {  /* will array shrink? */
-    /* re-insert into the new hash the elements from vanishing slice */
-    exchangehashpart(t, &newt);  /* pretend table has new hash */
-    reinsertOldSlice(t, oldasize, newasize);
-    exchangehashpart(t, &newt);  /* restore old hash (in case of errors) */
+  if (newasize != oldasize && newasize > 0) {  /* allocate new array */
+    newarray = cast(Value *,
+          luaM_reallocvector(L, NULL, 0, concretesize(newasize), lu_byte));
+    if (l_unlikely(newarray == NULL)) {  /* allocation failed? */
+      freehash(L, &newt);  /* release new hash part */
+      luaM_error(L);  /* raise error (with table unchanged) */
+    }
   }
-  /* allocate new array */
-  newarray = resizearray(L, t, oldasize, newasize);
-  if (l_unlikely(newarray == NULL && newasize > 0)) {  /* allocation failed? */
-    freehash(L, &newt);  /* release new hash part */
-    luaM_error(L);  /* raise error (with array unchanged) */
-  }
-  /* allocation ok; initialize new part of the array */
+  /* allocations ok; no emergency collection after this point */
   exchangehashpart(t, &newt);  /* 't' has the new hash ('newt' has the old) */
+  if (newasize < oldasize)  /* will array shrink? */
+    /* re-insert into the new hash the elements from vanishing slice */
+    reinsertOldSlice(t, oldasize, newasize);
+  newarray = resizearray(L, t, newarray, oldasize, newasize);
   t->array = newarray;  /* set new array part */
   t->asize = newasize;
   if (newarray != NULL)
@@ -820,7 +820,7 @@ lu_mem luaH_size (Table *t) {
 */
 void luaH_free (lua_State *L, Table *t) {
   freehash(L, t);
-  resizearray(L, t, t->asize, 0);
+  resizearray(L, t, NULL, t->asize, 0);
   luaM_free(L, t);
 }
 

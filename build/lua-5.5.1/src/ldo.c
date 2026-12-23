@@ -147,16 +147,6 @@ l_noret luaD_throw (lua_State *L, TStatus errcode) {
 }
 
 
-l_noret luaD_throwbaselevel (lua_State *L, TStatus errcode) {
-  if (L->errorJmp) {
-    /* unroll error entries up to the first level */
-    while (L->errorJmp->previous != NULL)
-      L->errorJmp = L->errorJmp->previous;
-  }
-  luaD_throw(L, errcode);
-}
-
-
 TStatus luaD_rawrunprotected (lua_State *L, Pfunc f, void *ud) {
   l_uint32 oldnCcalls = L->nCcalls;
   lua_longjmp lj;
@@ -692,7 +682,9 @@ int luaD_pretailcall (lua_State *L, CallInfo *ci, StkId func,
       ci->top.p = func + 1 + fsize;  /* top for new function */
       lua_assert(ci->top.p <= L->stack_last.p);
       ci->u.l.savedpc = p->code;  /* starting point */
-      ci->callstatus |= CIST_TAIL;
+      /* xlua-ng: also the count of __call arguments (upstream edb82e92) */
+      ci->callstatus =
+        (ci->callstatus & ~MAX_CCMT) | (status & MAX_CCMT) | CIST_TAIL;
       L->top.p = func + narg1;  /* set top */
       return -1;
     }

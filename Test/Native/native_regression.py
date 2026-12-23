@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -37,6 +37,7 @@ import os
 from pathlib import Path
 import struct
 import sys
+import tempfile
 
 lib = C.CDLL(str(Path(sys.argv[1]).resolve()))
 P = C.c_void_p
@@ -1585,6 +1586,644 @@ def check_gc_errors(state):
         assert(gc_errors_finalized == 6, gc_errors_finalized)
         gc_errors_finalized = nil
         assert(collectgarbage() == 0)  -- a protected collection does not fail either
+    """)
+
+
+def check_numeric_for_nan(state):
+    """for i = 1, 0/0, -1 ran down to math.mininteger on Lua 5.3, 5.4 and 5.5: forlimit
+    took a NaN limit for one below every integer. 5.4 and 5.5 also ran a float loop
+    whose limit or initial value is NaN once. Such a loop does not run (upstream
+    e8533201, build/LUA_PATCHES.md). A step of NaN counts as ascending there; Lua 5.3
+    keeps its own answer for it, no iteration."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local nan = 0/0
+        local function count(from, to, step)
+            local n = 0
+            for i = from, to, step do n = n + 1 if n == 10 then break end end
+            return n
+        end
+        for _, loop in ipairs({{1, nan, 1}, {1, nan, -1}, {1.0, nan, 1}, {1.0, nan, -1}, {nan, 1, 1}, {nan, 1, -1},
+                               {nan, nan, 1}, {nan, nan, -1}, {2, 1, nan}}) do
+            assert(count(loop[1], loop[2], loop[3]) == 0, table.concat({loop[1], loop[2], loop[3]}, ", "))
+        end
+        -- Limits outside the integers still clip the loop.
+        local huge = math.huge
+        assert(count(1, huge, 1) == 10 and count(1, -huge, -1) == 10)
+        assert(count(1, -huge, 1) == 0 and count(1, huge, -1) == 0)
+        assert(count(1, 3.5, 1) == 3 and count(1.5, 3.5, 1) == 3 and count(3, 1.5, -1) == 2)
+    """)
+
+
+def check_minus_zero_constant(state):
+    """-0.0 - 0 is -0.0, but Lua 5.4 and 5.5 compiled x - 0 with a constant 0 as x + 0,
+    which is 0.0 (upstream b35736b9, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local mz, zero = -0.0, 0
+        assert(1/mz == -math.huge)
+        assert(1/(mz - zero) == -math.huge)
+        assert(1/(mz - 0) == -math.huge, "x - 0 lost the sign of x = -0.0")
+        assert(1/(mz + 0) == math.huge and 5 - 0 == 5 and 5.5 - 0 == 5.5 and (mz - 1) == -1)
+        -- The metamethod still gets the constant.
+        local t = setmetatable({}, {__sub = function(_, v) return v end})
+        assert(t - 0 == 0 and t - 1 == 1 and t - -127 == -127)
+    """)
+
+
+def check_getlocal_overflow(state):
+    """debug.getlocal(f, math.mininteger as an int): luaF_getlocalname counted the number
+    down past INT_MIN, and Lua 5.3's findlocal negated it for a level: signed overflow,
+    which UBSan reports in sanitize.sh (upstream 80f3ecc4, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local function f(a, b, ...)
+            for _, n in ipairs({-2147483648, -2147483647, -100, 2147483647}) do
+                assert(debug.getlocal(1, n) == nil, n)
+                assert(debug.setlocal(1, n, 0) == nil, n)
+            end
+            return debug.getlocal(1, 1)
+        end
+        for _, n in ipairs({-2147483648, -2147483647, -1, 0, 3, 2147483647}) do
+            assert(debug.getlocal(f, n) == nil, n)
+        end
+        assert(debug.getlocal(f, 1) == "a" and debug.getlocal(f, 2) == "b")
+        local name, value = f(5, 6, 7)
+        assert(name == "a" and value == 5)
+    """)
+
+
+def check_close_without_metamethod(state):
+    """A to-be-closed variable whose __close is gone when it is closed: Lua 5.4.9 and
+    5.5.1 pushed the table's internal "absent" nil as the function to call, a value
+    that is nil but not equal to nil, and debug.getlocal in a message handler could
+    fetch it (upstream 8ce98dd5, build/LUA_PATCHES.md). The error stays."""
+    if is_luajit(state):
+        return
+    run(state, """
+        if _VERSION == "Lua 5.3" then return end
+        local f = assert(load([[
+            local mt = {__close = 0}
+            local x <close> = setmetatable({}, mt)
+            setmetatable(x, {})
+        ]]))
+        local seen = 0
+        local ok, err = xpcall(f, function(msg)
+            for level = 1, 4 do
+                for n = 1, 20 do
+                    local ok, name, value = pcall(debug.getlocal, level, n)
+                    if ok and name and type(value) == "nil" then
+                        seen = seen + 1
+                        assert(rawequal(value, nil), "a nil that is not equal to nil")
+                    end
+                end
+            end
+            return msg
+        end)
+        assert(not ok and err:find("attempt to call a nil value", 1, true), err)
+        assert(seen > 0)
+    """)
+
+
+def check_call_extraargs(state):
+    """debug.getinfo(1, "t").extraargs, the arguments __call metamethods added, was that
+    of the caller after a tail call in Lua 5.5.1 (upstream edb82e92,
+    build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        if _VERSION ~= "Lua 5.5" then return end
+        local function f1() return debug.getinfo(1, "t").extraargs end
+        local f2 = setmetatable({}, {__call = function() return f1() end})
+        assert(f2() == 0, "a plain tail call kept its caller's extraargs")
+        local f4 = setmetatable({}, {__call = setmetatable({}, {__call = f1})})
+        local function f5() return f4() end
+        assert(f5() == 2, "a tail call lost its own extraargs")
+        assert(f4() == 2)
+    """)
+
+
+def check_vararg_overflow(state):
+    """A stack overflow while a vararg function copies its fixed parameters runs the
+    message handler with that function on the stack. Lua 5.4.9 and 5.5.1 had already
+    set its number of varargs, so debug.getlocal and debug.setlocal reached slots
+    below its frame (upstream 0accc329, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        if _VERSION == "Lua 5.3" then return end
+        local low, high = 1, 1 << 22  -- how many values the stack has room for
+        while high - low > 1 do
+            local mid = (low + high) // 2
+            if pcall(table.unpack, {}, 1, mid) then low = mid else high = mid end
+        end
+        local params = ("p,"):rep(100):gsub("p", setmetatable({}, {__index = function() return "_" end}))
+        local foo = assert(load("local function foo(" .. params .. " ...) end return foo"))()
+        local entered = 0
+        for spare = 1, 400, 3 do
+            local ok, name = xpcall(function() foo(table.unpack({}, 1, low - spare)) end, function(msg)
+                if debug.getinfo(2, "f").func ~= foo then return "elsewhere" end
+                entered = entered + 1
+                return (debug.getlocal(2, -10000)) or "none"
+            end)
+            assert(ok or name == "none" or name == "elsewhere" or name:find("stack overflow"), name)
+        end
+        assert(entered > 0, "no overflow inside foo")
+    """)
+
+
+class HookedState:
+    """A state of its own whose allocator overwrites freed blocks with 0xDD, so that a
+    use after free shows without AddressSanitizer, and can refuse allocations. In Lua,
+    arm(n, count) refuses count new or growing blocks (default 1), starting with the
+    n-th from now on; Lua answers a refusal with an emergency collection and asks once
+    more. disarm() stops that and returns how many were refused."""
+
+    def __enter__(self):
+        Alloc = C.CFUNCTYPE(P, P, P, C.c_size_t, C.c_size_t)
+        lib.lua_getallocf.argtypes = [P, C.POINTER(P)]
+        lib.lua_getallocf.restype = P
+        lib.lua_setallocf.argtypes = [P, P, P]
+        lib.lua_setallocf.restype = None
+        lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+        lib.lua_pushcclosure.restype = None
+        self.L = L = lib.luaL_newstate()
+        assert L
+        own_ud = P()
+        own = Alloc(lib.lua_getallocf(L, C.byref(own_ud)))
+        self.countdown, self.left, self.refused = 0, 0, 0
+
+        def alloc(ud, ptr, osize, nsize):
+            if ptr and nsize == 0:
+                C.memset(ptr, 0xDD, osize)
+            elif self.left and (not ptr or nsize > osize):
+                self.countdown -= 1
+                if self.countdown <= 0:
+                    self.left -= 1
+                    self.refused += 1
+                    return None
+            return own(own_ud, ptr, osize, nsize)
+
+        def arm(state):
+            self.countdown, self.refused = lib.xlua_tointeger(state, 1), 0
+            self.left = lib.xlua_tointeger(state, 2) or 1
+            return 0
+
+        def disarm(state):
+            self.left = 0
+            lib.xlua_pushinteger(state, self.refused)
+            return 1
+
+        self.keep = Alloc(alloc), CSFunction(arm), CSFunction(disarm)
+        lib.luaopen_xlua(L)
+        for name, f in ((b"arm", self.keep[1]), (b"disarm", self.keep[2])):
+            lib.lua_pushcclosure(L, C.cast(f, P), 0)
+            lib.lua_setglobal(L, name)
+        lib.lua_settop(L, 0)
+        # collect_next(): a whole collection, finalizers included, runs at the next
+        # check of the collector (luaC_checkGC); nothing on the way there may make a
+        # new object. A table's first element allocates without such a check, for
+        # Lua 5.3 and 5.4, which need a positive debt.
+        run(L, """
+            local debt = {}
+            function collect_ready()
+                collectgarbage() collectgarbage()
+                collectgarbage("stop")
+                debt = {}
+                if _VERSION == "Lua 5.5" then
+                    collectgarbage("incremental")
+                    collectgarbage("param", "stepmul", 0)
+                elseif _VERSION == "Lua 5.4" then
+                    collectgarbage("incremental", 100, 100, 63)
+                else
+                    collectgarbage("setstepmul", 2 ^ 30 // 1 | 0)
+                end
+            end
+            function collect_next()
+                collectgarbage("restart")
+                debt[1] = true
+            end
+        """)
+        lib.lua_setallocf(L, C.cast(self.keep[0], P), None)
+        return L
+
+    def __exit__(self, *exc):
+        self.left = 0
+        lib.lua_close(self.L)
+
+
+def check_type_error_name(state):
+    """The __name of a value in an error message ("attempt to compare ..."), erased by a
+    finalizer that the message's own luaC_checkGC ran and freed before it was copied:
+    use after free in Lua 5.3.6, 5.4.9 and 5.5.1 (upstream 7e5df65b,
+    build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            collect_ready()
+            local mt = {}
+            local v = setmetatable({}, mt)
+            local erased
+            local dying = {__gc = function() mt.__name = nil erased = true arm(1) end}
+            local function less(a, b) return a < b end
+            for round = 1, 3 do
+                mt.__name = ("a"):rep(300)
+                erased = false
+                setmetatable({}, dying)
+                collect_next()
+                local ok, msg = pcall(less, v, 0)
+                collect_ready()
+                assert(not ok and erased, "the finalizer did not run in the call")
+                assert(msg:find(("a"):rep(300), 1, true), "the message lost the type name")
+            end
+        """)
+
+
+def check_read_closed_file(state):
+    """A finalizer that closes a file while file:read makes its result strings: the next
+    part of the read used the closed FILE, a use after free in Lua 5.3.6, 5.4.9 and
+    5.5.1 (upstream 564aab76, build/LUA_PATCHES.md). It raises "attempt to use a
+    closed file"; so do io.read and the iterators of lines."""
+    if is_luajit(state):
+        return
+    push_results(state, "return io ~= nil and _VERSION", 1)
+    if not lib.lua_toboolean(state, -1):
+        return
+    lib.lua_settop(state, 0)
+    with tempfile.TemporaryDirectory() as folder:
+        name = Path(folder, "data.txt")
+        name.write_bytes((b"1" * 1999 + b"\n") * 200)
+        with HookedState() as L:
+            run(L, """
+                local name = %r
+                local f
+                local dying = {__gc = function() f:close() end}
+                local reads = {
+                    chars = function() return f:read(1000, 1000, 1000) end,
+                    line = function() return f:read("l", "l", "l") end,
+                    all = function() return f:read(10, "a") end,
+                    number = function() return f:read("l", "n") end,
+                    eof = function() return f:read("l", 0) end,
+                    input = function() io.input(f) collect_next() return io.read("l", "l") end,
+                    lines = function() local next = f:lines("l", "l") collect_next() return next() end,
+                }
+                for what, read in pairs(reads) do
+                    collect_ready()
+                    f = assert(io.open(name, "rb"))
+                    setmetatable({}, dying)
+                    if what ~= "input" and what ~= "lines" then collect_next() end
+                    local ok, err = pcall(read)
+                    assert(io.type(f) == "closed file", what .. ": the finalizer did not run in the read")
+                    assert(not ok and tostring(err):find("attempt to use a closed file", 1, true), what .. ": " .. tostring(err))
+                end
+                collect_ready()
+                collectgarbage("restart")
+                f = assert(io.open(name, "rb"))
+                local n = 0
+                for line in f:lines() do n = n + 1 end
+                assert(n == 200)
+                f:close()
+                -- An iterator that closed its own file keeps its message.
+                local next = io.lines(name)
+                while next() do end
+                local ok, err = pcall(next)
+                assert(not ok and err:find("file is already closed", 1, true), err)
+            """ % str(name).replace("\\", "/"))
+
+
+def check_inspect_thread(state):
+    """A finalizer that ends another coroutine while debug.getinfo or debug.traceback
+    reads it: the names and the source they still had to copy were freed (upstream
+    8bbc4863, build/LUA_PATCHES.md). The collector does not run finalizers while they
+    look at another coroutine, and runs again afterwards, also after an error. The
+    answer is the one for the coroutine before or after the finalizer."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            local co, ended
+            local dying = {__gc = function()
+                ended = true
+                if coroutine.close then
+                    coroutine.close(co)
+                    arm(1)  -- an emergency collection frees the function
+                else
+                    coroutine.resume(co)
+                    collectgarbage()
+                end
+            end}
+            local function new(line)
+                local source = "=" .. ("s"):rep(300) .. line
+                return coroutine.create(assert(load("local function " .. ("n"):rep(200)
+                    .. "() coroutine.yield() end " .. ("n"):rep(200) .. "()", source)))
+            end
+            local function info(what) return debug.getinfo(co, 1, what) or {} end
+            local calls = {
+                source = function() return info("S").source end,
+                name = function() return info("n").name end,
+                func = function() return type(info("f").func) end,
+                activelines = function() return type(info("L").activelines) end,
+                traceback = function() return (debug.traceback(co, "m")) end,
+            }
+            for what, call in pairs(calls) do
+                co = new(1)
+                assert(coroutine.resume(co))
+                local want = call()
+                assert(coroutine.resume(co))
+                local dead = call()
+                co = nil
+                collect_ready()
+                co = new(1)
+                assert(coroutine.resume(co))
+                ended = false
+                setmetatable({}, dying)
+                collect_next()
+                local ok, got = pcall(call)
+                disarm()
+                assert(ok, what .. ": " .. tostring(got))
+                assert(got == want or got == dead, what .. " read a coroutine that a finalizer had ended")
+                assert(collectgarbage("isrunning"), what)
+                collectgarbage()
+                assert(ended, what)
+            end
+            collect_ready()
+            collectgarbage("restart")
+            co = new(1)
+            coroutine.resume(co)
+            for _, f in ipairs({
+                function() return debug.getinfo(co, 1, "?") end,
+                function() return debug.getinfo(co, {}) end,
+                function() return debug.getlocal(co, 1000, 1) end,
+                function() return debug.setlocal(co, 1000, 1, 0) end,
+                function() return debug.traceback(co, "m", {}) end,
+            }) do
+                assert(not pcall(f))
+                assert(collectgarbage("isrunning"))
+            end
+            -- A collector that a script stopped stays stopped.
+            collectgarbage("stop")
+            assert(debug.getinfo(co, 1, "S") and debug.traceback(co))
+            debug.sethook(co, print, "c")
+            assert(debug.gethook(co) == print and debug.gethook() == nil)
+            assert(not collectgarbage("isrunning"))
+            collectgarbage("restart")
+            local me = coroutine.running()
+            assert(debug.getinfo(me, 1, "l").currentline == debug.getinfo(1, "l").currentline)
+        """)
+
+
+def check_weak_resize(state):
+    """An emergency collection between the two allocations of a table resize: Lua 5.5.1
+    had already copied the values of the vanishing array slice to the new hash part,
+    where the collection did not see them, so a weak table kept a freed value
+    (upstream 65c3845d, build/LUA_PATCHES.md). Lua 5.4.9 and 5.3.6 shrink the array in
+    place, which no allocator of xLua refuses."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            collect_ready()
+            for refuse = 1, 3 do
+                local t = setmetatable(table.create and table.create(128) or {table.unpack({}, 1, 128)}, {__mode = "v"})
+                t[1], t[2] = true, true
+                t[128] = {}
+                arm(refuse)
+                t[129] = true  -- rehash: a smaller array part and a hash part
+                disarm()
+                assert(t[1] == true and t[2] == true and t[129] == true)
+                local v = rawget(t, 128)
+                assert(v == nil or type(v) == "table" and next(v) == nil, "a freed value in a weak table")
+                v = nil
+                collectgarbage()
+                assert(rawget(t, 128) == nil)
+                -- Refused for good: an error, and the table is unchanged.
+                t = {1, 2, 3, 4, 5, 6, 7, 8}
+                for i = 3, 8 do t[i] = nil end
+                arm(refuse, 1000)
+                local ok, err = pcall(rawset, t, "k", 1)
+                if disarm() > 0 then assert(not ok and err == "not enough memory", tostring(err)) end
+                assert(t[1] == 1 and t[2] == 2 and #t == 2 and (t.k == 1) == ok)
+            end
+        """)
+
+
+def check_hook_table_oom(state):
+    """Out of memory while debug.sethook makes its table of hooks: a table without its
+    weak mode stayed in the registry and kept every coroutine with a hook alive (Lua
+    5.3.6, 5.4.9 and 5.5.1; upstream 3fb64007, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    for refuse in range(1, 12):
+        with HookedState() as L:
+            run(L, """
+                local co = coroutine.create(print)
+                arm(%d, 1000)
+                local ok, err = pcall(debug.sethook, co, print, "c")
+                refused = disarm()
+                assert(ok == (refused == 0) and (ok or err == "not enough memory"), tostring(err))
+                co = coroutine.create(print)
+                debug.sethook(co, print, "c")
+                assert(debug.gethook(co) == print)
+                local weak = setmetatable({co}, {__mode = "v"})
+                co = nil
+                collectgarbage() collectgarbage()
+                assert(weak[1] == nil, "the hook table keeps its coroutines")
+            """ % refuse)
+            done = global_flag(L, "refused == 0")
+        if done:
+            break
+    assert done and refuse > 1, refuse
+
+
+def check_error_message_oom(state):
+    """Out of memory while luaL_error makes its message: lua_pushvfstring of Lua 5.5.1
+    pushed nothing and returned NULL, so luaL_error concatenated and raised whatever
+    was below it on the stack (upstream cd5e9cb4, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            local name = ("a"):rep(300)
+            for _, case in ipairs({
+                {function() return collectgarbage(name) end, "invalid option '" .. name},
+                {function() return require(name) end, "module '" .. name .. "' not found"},
+                {function() return setmetatable({}, {__index = function(_, k) error(k) end})[name] end, name},
+            }) do
+                for refuse = 1, 200 do
+                    arm(refuse, 2)
+                    local ok, err = pcall(case[1])
+                    local refused = disarm()
+                    assert(not ok)
+                    if refused == 0 then
+                        assert(err:find(case[2], 1, true), err)
+                        break
+                    end
+                    assert(type(err) == "string" and (err:find("not enough memory", 1, true) or err:find(case[2], 1, true)),
+                           refuse .. ": " .. tostring(err))
+                    assert(refuse < 200)
+                end
+            end
+        """)
+
+
+def check_close_running_coroutine(state):
+    """coroutine.close on the running coroutine (Lua 5.5) from a place that must return: a
+    finalizer (the collector stayed stopped), a load reader, a __close handler, or below
+    a C function that called lua_pcall, as every C# to Lua call is: the close jumped over
+    that function's frames. It raises where the coroutine cannot yield (upstream 4f620271
+    and 15b2a781, build/LUA_PATCHES.md)."""
+    if is_luajit(state) or lua_version(state) != "Lua 5.5":
+        return
+    run(state, """
+        local refused = "cannot close self when non-yieldable"
+        -- Where the coroutine can yield it still ends there.
+        local closed
+        local co = coroutine.create(function(fail)
+            local x <close> = setmetatable({}, {__close = function() closed = true if fail then error("boom", 0) end end})
+            pcall(coroutine.close)
+            closed = "returned"
+        end)
+        assert(select("#", coroutine.resume(co)) == 1 and closed == true and coroutine.status(co) == "dead")
+        co = coroutine.create(function()
+            local x <close> = setmetatable({}, {__close = function() error("boom", 0) end})
+            coroutine.close()
+        end)
+        local ok, err = coroutine.resume(co)
+        assert(ok == false and err == "boom" and coroutine.status(co) == "dead")
+        -- A finalizer.
+        local reached, finalized
+        co = coroutine.wrap(function()
+            setmetatable({}, {__gc = function() ok, err = pcall(coroutine.close) end})
+            collectgarbage()
+            reached = true
+        end)
+        co()
+        assert(collectgarbage("isrunning"), "a finalizer that closed its coroutine stopped the collector")
+        assert(reached and not ok and err == refused, tostring(err))
+        setmetatable({}, {__gc = function() finalized = true end})
+        collectgarbage()
+        assert(finalized)
+        -- A load reader.
+        reached = nil
+        coroutine.wrap(function()
+            local f, msg = load(function() coroutine.close() end)
+            assert(f == nil and msg == refused, msg)
+            reached = true
+        end)()
+        assert(reached)
+        -- A __close handler, while the coroutine is closed and after an error in it.
+        co = coroutine.create(function()
+            local x <close> = setmetatable({}, {__close = function() coroutine.close() end})
+            coroutine.yield()
+        end)
+        coroutine.resume(co)
+        ok, err = coroutine.close(co)
+        assert(not ok and err == refused, tostring(err))
+        ok, err = pcall(coroutine.wrap(function()
+            local x <close> = setmetatable({}, {__close = function() coroutine.close() end})
+            error("y")
+        end))
+        assert(not ok and err == refused, tostring(err))
+    """)
+    returned = []
+
+    @CSFunction
+    def call(L):
+        status = lib.lua_pcall(L, 0, 0, 0)  # as LuaFunction.Call, a delegate or DoString
+        returned.append((status, lib.lua_tolstring(L, -1, None)))
+        lib.lua_settop(L, 0)
+        return 0
+
+    lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+    lib.lua_pushcclosure.restype = None
+    lib.lua_pushcclosure(state, C.cast(call, P), 0)
+    lib.lua_setglobal(state, b"csharp_call")
+    run(state, "coroutine.wrap(function() csharp_call(coroutine.close) end)() csharp_call = nil")
+    assert returned == [(LUA_ERRRUN, b"cannot close self when non-yieldable")], returned
+
+
+def check_generational_shrink(state):
+    """The generational collector of Lua 5.5.1 shifted a negative byte count when the
+    memory in use had fallen since the last major collection, undefined behaviour that
+    UBSan reports in sanitize.sh (upstream 0b29f408, build/LUA_PATCHES.md)."""
+    if is_luajit(state) or lua_version(state) != "Lua 5.5":
+        return
+    with HookedState() as L:
+        run(L, """
+            local size = 1e5
+            collectgarbage("generational")
+            collectgarbage("param", "stepmul", 0)
+            collectgarbage("param", "majorminor", 2000)  -- large enough to be applied with a left shift
+            collectgarbage() collectgarbage()
+            local before = collectgarbage("count")
+            local t = {}
+            for i = 1, size do t[i] = true end
+            for i = 1, 3 do collectgarbage("step") end  -- now a major collection
+            for i = 1, size do t[i] = nil end
+            t[2 * size] = true  -- shrinks the table
+            assert(collectgarbage("count") < before * 5 / 4)
+            for i = 1, 3 do collectgarbage("step") end
+            assert(t[2 * size] == true)
+        """)
+
+
+def check_undump_string_size(state):
+    """A binary chunk whose string size is near the maximum of size_t: Lua 5.3.6 added
+    its header size to it, which wrapped, and read the rest of the chunk into a block of
+    a few bytes; Lua 5.5.1 did where size_t has 32 bits (upstream 745b96db,
+    build/LUA_PATCHES.md). Lua 5.4.9 refuses such a size."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local text = ("x"):rep(3000)
+        local chunk = string.dump(assert(load("return '" .. text .. "'")), true)
+        assert(load(chunk, "ok", "b")() == text)
+        local first, last = chunk:find(text, 1, true)
+        local sizes = _VERSION == "Lua 5.3" and {8, 4} or {0}
+        for _, width in ipairs(sizes) do
+            local head, size
+            if width > 0 then  -- 0xFF and a size_t (4 bytes with LUAC_COMPATIBLE_FORMAT)
+                head = first - 1 - width
+                size = ("\\255"):rep(width)
+                if chunk:byte(head) ~= 255 then head = nil end
+            else  -- 3001 as a varint of two bytes
+                head = first - 3
+                size = _VERSION == "Lua 5.4" and ("\\127"):rep(9) .. "\\255" or ("\\255"):rep(8) .. "\\127"
+            end
+            if head then
+                local bad = chunk:sub(1, head) .. size .. chunk:sub(first)
+                assert(load(chunk:sub(1, head) .. chunk:sub(head + 1, first - 1) .. chunk:sub(first), "same", "b"))
+                local f, err = load(bad, "bad", "b")
+                assert(f == nil and type(err) == "string", tostring(err))
+                if _VERSION ~= "Lua 5.3" then assert(err:find("integer overflow", 1, true), err) end
+            end
+        end
+    """)
+
+
+def check_hex_float_exponent(state):
+    """Hexadecimal floats with a huge exponent: Lua's own conversion, which the PUC
+    versions use on Windows (LUA_USE_C89), overflowed an int, so 0x1p4294967296 was 1.0
+    there (upstream 84f4a376, 750892d8 and c7a98059, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local huge = math.huge
+        for text, want in pairs({
+            ["0x1p4294967296"] = huge, ["-0x1p4294967296"] = -huge, ["0x1p-4294967296"] = 0,
+            ["0x1p99999999999999999999999999999999999999"] = huge, ["0x1p-99999999999999999999999999999999999999"] = 0,
+            ["0x10000000000000000000000000000000000p2147483629"] = huge, ["0x1p2147483647"] = huge,
+            ["0x0.00000000000000000000000000000000001p-2147483629"] = 0, ["0x1p-2147483648"] = 0,
+            ["0x1p1023"] = 2.0 ^ 1023, ["0x1p-1074"] = 2.0 ^ -1074, ["0x.8p1"] = 1.0, ["0x10p-4"] = 1.0, ["0xA.8p+1"] = 21.0,
+        }) do
+            assert(tonumber(text) == want, text .. ": " .. tostring(tonumber(text)))
+            assert(load("return " .. text)() == want, text)
+        end
+        assert(tonumber("0x1p") == nil and tonumber("0x1p+") == nil)
     """)
 
 
@@ -3876,7 +4515,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
