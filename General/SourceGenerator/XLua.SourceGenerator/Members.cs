@@ -468,6 +468,25 @@ namespace XLua.SourceGenerator
                 && m.MethodKind != MethodKind.Destructor && !(m.IsStatic && m.IsAbstract));
         }
 
+        // The required fields and properties (C# 11) that `new T(...)` must set.
+        // Roslyn 4.4 added IsRequired; this is built against 4.3.1.
+        public static List<string> RequiredMembers(ITypeSymbol type)
+        {
+            var names = new List<string>();
+            for (var t = type; t != null; t = t.BaseType)
+            {
+                foreach (var member in t.GetMembers())
+                {
+                    var property = member is IPropertySymbol ? PropertyIsRequired : member is IFieldSymbol ? FieldIsRequired : null;
+                    if (property != null && (bool)property.GetValue(member) && !names.Contains(member.Name)) names.Add(member.Name);
+                }
+            }
+            return names;
+        }
+
+        static readonly System.Reflection.PropertyInfo PropertyIsRequired = typeof(IPropertySymbol).GetProperty("IsRequired");
+        static readonly System.Reflection.PropertyInfo FieldIsRequired = typeof(IFieldSymbol).GetProperty("IsRequired");
+
         static bool IsInterface(ITypeSymbol t)
         {
             return t.TypeKind == TypeKind.Interface;

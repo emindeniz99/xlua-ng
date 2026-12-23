@@ -1463,6 +1463,17 @@ namespace XLua.SourceGenerator
             }
         }
 
+        // `new T(arguments)`; required members, which C# wants set there, get their
+        // default, what reflection leaves in them.
+        static string New(ITypeSymbol type, string arguments, IMethodSymbol constructor = null)
+        {
+            var required = constructor != null && constructor.GetAttributes().Any(a => a.AttributeClass != null
+                && a.AttributeClass.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute")
+                ? new List<string>() : MemberContext.RequiredMembers(type);
+            return "new " + Names.Cs(type) + "(" + arguments + ")"
+                + (required.Count == 0 ? "" : " { " + string.Join(", ", required.Select(n => Escape(n) + " = default")) + " }");
+        }
+
         // Before the call: a local for each argument. Lua passes nothing for an
         // out parameter, so the arguments after it move up.
         static void ReadArguments(Writer w, IParameterSymbol[] ps, int count, int offset, bool hasParams, Compilation c)
@@ -1884,7 +1895,7 @@ namespace XLua.SourceGenerator
                     bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
                     int outNum = CountOut(ps);
                     ReadArguments(w, ps, real, 1, hasParams, c);
-                    w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
+                    w.Line("var gen_ret = " + New(type, Arguments(ps, real) + ExplicitDefaults(overload, real), overload.Method) + ";");
                     if (outNum + 1 > 10) w.Line("global::XLua.Binding.BindingApi.EnsureStack(L, " + (outNum + 1) + ");");
                     w.Line(Push(type, "gen_ret", c) + ";");
                     PushResults(w, ps, real, 1, c);

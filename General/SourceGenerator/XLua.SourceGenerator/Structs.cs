@@ -605,7 +605,7 @@ namespace XLua.SourceGenerator
             }
             w.Close();
             w.Open("else if (type == " + LuaTypes + ".LUA_TTABLE)");
-            w.Line("val = new " + cs + "();");
+            w.Line("val = " + New(s.Type, "") + ";");
             w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
             var fields = PublicFields(s.Type).ToList();
             // A struct table that sets none of the fields raises (Utils.StructTableSetNoField, xLua#751).
@@ -745,7 +745,7 @@ namespace XLua.SourceGenerator
             string cs = Names.Cs(s.Type);
             w.Line();
             w.Open("internal static void UnPack(global::XLua.ObjectTranslator translator, global::System.IntPtr L, int idx, out " + cs + " val)");
-            w.Line("val = new " + cs + "();");
+            w.Line("val = " + New(s.Type, "") + ";");
             w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
             w.Line("int __xlua_set = 0;");
             foreach (var f in s.Fields)
