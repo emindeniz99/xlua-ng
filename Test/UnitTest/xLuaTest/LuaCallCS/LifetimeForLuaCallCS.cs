@@ -339,13 +339,15 @@ namespace Coverage
                         local Depth = CS.Coverage.Lifetime.Depth
                         if not pcall(Depth, {}) then return end -- no reflection
                         local ok, message = pcall(Depth, cycle(1))
-                        local ok2, message2 = pcall(Depth, cycle(300))
-                        return ok, message, ok2, message2, Depth(nest(1000))");
+                        local ok2, message2 = pcall(Depth, cycle(150))
+                        return ok, message, ok2, message2, Depth(nest(200)), pcall(Depth, nest(100000))");
                     if (result != null)
                     {
                         expect(!(bool)result[0] && ((string)result[1]).Contains("the table contains itself"), "a table in itself: " + result[1]);
-                        expect(!(bool)result[2] && ((string)result[3]).Contains("the table contains itself"), "a cycle of 300 tables: " + result[3]);
-                        expect(Convert.ToInt32(result[4]) == 1000, "1000 nested tables: " + result[4]);
+                        expect(!(bool)result[2] && ((string)result[3]).Contains("the table contains itself"), "a cycle of 150 tables: " + result[3]);
+                        expect(Convert.ToInt32(result[4]) == 200, "200 nested tables: " + result[4]);
+                        // More than the C# stack holds. The process ended here.
+                        expect(!(bool)result[5] && ((string)result[6]).Contains("more than 200 tables"), "100000 nested tables: " + result[6]);
                     }
                 }
                 expect(Top(env) == 0, "stack " + Top(env));
@@ -363,7 +365,12 @@ namespace Coverage
                     for i = 2, 200 do t = {value = i, next = t} end
                     return CS.Coverage.Lifetime.GeneratedDepth(t)")[0];
                 expect(Convert.ToInt32(depth) == 200, "200 nested tables, generated: " + depth);
-                foreach (int length in new[] { 1, 300 })
+                object[] deep = env.DoString(@"
+                    local t = {value = 1}
+                    for i = 2, 100000 do t = {value = i, next = t} end
+                    return pcall(CS.Coverage.Lifetime.GeneratedDepth, t)");
+                expect(!(bool)deep[0] && ((string)deep[1]).Contains("more than 200 tables"), "100000 nested tables, generated: " + deep[1]);
+                foreach (int length in new[] { 1, 150 })
                 {
                     object[] result = env.DoString(@"
                         local last = {value = 1}

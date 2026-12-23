@@ -102,30 +102,10 @@ namespace XLua
 			if (idx > UncheckedPushes)
 			{
 				EnsureStack(L, 1); // tables in tables: each level keeps its value on the stack
-				if ((idx & 127) < 8)
-				{
-					RefuseCycle(L, idx);
-				}
 			}
 			LuaAPI.xlua_pushasciistring(L, field_name);
 			LuaAPI.lua_rawget(L, idx);
 			return !LuaAPI.lua_isnil(L, -1);
-		}
-
-		// A table that contains itself never ended here either (ObjectCasters.refuseCycle):
-		// the outer tables are on the stack below idx, at most 8 slots apart, so one of them
-		// is found at the 8 depths of every 128 that ask. The first slots are left out:
-		// other arguments of a C# function are there.
-		static void RefuseCycle(RealStatePtr L, int idx)
-		{
-			var table = LuaAPI.lua_topointer(L, idx);
-			for (int i = idx - 1; i > 20; i--)
-			{
-				if (LuaAPI.lua_topointer(L, i) == table)
-				{
-					throw new InvalidCastException("the table contains itself");
-				}
-			}
 		}
 
 		// https://github.com/Tencent/xLua/issues/751: a table converted to a

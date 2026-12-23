@@ -752,37 +752,52 @@ namespace XLua
             return len;
         }
 
-        // The classes and structs a conversion is inside of.
+        // The classes and structs a conversion is inside of, by reflection and by
+        // generated code (Binding.BindingApi.EnterTable).
         int nestedTables;
 
-        // A table that contains itself, such as a child with a parent field, for a
-        // class whose fields lead back to the class: its conversion never ended and
-        // overflowed the C# stack. The outer tables are on the Lua stack below idx,
-        // at least one slot for each class or struct; looking there at every 128th
-        // level finds any cycle.
-        ObjectCast refuseCycle(ObjectCast caster)
+        // As many as nested C calls in Lua (LUAI_MAXCCALLS).
+        const int MaxNestedTables = 200;
+
+        // Tables in tables recurse in C#, and a C# stack overflow ends the process:
+        // a table that contains itself, such as a child with a parent field, for a
+        // class whose fields lead back to the class, or 1000 levels on the 1 MB
+        // stack of a Windows thread. Mono does not raise from
+        // RuntimeHelpers.EnsureSufficientExecutionStack, so the levels are counted.
+        internal void EnterTable(RealStatePtr L, int idx)
+        {
+            if (nestedTables >= MaxNestedTables)
+            {
+                var table = LuaAPI.lua_topointer(L, idx);
+                for (int i = (idx > 0 ? idx : LuaAPI.lua_gettop(L) + idx + 1) - 1; i > 0; i--)
+                {
+                    if (LuaAPI.lua_topointer(L, i) == table)
+                    {
+                        throw new InvalidCastException("the table contains itself");
+                    }
+                }
+                throw new InvalidCastException("more than " + MaxNestedTables + " tables in each other");
+            }
+            nestedTables++;
+        }
+
+        internal void LeaveTable()
+        {
+            nestedTables--;
+        }
+
+        ObjectCast limitNesting(ObjectCast caster)
         {
             return (RealStatePtr L, int idx, object target) =>
             {
-                nestedTables++;
+                EnterTable(L, idx);
                 try
                 {
-                    if ((nestedTables & 127) == 0)
-                    {
-                        var table = LuaAPI.lua_topointer(L, idx);
-                        for (int i = idx - 1; i > 0 && i > idx - nestedTables; i--)
-                        {
-                            if (LuaAPI.lua_topointer(L, i) == table)
-                            {
-                                throw new InvalidCastException("the table contains itself");
-                            }
-                        }
-                    }
                     return caster(L, idx, target);
                 }
                 finally
                 {
-                    nestedTables--;
+                    LeaveTable();
                 }
             };
         }
@@ -1563,7 +1578,7 @@ namespace XLua
                 FieldInfo[] fields = type.GetFields();
                 // A struct table that sets none of the fields (Utils.StructTableSetNoField).
                 bool checkSetFields = type.IsValueType() && fields.Length > 0;
-                return refuseCycle((RealStatePtr L, int idx, object target) =>
+                return limitNesting((RealStatePtr L, int idx, object target) =>
                 {
                     object obj = fixTypeGetter(L, idx, target);
                     if (obj != null) return obj;
