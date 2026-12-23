@@ -1429,6 +1429,19 @@ namespace XLua.SourceGenerator
             return Names.Cs(named);
         }
 
+        // Before the call: a local for each argument. Lua passes nothing for an
+        // out parameter, so the arguments after it move up.
+        static void ReadArguments(Writer w, IParameterSymbol[] ps, int count, int offset, bool hasParams, Compilation c)
+        {
+            int inPos = 0;
+            for (int pi = 0; pi < count; pi++)
+            {
+                var p = ps[pi];
+                if (p.RefKind == RefKind.Out) w.Line(Cs(p.Type, c) + " " + Local(p) + ";");
+                else w.Line(Cast(p.Type, ++inPos + offset, Local(p), true, hasParams && pi == ps.Length - 1, c) + ";");
+            }
+        }
+
         // After the call: by-ref results are pushed, ref structs updated in place.
         static void PushResults(Writer w, IParameterSymbol[] ps, int count, int offset, Compilation c)
         {
@@ -1836,11 +1849,7 @@ namespace XLua.SourceGenerator
                     int real = ps.Length - overload.DefaultCount;
                     bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
                     int outNum = CountOut(ps);
-                    for (int pi = 0; pi < real; pi++)
-                    {
-                        var p = ps[pi];
-                        w.Line(Cast(p.Type, pi + 2, Local(p), true, hasParams && pi == ps.Length - 1, c) + ";");
-                    }
+                    ReadArguments(w, ps, real, 1, hasParams, c);
                     w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
                     if (outNum + 1 > 10) w.Line("global::XLua.Binding.BindingApi.EnsureStack(L, " + (outNum + 1) + ");");
                     w.Line(Push(type, "gen_ret", c) + ";");
@@ -2057,20 +2066,7 @@ namespace XLua.SourceGenerator
             }
             else
             {
-                int inPos = 0;
-                for (int pi = 0; pi < real; pi++)
-                {
-                    var p = ps[pi];
-                    if (p.RefKind != RefKind.Out)
-                    {
-                        inPos++;
-                        w.Line(Cast(p.Type, inPos + offset, Local(p), true, hasParams && pi == ps.Length - 1, c) + ";");
-                    }
-                    else
-                    {
-                        w.Line(Cs(p.Type, c) + " " + Local(p) + ";");
-                    }
-                }
+                ReadArguments(w, ps, real, offset, hasParams, c);
                 string call;
                 if (o.IsExtension)
                 {

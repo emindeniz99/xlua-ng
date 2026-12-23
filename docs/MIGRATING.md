@@ -138,6 +138,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `LuaEnv.Dispose` called in a `__gc` that `LuaEnv.FullGc` runs, on LuaJIT | Closed the state under the running `__gc`, and the process crashed | `InvalidOperationException`, as on the other Lua versions | `fix(runtime): refuse Dispose and new limits inside a __gc` |
 | An extension method of a `[LuaCallCSharp]` enum, with generated code (also `GEN_CODE_MINIMIZE`) | Missing: `Color.Red:Name()` raised an error, while it worked without generated code | Bound, as for a class or struct | `fix(generator): bind the extension methods of an enum` |
 | `LuaTable.GetInPath` and `SetInPath` with a NUL character in the path | The path ended at the NUL: `"a\0b"` read and wrote `a` | Throw `LuaException`. `Get` and `Set` take such a key | `fix(runtime): throw for a NUL in the path of GetInPath and SetInPath` |
+| A constructor with an `out` parameter before another parameter, in generated code (also `GEN_CODE_MINIMIZE`) | The arguments after the `out` parameter were read one place too far: `C(out int a, int b)` called with 5 got `b` = 0 | Read in order, as for methods and as without generated code | `fix(generator): read constructor arguments after an out parameter` |
 
 ## Opt-in defines (no change unless defined)
 
