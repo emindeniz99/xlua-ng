@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:3a3f8b60-7744-55d6-bc0b-c034bf13b5ab",
+  "serialNumber": "urn:uuid:6dd38b0f-7554-574e-af8d-80e9c30d2ef9",
   "version": 1,
   "metadata": {
     "timestamp": "2026-10-15T00:00:00Z",
@@ -166,10 +166,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "runtime/LuaJIT@2.1.1791988261_(2a8e017e)",
+      "bom-ref": "runtime/LuaJIT@2.1.1795877850_(b82d612f)",
       "name": "LuaJIT",
-      "version": "2.1.1791988261",
-      "purl": "pkg:github/LuaJIT/LuaJIT@2a8e017ef1ece6a95b983ffca073d30609dce7c4",
+      "version": "2.1.1795877850",
+      "purl": "pkg:github/LuaJIT/LuaJIT@b82d612fe6d4d9901e63cb9fb9d7ddd201b03180",
       "licenses": [
         {
           "license": {
@@ -198,7 +198,7 @@
         },
         {
           "name": "xlua-ng:latest",
-          "value": "v2.1 branch head 2a8e017e (2026-10-14) (checked 2026-10-15)"
+          "value": "v2.1 branch head b82d612f (2026-11-28; LuaJIT checked 2026-12-23) (checked 2026-10-15)"
         },
         {
           "name": "xlua-ng:status",

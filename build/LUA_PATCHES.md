@@ -156,12 +156,15 @@ guards or the Android decimal-point patch, which need those platforms.
 
 ## LuaJIT test suite
 
-`build/luajit-2.1` is upstream LuaJIT v2.1 at 2a8e017e: on 2026-10-18
-`diff -r` against GitHub's tarball of that commit differed only by the added
-`src/msvcbuild_mt.bat` (the Windows build with the static C runtime). Since
-2026-10-28 it also carries the stack level clamp in `src/lj_debug.c` (above). Our differences are build options, which
+`build/luajit-2.1` is upstream LuaJIT v2.1 at b82d612f (2026-11-28) since
+2026-12-23; before that it was 2a8e017e (2026-10-14). `diff -r` against
+`git archive` of either commit shows two differences: the added
+`src/msvcbuild_mt.bat` (the Windows build with the static C runtime) and, since
+2026-10-28, the stack level clamp in `src/lj_debug.c` (above). `git archive`
+also writes `.relver`, the commit time that LuaJIT's version number ends with.
+Our other differences are build options, which
 `Test/Native/luajit_tests.py` reproduces as modes. On 2026-10-18 it ran
-LuaJIT-test-cleanup (commit 014708bc) against the tree; see
+LuaJIT-test-cleanup (commit 014708bc) against 2a8e017e; see
 [Test/README.md](../Test/README.md#luajits-test-suite) for the method, the
 skips and the per-test lists.
 
@@ -171,6 +174,10 @@ skips and the per-test lists.
 | Linux arm64 container, GCC 15.2 | pass, 1 known | pass, 1 known | pass, 1 known | not available on Linux arm64 |
 | Linux x86_64 under qemu-user | pass | pass | pass | not valid under emulation |
 | Linux x86_64, GitHub runner (CI, 2026-10-18) | pass | pass | pass | pass |
+
+On 2026-12-23 every mode also passed on Linux x86_64 (GCC 13.3) with b82d612f,
+with the same result for every test as 2a8e017e on the same machine. The other
+rows were not repeated for b82d612f.
 
 A `nogc64` mode (`LUAJIT_DISABLE_GC64`) also passed on the GitHub runner; it
 was removed on 2026-10-28 with xLua's support for a 64-bit LuaJIT without
@@ -194,6 +201,47 @@ options, so nothing was fixed:
 Not run: x86_64 on real hardware (the `luajit-tests` CI job, manual, not run
 yet), Windows, 32-bit, the iOS, Android and Switch targets themselves, and
 sanitizers.
+
+### The update to b82d612f (2026-12-23)
+
+31 commits, of which 26 are not merges, change 27 files. No build file changed
+(`Makefile`, `src/Makefile`, `src/msvcbuild.bat`), and neither did
+`src/lj_arch.h`, `src/lj_obj.h` or the bytecode format, so the options and the
+hardening flags of our scripts and existing GC64 bytecode stay valid. What
+scripts or platforms notice:
+
+| Upstream commit | Effect | Checked here |
+| --- | --- | --- |
+| 39207ed ([#1542](https://github.com/LuaJIT/LuaJIT/issues/1542)) | Nested ternary operators count as syntax levels. `load` of 200,000 nested ones crashed the process (SIGSEGV); now "chunk has too many syntax levels" | yes |
+| 0c28742 ([#1545](https://github.com/LuaJIT/LuaJIT/issues/1545)) | After the JIT compiler gave up on a `table.foreach` loop, `table.foreach` raised "attempt to call a nil value" for the rest of the state | yes |
+| a2e0182 | `%f` of a value far below its precision: `string.format("%.10f", 1e-160)` gave 22772133350372314.4531250000, now 0.0000000000 | yes |
+| 5419e82, c4b1e2f ([#1541](https://github.com/LuaJIT/LuaJIT/issues/1541)) | FFI: compiled code sign-extends a negative 32-bit integer cast to a pointer, as the interpreter does | yes |
+| c41d727 | Line number directive, `# <line> ["<name>"]`; the first line of a chunk is skipped only when it starts with `#!` ([MIGRATING.md](../docs/MIGRATING.md)) | yes |
+| 716f74a ([#1520](https://github.com/LuaJIT/LuaJIT/issues/1520)) | macOS: JIT code goes to a random address range away from the xzone allocator's | no, needs macOS |
+| e7e9a32 ([#1533](https://github.com/LuaJIT/LuaJIT/issues/1533)) | iOS: `os.tmpname` always raises "unable to generate a unique filename"; it no longer tries `/tmp`, which an app cannot write | no, needs iOS |
+| b310887, 3a658ca ([#1485](https://github.com/LuaJIT/LuaJIT/issues/1485)) | x64 GC64: compiled stores write one 64-bit value (speed) | suites only, no benchmark |
+
+`native_regression.py luajit_upstream_fixes` checks the ternary limit, `%f`,
+`table.foreach` and the first line; it fails on 2a8e017e. The two known
+failures stay: `lj_ccallback.c` changed only the ARM64e signing of callback
+pointers, not the stack arguments, and `unportable/ffi_arith_int64.lua`
+depends on the number mode. Neither can fail on x86_64, so this is from reading
+the source.
+
+Checked on 2026-12-23 on Linux x86_64 (GCC 13.3, Mono 6.8), old and new tree:
+- `make_linux64_luajit.sh`, plain and with `XLUA_HARDEN=ON`:
+  `check_exports.py`, `native_regression.py` and the managed suite (532 tests
+  in each of its two modes); on the plain library also `--source-gen
+  --source-gen-minimize --source-gen-fallback` and `luacats_check.py --luajit`
+  without lua-language-server. The plain library grew from 804,496 to 804,576
+  bytes, and both hardened ones carry IBT and SHSTK.
+- `sanitize.sh`: `luajit` and `luajit-uint` (legacy) and `luajit` (minimal).
+- `LUA_VERSION=luajit` replays of `Test/Fuzz/run.sh` and `run_bridge.sh` with
+  Clang 18, and on the new tree 60 seconds of `run_bridge.sh`.
+
+Every one of these passed on both trees.
+Not checked with b82d612f: macOS, iOS, Android, Windows, Switch, Linux arm64
+and every 32-bit target.
 
 Lua 5.5-specific bridge adaptation and device results are recorded in
 [Lua 5.5 integration](LUA55.md). The Lua 5.3 bytecode extension remains
