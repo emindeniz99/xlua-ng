@@ -886,7 +886,7 @@ namespace XLua
             // below, which calls GetEnumerator, MoveNext, Current and GetType through wrappers.
 #if !XLUA_NO_REFLECTION
             LuaFunction func = luaEnv.DoBuiltinChunk("enumerable_pairs", enumerablePairs, "chunk")[0] as LuaFunction;
-            func.push(L);
+            func.push(L, luaEnv);
             enumerable_pairs_func = LuaAPI.luaL_ref(L, LuaIndexes.LUA_REGISTRYINDEX);
             func.Dispose();
 #endif
@@ -1931,7 +1931,7 @@ namespace XLua
             }
             else if (o is LuaBase)
             {
-                ((LuaBase)o).push(L);
+                ((LuaBase)o).push(L, luaEnv);
             }
             else if (o is LuaCSFunction)
             {
@@ -2001,7 +2001,7 @@ namespace XLua
             }
             else
             {
-                o.push(L);
+                o.push(L, luaEnv);
             }
         }
 

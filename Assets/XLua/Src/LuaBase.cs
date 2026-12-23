@@ -63,6 +63,16 @@ namespace XLua
                 "this " + GetType().Name + " has been disposed; its Lua reference may belong to another object now");
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        void ThrowNotPushable()
+        {
+            if (disposed)
+            {
+                ThrowDisposed();
+            }
+            throw new InvalidOperationException("this " + GetType().Name + " belongs to another LuaEnv");
+        }
+
         public LuaBase(int reference, LuaEnv luaenv)
         {
             luaReference = reference;
@@ -151,13 +161,15 @@ namespace XLua
             return pointer.GetHashCode();
         }
 
-        // Pushes the object onto L, a state of its env that the caller already
+        // Pushes the object onto L, a state of env that the caller already
         // holds (a LuaTable or LuaFunction passed to Lua or stored in a table).
-        internal virtual void push(RealStatePtr L)
+        // The registry reference means another object, or none, in another env
+        // (owner decision of 2026-12-23).
+        internal virtual void push(RealStatePtr L, LuaEnv env)
         {
-            if (disposed)
+            if (disposed || luaEnv != env)
             {
-                ThrowDisposed();
+                ThrowNotPushable();
             }
             LuaAPI.lua_getref(L, luaReference);
         }

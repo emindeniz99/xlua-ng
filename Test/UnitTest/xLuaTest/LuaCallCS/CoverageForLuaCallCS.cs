@@ -2770,5 +2770,36 @@ namespace Coverage
         public static string OfTable(LuaTable t) { return t == null ? "null" : "table"; }
         public static string OfInt(int? i) { return i == null ? "null" : i.ToString(); }
         public static string OfBool(bool? b) { return b == null ? "null" : b.ToString(); }
+
+        // Each use of a table and a function of this env in another one (CaseOtherEnv).
+        public static string OtherEnv(LuaTable t, LuaFunction f)
+        {
+            var results = new List<string>();
+            var other = new LuaEnv();
+            try
+            {
+                foreach (var use in new Action[]
+                {
+                    () => other.Global.Set("t", t),
+                    () => other.Global.Set("f", f),
+                    () => other.Global.SetInPath("t", t),
+                    () => other.Global.Set("o", (object)t),
+                    () => other.DoString("return 1", "chunk", t),
+                    () => other.LoadString("return 1", "chunk", t),
+                    () => other.Global.SetMetaTable(t),
+                    () => ((LuaFunction)other.DoString("return function(x) return x end")[0]).Call(t),
+                    () => other.Global.Set("own", other.NewTable()),
+                })
+                {
+                    try { use(); results.Add("ok"); }
+                    catch (InvalidOperationException e) { results.Add(e.Message); }
+                }
+            }
+            finally
+            {
+                other.Dispose();
+            }
+            return string.Join(";", results.ToArray());
+        }
     }
 }

@@ -1785,3 +1785,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseWrongObjectArguments(self)
     w.Friend = W.Player()
     ASSERT_EQ(w.Friend.Name, "p")
 end
+
+-- A LuaTable or LuaFunction given to another LuaEnv raises: its reference meant
+-- nil or any other object there.
+function CMyTestCaseLuaCallCSCoverage.CaseOtherEnv(self)
+    local t, f = "this LuaTable belongs to another LuaEnv", "this LuaFunction belongs to another LuaEnv"
+    ASSERT_EQ(CS.Coverage.WrongArguments.OtherEnv({}, function() end),
+        table.concat({t, f, t, t, t, t, t, t, "ok"}, ";"))
+end
