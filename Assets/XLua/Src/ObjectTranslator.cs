@@ -202,7 +202,8 @@ namespace XLua
                 {
                     Type wrap = ce.EmitTypeWrap(type);
                     MethodInfo method = wrap.GetMethod("__Register", BindingFlags.Static | BindingFlags.Public);
-                    method.Invoke(null, new object[] { L });
+                    // Not method.Invoke, which would wrap a limit's exception in TargetInvocationException.
+                    ((Action<RealStatePtr>)Delegate.CreateDelegate(typeof(Action<RealStatePtr>), method))(L);
                 }
                 else
                 {

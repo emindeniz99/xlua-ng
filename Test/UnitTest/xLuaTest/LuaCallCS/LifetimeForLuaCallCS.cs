@@ -215,6 +215,38 @@ namespace Coverage
                 }
             }
             expect(failed > 0, "no stop");
+
+            // C# sees the limit's own exception.
+            for (long limit = 1; limit < 1000; limit++)
+            {
+                using (var env = new LuaEnv(new LuaOptions()))
+                {
+                    try
+                    {
+                        env.InstructionLimit = limit;
+                    }
+                    catch (NotSupportedException)
+                    {
+                        break; // Lua 5.3 and LuaJIT
+                    }
+                    bool stopped = false;
+                    try
+                    {
+                        env.Global.Set("item", new LifetimeTypes.Item());
+                    }
+                    catch (LuaInstructionLimitException)
+                    {
+                        stopped = true;
+                    }
+                    env.InstructionLimit = 0;
+                    env.Global.Set("item", new LifetimeTypes.Item());
+                    expect(Convert.ToInt32(env.DoString("return item:Get()")[0]) == 7, "after limit " + limit);
+                    if (!stopped)
+                    {
+                        break;
+                    }
+                }
+            }
         }
 
         // What C# pushes outside a call may go over the memory limit: refusing it raised a Lua

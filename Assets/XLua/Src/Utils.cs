@@ -2418,6 +2418,7 @@ namespace XLua
 				{
 					var err = LuaAPI.lua_tostring(L, -1);
 					LuaAPI.lua_settop(L, oldTop);
+					ObjectTranslatorPool.Instance.Find(L).luaEnv.ThrowIfStopped(err);
 					throw new Exception("SetCSTable for [" + type + "] error: " + err);
 				}
 				if (LuaAPI.lua_isnil(L, -1))
