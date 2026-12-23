@@ -200,7 +200,7 @@ namespace XLua
                 var L = State;
                 var translator = luaEnv.translator;
                 int oldTop = LuaAPI.lua_gettop(L);
-                push(L);
+                push(L, luaEnv);
                 try
                 {
                     return (T)translator.GetObject(L, -1, typeof(T));
@@ -223,8 +223,8 @@ namespace XLua
 #endif
                 var L = State;
                 int oldTop = LuaAPI.lua_gettop(L);
-                push(L);
-                env.push(L);
+                push(L, luaEnv);
+                env.push(L, luaEnv);
                 LuaAPI.lua_setfenv(L, -2);
                 LuaAPI.lua_settop(L, oldTop);
 #if THREAD_SAFE || HOTFIX_ENABLE

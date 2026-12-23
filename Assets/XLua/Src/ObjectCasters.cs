@@ -806,7 +806,8 @@ namespace XLua
             {
                 // null: the type takes tables as before (GetCaster).
                 oc = RefusesTables(type) ? genRefusingCaster(type, true) : IsStrictStruct(type) ? genStructArgCaster(type)
-                    : type.IsEnum() ? genEnumArgCaster(type) : IsStrictNullable(type) ? genNullableStructArgCaster(type) : null;
+                    : type.IsEnum() ? genEnumArgCaster(type) : IsStrictNullable(type) ? genNullableStructArgCaster(type)
+                    : refusesOtherObjects(type) ? genObjectArgCaster(type) : null;
                 refusingArgCasters.Add(type, oc);
             }
             return oc ?? GetCaster(type);
@@ -853,6 +854,49 @@ namespace XLua
         {
             Type underlying = Nullable.GetUnderlyingType(type);
             return underlying != null && IsStrictStruct(underlying);
+        }
+
+        // A class, interface, array, delegate or Nullable<T> type: a C# object
+        // of another class raises, as the cast of the emitted and generated
+        // wrappers does (owner decision of 2026-12-23; reflection wrappers
+        // passed null, or 0 for int?). The types left out convert objects
+        // themselves: object takes all, string and byte[] read null in every
+        // binding mode.
+        static bool refusesOtherObjects(Type type)
+        {
+            return type.IsValueType() ? Nullable.GetUnderlyingType(type) != null
+                : type != typeof(object) && type != typeof(string) && type != typeof(byte[]);
+        }
+
+        // Raises StructExpected when the userdata at idx is a C# object, or a
+        // struct Lua holds unboxed, that is not of the type (refusesOtherObjects).
+        internal void RefuseOtherObject(RealStatePtr L, int idx, Type type)
+        {
+            if (!refusesOtherObjects(type)) return;
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            object obj = translator.SafeGetCSObj(L, idx);
+            RawObject rawObject = obj as RawObject;
+            obj = rawObject == null ? obj : rawObject.Target;
+            if (obj != null && !type.IsInstanceOfType(obj))
+            {
+                throw StructExpected(L, idx, type);
+            }
+        }
+
+        // GetCaster's caster for an argument of such a type.
+        ObjectCast genObjectArgCaster(Type type)
+        {
+            ObjectCast caster = GetCaster(type);
+            bool nullable = type.IsValueType(); // its caster gives 0 or true for an object, not null
+            return (RealStatePtr L, int idx, object target) =>
+            {
+                object obj = nullable ? null : caster(L, idx, target);
+                if (obj == null && LuaAPI.lua_type(L, idx) == LuaTypes.LUA_TUSERDATA)
+                {
+                    RefuseOtherObject(L, idx, type);
+                }
+                return nullable ? caster(L, idx, target) : obj;
+            };
         }
 
         // The error of a value that is no struct of the type: an
@@ -1031,7 +1075,9 @@ namespace XLua
                 if (lua_type == LuaTypes.LUA_TUSERDATA)
                 {
                     object obj = translator.SafeGetCSObj(L, idx);
-                    return (obj != null && type.IsAssignableFrom(obj.GetType())) ? obj : null;
+                    if (obj != null && type.IsAssignableFrom(obj.GetType())) return obj;
+                    if (argument) RefuseOtherObject(L, idx, type);
+                    return null;
                 }
                 if (lua_type == LuaTypes.LUA_TTABLE)
                 {
@@ -1242,6 +1288,7 @@ namespace XLua
         public void AddCaster(Type type, ObjectCast oc)
         {
             castersMap[type] = oc;
+            refusingArgCasters.Clear(); // they keep the caster they wrap
             translator.ClearTypeOps();
         }
 

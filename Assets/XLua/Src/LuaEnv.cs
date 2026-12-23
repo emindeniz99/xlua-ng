@@ -738,7 +738,7 @@ namespace XLua
 
                 if (env != null)
                 {
-                    env.push(_L);
+                    env.push(_L, this);
                     LuaAPI.lua_setfenv(_L, -2);
                 }
 
@@ -775,7 +775,7 @@ namespace XLua
                 {
                     if (env != null)
                     {
-                        env.push(_L);
+                        env.push(_L, this);
                         LuaAPI.lua_setfenv(_L, -2);
                     }
 

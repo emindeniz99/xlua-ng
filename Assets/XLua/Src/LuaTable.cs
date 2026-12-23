@@ -554,8 +554,8 @@ namespace XLua
             {
 #endif
                 var L = State;
-                push(L);
-                metaTable.push(L);
+                push(L, luaEnv);
+                metaTable.push(L, luaEnv);
                 LuaAPI.lua_setmetatable(L, -2);
                 LuaAPI.lua_pop(L, 1);
 #if THREAD_SAFE || HOTFIX_ENABLE
@@ -572,7 +572,7 @@ namespace XLua
             {
 #endif
                 int oldTop = LuaAPI.lua_gettop(L);
-                push(L);
+                push(L, luaEnv);
                 try
                 {
                     return (T)translator.GetObject(L, -1, typeof(T));

@@ -110,7 +110,8 @@ namespace XLua
                         defaultType = Nullable.GetUnderlyingType(defaultType) ?? defaultType;
                         if (defalutValue != null && defalutValue.GetType() != defaultType)
                         {
-                            defalutValue = defalutValue.GetType() == typeof(Missing) ? (paramInfos[i].ParameterType.IsValueType() ? Activator.CreateInstance(paramInfos[i].ParameterType) : Missing.Value)
+                            defalutValue = defalutValue.GetType() == typeof(Missing) ? (paramInfos[i].ParameterType.IsValueType() ? Activator.CreateInstance(paramInfos[i].ParameterType)
+                                    : paramInfos[i].ParameterType == typeof(object) ? Missing.Value : null)
                                 : defaultType.IsEnum() ? Enum.ToObject(defaultType, defalutValue) : Convert.ChangeType(defalutValue, defaultType);
                         }
                         s.hasDefaultValue = true;

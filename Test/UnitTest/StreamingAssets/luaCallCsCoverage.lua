@@ -1764,3 +1764,96 @@ function CMyTestCaseLuaCallCSCoverage.CaseNullPath(self)
         ASSERT_TRUE(string.find(e, "ArgumentNullException", 1, true) ~= nil)
     end
 end
+
+-- A C# object of another class for a class, interface, array, delegate, table
+-- or T? parameter raises in every binding mode; reflection wrappers passed null
+-- or 0. nil and values of the type pass.
+function CMyTestCaseLuaCallCSCoverage.CaseWrongObjectArguments(self)
+    local W = CS.Coverage.WrongArguments
+    local others = {W.Enemy(), CS.Coverage.PackedPoint(1, 2)}
+    for _, f in ipairs({"OfClass", "OfInterface", "OfArray", "OfList", "OfAction", "OfTable", "OfInt", "OfBool"}) do
+        ASSERT_EQ(W[f](nil), "null")
+        for i, other in ipairs(others) do
+            local ok, e = pcall(W[f], other)
+            ASSERT_EQ(f .. i .. tostring(ok), f .. i .. "false")
+            ASSERT_TRUE(string.find(e, "InvalidCastException", 1, true) ~= nil)
+        end
+    end
+    ASSERT_EQ(W.OfClass(W.Player()), "p")
+    ASSERT_EQ(W.OfInterface(W.Player()), "shape")
+    ASSERT_EQ(W.OfArray({W.Player()}), "1")
+    ASSERT_EQ(W.OfList({1, 2}), "2")
+    ASSERT_EQ(W.OfAction(function() end), "action")
+    ASSERT_EQ(W.OfTable({}), "table")
+    ASSERT_EQ(W.OfInt(3), "3")
+    ASSERT_EQ(W.OfBool(false), "False")
+    local w = W()
+    ASSERT_EQ(pcall(function() w.Friend = W.Enemy() end), false)
+    w.Friend = W.Player()
+    ASSERT_EQ(w.Friend.Name, "p")
+end
+
+-- A LuaTable or LuaFunction given to another LuaEnv raises: its reference meant
+-- nil or any other object there.
+function CMyTestCaseLuaCallCSCoverage.CaseOtherEnv(self)
+    local t, f = "this LuaTable belongs to another LuaEnv", "this LuaFunction belongs to another LuaEnv"
+    ASSERT_EQ(CS.Coverage.WrongArguments.OtherEnv({}, function() end),
+        table.concat({t, f, t, t, t, t, t, t, "ok"}, ";"))
+end
+
+-- ref T?: nil and values go in and come back as results. A struct argument is
+-- changed in place, as for ref T, but not when the result is null, and an enum
+-- value, which every use shares, never.
+function CMyTestCaseLuaCallCSCoverage.CaseRefNullable(self)
+    local W = CS.Coverage.WrongArguments
+    local function check(had, value, expectedHad, expected)
+        ASSERT_EQ(had, expectedHad)
+        ASSERT_EQ(value, expected)
+    end
+    local had, v = W.SwapInt(nil)
+    check(had, v, false, 1)
+    had, v = W.SwapInt(5)
+    check(had, v, true, nil)
+    local K = CS.Coverage.ReflectedCallKind
+    had, v = W.SwapKind(nil)
+    check(had, v, false, K.Two)
+    had, v = W.SwapKind(K.One)
+    check(had, v, true, nil)
+    v = W.NextKind(K.One)
+    ASSERT_EQ(v, K.Two)
+    ASSERT_EQ(tostring(K.One), "One: 1")
+    for swap, T in pairs({[W.SwapPoint] = CS.Coverage.Point, [W.SwapPacked] = CS.Coverage.PackedPoint}) do
+        had, v = swap(nil)
+        ASSERT_EQ(had, false)
+        ASSERT_EQ(v.X, 3)
+        local p = T(1, 2)
+        had, v = swap(p)
+        check(had, v, true, nil)
+        ASSERT_EQ(p.Y, 2)
+    end
+    local p = CS.Coverage.Point(1, 2)
+    v = W.MovePoint(p)
+    ASSERT_EQ(v.X, 5)
+    ASSERT_EQ(p.X, 5)
+end
+
+-- xlua.release of an enum value, whose userdata every use of it shares.
+function CMyTestCaseLuaCallCSCoverage.CaseReleaseEnum(self)
+    local K = CS.Coverage.ReflectedCallKind
+    xlua.release(K.One)
+    ASSERT_EQ(tostring(K.One), "One: 1")
+    ASSERT_EQ(CS.Coverage.ReflectedNullableEnumDefault.Kind(K.One), "One")
+    local e = CS.Coverage.WrongArguments.Enemy()
+    xlua.release(e)
+    ASSERT_EQ(pcall(e.GetHashCode, e), false)
+end
+
+-- [Optional] without a default value: the type's default, and Missing.Value for
+-- object, as a C# call passes. Emitted wrappers could not bind such a type.
+function CMyTestCaseLuaCallCSCoverage.CaseOptionalWithoutDefault(self)
+    local W = CS.Coverage.WrongArguments
+    ASSERT_EQ(W.Optionals("a"), "a:0,False,0,None,null,0,missing")
+    ASSERT_EQ(W.Optionals("a", 1, true, CS.Coverage.Point(2, 3), CS.Coverage.ReflectedCallKind.Two, 4, 5, "o"), "a:1,True,2,Two,4,5,o")
+    ASSERT_EQ(W.OptionalObjects(), "null,null")
+    ASSERT_EQ(W.OptionalObjects("s", W.Player()), "s,p")
+end
