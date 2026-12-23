@@ -2771,6 +2771,14 @@ namespace Coverage
         public static string OfInt(int? i) { return i == null ? "null" : i.ToString(); }
         public static string OfBool(bool? b) { return b == null ? "null" : b.ToString(); }
 
+        // ref T? (CaseRefNullable): each swaps null and a value.
+        public static bool SwapInt(ref int? v) { bool had = v.HasValue; v = had ? (int?)null : 1; return had; }
+        public static bool SwapKind(ref ReflectedCallKind? v) { bool had = v.HasValue; v = had ? (ReflectedCallKind?)null : ReflectedCallKind.Two; return had; }
+        public static bool SwapPoint(ref Point? v) { bool had = v.HasValue; v = had ? (Point?)null : new Point(3, 4); return had; }
+        public static bool SwapPacked(ref PackedPoint? v) { bool had = v.HasValue; v = had ? (PackedPoint?)null : new PackedPoint(3, 4); return had; }
+        public static void MovePoint(ref Point? v) { v = new Point(5, 6); }
+        public static void NextKind(ref ReflectedCallKind? v) { v = ReflectedCallKind.Two; }
+
         // Each use of a table and a function of this env in another one (CaseOtherEnv).
         public static string OtherEnv(LuaTable t, LuaFunction f)
         {

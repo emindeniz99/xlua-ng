@@ -1793,3 +1793,39 @@ function CMyTestCaseLuaCallCSCoverage.CaseOtherEnv(self)
     ASSERT_EQ(CS.Coverage.WrongArguments.OtherEnv({}, function() end),
         table.concat({t, f, t, t, t, t, t, t, "ok"}, ";"))
 end
+
+-- ref T?: nil and values go in and come back as results. A struct argument is
+-- changed in place, as for ref T, but not when the result is null, and an enum
+-- value, which every use shares, never.
+function CMyTestCaseLuaCallCSCoverage.CaseRefNullable(self)
+    local W = CS.Coverage.WrongArguments
+    local function check(had, value, expectedHad, expected)
+        ASSERT_EQ(had, expectedHad)
+        ASSERT_EQ(value, expected)
+    end
+    local had, v = W.SwapInt(nil)
+    check(had, v, false, 1)
+    had, v = W.SwapInt(5)
+    check(had, v, true, nil)
+    local K = CS.Coverage.ReflectedCallKind
+    had, v = W.SwapKind(nil)
+    check(had, v, false, K.Two)
+    had, v = W.SwapKind(K.One)
+    check(had, v, true, nil)
+    v = W.NextKind(K.One)
+    ASSERT_EQ(v, K.Two)
+    ASSERT_EQ(tostring(K.One), "One: 1")
+    for swap, T in pairs({[W.SwapPoint] = CS.Coverage.Point, [W.SwapPacked] = CS.Coverage.PackedPoint}) do
+        had, v = swap(nil)
+        ASSERT_EQ(had, false)
+        ASSERT_EQ(v.X, 3)
+        local p = T(1, 2)
+        had, v = swap(p)
+        check(had, v, true, nil)
+        ASSERT_EQ(p.Y, 2)
+    end
+    local p = CS.Coverage.Point(1, 2)
+    v = W.MovePoint(p)
+    ASSERT_EQ(v.X, 5)
+    ASSERT_EQ(p.X, 5)
+end

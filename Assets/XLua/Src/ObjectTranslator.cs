@@ -2131,6 +2131,13 @@ namespace XLua
 
         public void Update(RealStatePtr L, int index, object obj)
         {
+            // A ref T? result, which the caller also gets as a value: null
+            // leaves the argument as it is, and an enum's userdata is shared
+            // by every use of the value.
+            if (obj == null || obj is Enum)
+            {
+                return;
+            }
             int udata = toCSObjectIndex(L, index);
 
             if (udata != -1)
@@ -2142,9 +2149,13 @@ namespace XLua
                 UpdateCSObject update;
                 if (custom_update_funcs.TryGetValue(obj.GetType(), out update))
                 {
-                    update(L, index, obj);
+                    if (LuaAPI.lua_type(L, index) > LuaTypes.LUA_TNIL) // a T? given as nil
+                    {
+                        update(L, index, obj);
+                    }
                 }
-                else
+                // A T? given as nil or a number has nothing to update.
+                else if (LuaAPI.lua_type(L, index) > LuaTypes.LUA_TNIL && !obj.GetType().IsPrimitive() && !(obj is decimal))
                 {
                     throw new Exception("can not update [" + obj + "]");
                 }
