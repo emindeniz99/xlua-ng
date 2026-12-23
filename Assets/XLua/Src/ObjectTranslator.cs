@@ -2215,6 +2215,9 @@ namespace XLua
             int udata = LuaAPI.xlua_tocsobj_safe(L, index);
             if (udata != -1)
             {
+                // Every use of an enum value shares its userdata, which its class
+                // table keeps too: releasing it broke the value for the env.
+                if (objects.Get(udata) is Enum) return;
                 object o = objects.Replace(udata, null);
                 if (o != null && reverseMap.ContainsKey(o))
                 {

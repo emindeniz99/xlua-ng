@@ -1829,3 +1829,14 @@ function CMyTestCaseLuaCallCSCoverage.CaseRefNullable(self)
     ASSERT_EQ(v.X, 5)
     ASSERT_EQ(p.X, 5)
 end
+
+-- xlua.release of an enum value, whose userdata every use of it shares.
+function CMyTestCaseLuaCallCSCoverage.CaseReleaseEnum(self)
+    local K = CS.Coverage.ReflectedCallKind
+    xlua.release(K.One)
+    ASSERT_EQ(tostring(K.One), "One: 1")
+    ASSERT_EQ(CS.Coverage.ReflectedNullableEnumDefault.Kind(K.One), "One")
+    local e = CS.Coverage.WrongArguments.Enemy()
+    xlua.release(e)
+    ASSERT_EQ(pcall(e.GetHashCode, e), false)
+end
