@@ -2723,4 +2723,34 @@ namespace Coverage
         public static object BoxedEnum() { return ObjectPathKind.One; }
         public static object BoxedPoint() { return new Point(1, 2); }
     }
+
+    public enum ReflectedCallKind { None = 0, One = 1, Two = 2 }
+
+    // Calls that only the reflection wrappers got wrong (CaseReflected*): no
+    // configuration, so the source generator's passes use them.
+    public class ReflectedCalls
+    {
+        // Calls back before it reads its ref and out parameters again.
+        public int Nested(string name, ref string inout, out string result, Action callback)
+        {
+            result = name;
+            inout = name + inout;
+            if (callback != null) callback();
+            result += "-after";
+            return name.Length;
+        }
+
+        public static string NullableInts(params int?[] v) { return string.Join(",", Array.ConvertAll(v, x => x.HasValue ? x.Value.ToString() : "null")); }
+        public static List<string> Strings() { return new List<string> { "a", "b" }; }
+        public static List<int> Ints() { return new List<int> { 1, 2 }; }
+        public static List<LuaTable> Tables() { return new List<LuaTable> { null }; }
+        public static bool IsNull(List<string> l, int i) { return l[i] == null; }
+        public static object GetNullPath(LuaTable t) { return t.GetInPath<object>(null); }
+        public static void SetNullPath(LuaTable t) { t.SetInPath(null, 1); }
+    }
+
+    public class ReflectedNullableEnumDefault
+    {
+        public static string Kind(ReflectedCallKind? kind = ReflectedCallKind.Two) { return kind.HasValue ? kind.Value.ToString() : "null"; }
+    }
 }
