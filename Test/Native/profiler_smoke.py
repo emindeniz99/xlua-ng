@@ -196,6 +196,25 @@ end
     lib.lua_pushcclosure(state, C.cast(full_stack_fn, P), 0)
     assert lib.lua_pcall(state, 0, 0, 0) == 0
     assert (objects["closure"], objects["child"], 5) in full_edges, "no closure edge with a full stack"
+
+    # A walk from the reader of load: the function that is loading has no upvalues
+    # yet, and the walk read them through a null pointer.
+    loading_edges = []
+
+    def walk(L):
+        lib.xlua_report_object_relationship(L, graph_cb(
+            lambda parent, child, kind, key, number, upvalue: loading_edges.append((parent, child, kind))))
+        return 0
+
+    walk_fn = C.CFUNCTYPE(C.c_int, P)(walk)
+    lib.lua_pushcclosure(state, C.cast(walk_fn, P), 0)
+    lib.lua_setglobal(state, b"walk")
+    assert lib.luaL_loadstring(state, b"""
+local parts, n = {"return ", "1"}, 0
+return load(function() n = n + 1 if n == 2 then walk() end return parts[n] end)()
+""") == 0
+    assert lib.lua_pcall(state, 0, 0, 0) == 0
+    assert (objects["closure"], objects["child"], 5) in loading_edges
     print("XLUA_PROFILER_SMOKE_PASS")
 finally:
     lib.lua_close(state)

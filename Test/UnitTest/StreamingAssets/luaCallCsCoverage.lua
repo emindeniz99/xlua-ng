@@ -763,6 +763,47 @@ function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsStopAfterLastInstruction(sel
     CS.Coverage.LuaOptionsApi.StopAfterLastInstruction()
 end
 
+-- LuaEnv calls that fail or come at an unusual time (LifetimeForLuaCallCS.cs).
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeFailedPushes(self)
+    CS.Coverage.Lifetime.FailedPushes()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeDisposeInForEach(self)
+    CS.Coverage.Lifetime.DisposeInForEach()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeLengthErrorInCoroutine(self)
+    CS.Coverage.Lifetime.LengthErrorInCoroutine()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeInterruptedRegistration(self)
+    CS.Coverage.Lifetime.InterruptedRegistration()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeMemoryLimitOutsideCalls(self)
+    CS.Coverage.Lifetime.MemoryLimitOutsideCalls()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeStoppedGet(self)
+    CS.Coverage.Lifetime.StoppedGet()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeCyclicTables(self)
+    CS.Coverage.Lifetime.CyclicTables()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeNestedTables(self)
+    CS.Coverage.Lifetime.NestedTables()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeRecursionThroughCoroutines(self)
+    CS.Coverage.Lifetime.RecursionThroughCoroutines()
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeSharedEnv(self)
+    CS.Coverage.Lifetime.SharedEnv()
+end
+
 -- Overloads whose defaulted calls are ambiguous in C# (Unity 6000.6's
 -- PhysicsScene2D.GetRayIntersection); generated wrappers write the defaults out.
 function CMyTestCaseLuaCallCSCoverage.CaseAmbiguousDefaultsMethod(self)

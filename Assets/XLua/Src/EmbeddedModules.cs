@@ -169,6 +169,8 @@ local traceback = debug and debug.traceback
 local generator_mt = {
     __index = {
         MoveNext = function(self)
+            -- As in C#: false again after the end, and after an error.
+            if coroutine.status(self.co) == 'dead' then return false end
             -- coroutine.resume instead of coroutine.wrap: an error keeps the
             -- generator coroutine's own traceback, which the caller's stack
             -- does not show (Tencent/xLua#1082).
@@ -248,14 +250,25 @@ local function auto_id_map()
     end)
 end
 
+--Only a string gets a traceback: debug.traceback also makes a string of a number and of nil.
+local function on_error(m)
+    return type(m) == 'string' and traceback and traceback(m, 2) or m
+end
+
+local function pack(...)
+    return {n = select('#', ...), ...}
+end
+
 --Unlike xlua.hotfix, this allows calling the original function.
 local function hotfix_ex(cs, field, func)
     assert(type(field) == 'string' and type(func) == 'function', 'invalid argument: #2 string needed, #3 function needed!')
     local function func_after(...)
         xlua.hotfix(cs, field, nil)
-        local ret = {func(...)}
+        -- xpcall: an error of func must not leave the patch off.
+        local ret = pack(xpcall(func, on_error, ...))
         xlua.hotfix(cs, field, func_after)
-        return unpack(ret)
+        if not ret[1] then error(ret[2], 0) end
+        return unpack(ret, 2, ret.n)
     end
     xlua.hotfix(cs, field, func_after)
 end

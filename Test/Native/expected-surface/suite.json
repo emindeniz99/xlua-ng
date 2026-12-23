@@ -707,6 +707,210 @@
    ]
   },
   {
+   "type": "Coverage.Lifetime",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "Count",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::Count(System.Collections.Generic.List`1[System.Int32])"
+     ]
+    },
+    {
+     "name": "CyclicTables",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::CyclicTables()"
+     ]
+    },
+    {
+     "name": "Depth",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::Depth(Coverage.LifetimeTypes.Node)"
+     ]
+    },
+    {
+     "name": "DisposeInForEach",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::DisposeInForEach()"
+     ]
+    },
+    {
+     "name": "FailedPushes",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::FailedPushes()"
+     ]
+    },
+    {
+     "name": "GeneratedDepth",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::GeneratedDepth(Coverage.LifetimeTypes.GeneratedNode)"
+     ]
+    },
+    {
+     "name": "InterruptedRegistration",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::InterruptedRegistration()"
+     ]
+    },
+    {
+     "name": "LengthErrorInCoroutine",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::LengthErrorInCoroutine()"
+     ]
+    },
+    {
+     "name": "MemoryLimitOutsideCalls",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::MemoryLimitOutsideCalls()"
+     ]
+    },
+    {
+     "name": "NestedTables",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::NestedTables()"
+     ]
+    },
+    {
+     "name": "NewItem",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::NewItem()"
+     ]
+    },
+    {
+     "name": "Recurse",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::Recurse()"
+     ]
+    },
+    {
+     "name": "RecursionThroughCoroutines",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::RecursionThroughCoroutines()"
+     ]
+    },
+    {
+     "name": "SharedEnv",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::SharedEnv()"
+     ]
+    },
+    {
+     "name": "StoppedGet",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::StoppedGet()"
+     ]
+    },
+    {
+     "name": "SumOfNodes",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::SumOfNodes(Coverage.LifetimeTypes.GeneratedNode[])"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.GeneratedNode",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.GeneratedNode::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "next",
+    "value"
+   ],
+   "setters": [
+    "next",
+    "value"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.Item",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.Item::.ctor()"
+   ],
+   "methods": [
+    {
+     "name": "Get",
+     "static": false,
+     "overloads": [
+      "Coverage.LifetimeTypes.Item::Get()"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.Item+First",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.Item+First::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Value static readonly"
+   ],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.Item+Second",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.Item+Second::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Value static readonly"
+   ],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
    "type": "Coverage.ListedArrays",
    "kind": "class",
    "constructors": [],
@@ -6621,6 +6825,18 @@
   "Coverage.AssemblyConfiguredTarget <- Coverage.AssemblyConfiguredExtensions::Plus(Coverage.AssemblyConfiguredTarget,System.Int32)"
  ],
  "structs": [
+  {
+   "type": "Coverage.LifetimeTypes.GeneratedNode",
+   "kind": "table",
+   "pushed": false,
+   "flag": 0,
+   "size": -1,
+   "fields": [
+    "value System.Int32",
+    "next Coverage.LifetimeTypes.GeneratedNode"
+   ],
+   "groups": []
+  },
   {
    "type": "Coverage.MultiListedPair",
    "kind": "value",

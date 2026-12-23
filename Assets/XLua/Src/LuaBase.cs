@@ -102,6 +102,13 @@ namespace XLua
 #if THREAD_SAFE || HOTFIX_ENABLE
                         lock (luaEnv.luaEnvLock)
                         {
+                            if (disposed)
+                            {
+                                return; // by another thread
+                            }
+                            // Set under the lock: another thread's call that waits for it
+                            // must not use the released reference.
+                            disposed = true;
 #endif
                             // After LuaEnv.Dispose (another OnDestroy, often when play mode
                             // exits) lua_close has already released the reference.
@@ -152,13 +159,20 @@ namespace XLua
 
         public override int GetHashCode()
         {
-            var L = State;
-            LuaAPI.lua_getref(L, luaReference);
-            var pointer = LuaAPI.lua_topointer(L, -1);
-            LuaAPI.lua_pop(L, 1);
-            // Not ToInt32(): it throws OverflowException for an address above 2^31 in a 64-bit
-            // .NET Framework process. Mono and IL2CPP give the same value for both.
-            return pointer.GetHashCode();
+#if THREAD_SAFE || HOTFIX_ENABLE
+            lock (luaEnv.luaEnvLock)
+            {
+#endif
+                var L = State;
+                LuaAPI.lua_getref(L, luaReference);
+                var pointer = LuaAPI.lua_topointer(L, -1);
+                LuaAPI.lua_pop(L, 1);
+                // Not ToInt32(): it throws OverflowException for an address above 2^31 in a 64-bit
+                // .NET Framework process. Mono and IL2CPP give the same value for both.
+                return pointer.GetHashCode();
+#if THREAD_SAFE || HOTFIX_ENABLE
+            }
+#endif
         }
 
         // Pushes the object onto L, a state of env that the caller already
@@ -167,11 +181,18 @@ namespace XLua
         // (owner decision of 2026-12-23).
         internal virtual void push(RealStatePtr L, LuaEnv env)
         {
+            CheckPushable(env);
+            LuaAPI.lua_getref(L, luaReference);
+        }
+
+        // What push checks, for a caller that puts other values on the stack
+        // before it: they would stay there when push throws.
+        internal void CheckPushable(LuaEnv env)
+        {
             if (disposed || luaEnv != env)
             {
                 ThrowNotPushable();
             }
-            LuaAPI.lua_getref(L, luaReference);
         }
     }
 }

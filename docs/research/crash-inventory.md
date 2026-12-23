@@ -6,6 +6,9 @@ API calls that raise outside a protected call, thread misuse. For each: how it
 fails, its status, a reproduction where one is cheap, the cost of a fix and a
 proposal. The fixes made with this note are listed at the end.
 
+Seven more, found on 2026-12-23 with random sequences of calls, are in
+[2026-12-23-lifetime-hunt.md](2026-12-23-lifetime-hunt.md).
+
 Marks: [C] confirmed here by a test, a reproduction or the code at the cited
 line; [S] from a secondary source (another note, an upstream report); [U]
 unconfirmed (inferred from the code, not observed).

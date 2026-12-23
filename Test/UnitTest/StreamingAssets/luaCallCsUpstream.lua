@@ -373,6 +373,61 @@ function CMyTestCaseLuaCallCSUpstream.CaseGeneratorErrorKeepsTraceback(self)
     ASSERT_EQ(err3 == value, true)
 end
 
+-- MoveNext after the end of an xlua.util.cs_generator raised "cannot resume dead
+-- coroutine"; a C# enumerator returns false again.
+function CMyTestCaseLuaCallCSUpstream.CaseGeneratorAfterTheEnd(self)
+    local ok, util = pcall(require, 'xlua.util')
+    if not ok then return end -- XLUA_NO_UTIL
+    local g = util.cs_generator(function() coroutine.yield(1) end)
+    ASSERT_EQ(g:MoveNext(), true)
+    for i = 1, 3 do
+        ASSERT_EQ(g:MoveNext(), false)
+        ASSERT_EQ(g.Current, nil)
+    end
+    g:Reset()
+    ASSERT_EQ(g:MoveNext(), true)
+    local failing = util.cs_generator(function() error("boom") end)
+    ASSERT_EQ(pcall(failing.MoveNext, failing), false)
+    ASSERT_EQ(failing:MoveNext(), false)
+end
+
+-- xlua.util.hotfix_ex takes the patch off while the Lua function runs, so that the
+-- function can call the original method. An error of the function left it off, and
+-- C# ran the original from then on.
+function CMyTestCaseLuaCallCSUpstream.CaseHotfixExKeepsPatchAfterError(self)
+    local ok, util = pcall(require, 'xlua.util')
+    if not ok then return end -- XLUA_NO_UTIL
+    local patch, hotfix = nil, xlua.hotfix
+    rawset(xlua, 'hotfix', function(cs, field, func) patch = func end)
+    local value, during = {}, "not run"
+    local function run()
+        util.hotfix_ex({}, 'Method', function(what, ...)
+            during = patch
+            if what then error(what, what == 17 and 0 or 1) end -- 0: LuaJIT puts the position before a number too
+            return ...
+        end)
+        local installed = patch
+        local ok1, err = pcall(patch, "boom")
+        ASSERT_EQ(ok1, false)
+        ASSERT_EQ(string.find(err, "boom", 1, true) ~= nil, true)
+        ASSERT_EQ(during, nil)
+        ASSERT_EQ(patch == installed, true)
+        local ok2, err2 = pcall(patch, value)
+        ASSERT_EQ(ok2, false)
+        ASSERT_EQ(err2 == value, true)
+        local ok4, err4 = pcall(patch, 17)
+        ASSERT_EQ(ok4, false)
+        ASSERT_EQ(err4, 17) -- a number stays a number
+        ASSERT_EQ(patch == installed, true)
+        ASSERT_EQ(select('#', patch(nil, 1, nil, 3, nil)), 4)
+        ASSERT_EQ(select(3, patch(nil, 1, nil, 3, nil)), 3)
+        ASSERT_EQ(patch == installed, true)
+    end
+    local ok3, failure = pcall(run)
+    rawset(xlua, 'hotfix', hotfix)
+    if not ok3 then error(failure, 0) end
+end
+
 -- Collects mismatches so that one case reports all of them.
 local function upstreamFailures()
     local failures = {}

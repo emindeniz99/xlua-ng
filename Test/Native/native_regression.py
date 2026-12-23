@@ -2157,6 +2157,40 @@ def check_close_running_coroutine(state):
     assert returned == [(LUA_ERRRUN, b"cannot close self when non-yieldable")], returned
 
 
+def check_gc_while_closing(state):
+    """A finalizer that runs a collection while lua_close runs the finalizers. Lua 5.3.6
+    never returned when the state closed in the middle of a collection cycle with another
+    finalizer pending (build/LUA_PATCHES.md). An alarm ends the process if it hangs."""
+    import signal
+    newstate = lib.luaL_newstate
+    for collect in [b"collectgarbage()", b"collectgarbage('step')", b"collectgarbage('step', 100)"]:
+        for steps in range(8):
+            L = newstate()
+            lib.luaopen_xlua(L)
+            run(L, """
+                closed = 0
+                local big = {}
+                for i = 1, 5000 do big[i] = {} end
+                collectgarbage()
+                local function gc() %s end
+                keep = big
+                for i = 1, 3 do
+                    if newproxy then
+                        big[i] = newproxy(true)
+                        getmetatable(big[i]).__gc = gc
+                    else
+                        big[i] = setmetatable({}, {__gc = gc})
+                    end
+                end
+                for i = 1, %d do collectgarbage('step') end
+            """ % (collect.decode(), steps))
+            if hasattr(signal, "alarm"):
+                signal.alarm(60)
+            lib.lua_close(L)
+            if hasattr(signal, "alarm"):
+                signal.alarm(0)
+
+
 def check_generational_shrink(state):
     """The generational collector of Lua 5.5.1 shifted a negative byte count when the
     memory in use had fallen since the last major collection, undefined behaviour that
@@ -2260,6 +2294,19 @@ def check_csharp_functions(state):
         lib.lua_pushstring(L, b"error object from C#")
         return lib.xlua_csharp_error(L)
 
+    # The same errors with the 20 slots of a C function (LUA_MINSTACK) in use, as C# leaves
+    # them that fails deep in nested tables. The error had no room; Lua's API checks abort.
+    def fail_str_full(L):
+        for i in range(20):
+            lib.xlua_pushinteger(L, i)
+        return lib.xlua_csharp_str_error(L, b"str error on a full stack")
+
+    def fail_full(L):
+        for i in range(19):
+            lib.xlua_pushinteger(L, i)
+        lib.lua_pushstring(L, b"error object on a full stack")
+        return lib.xlua_csharp_error(L)
+
     def upvalue(L):
         # xlua_upvalueindex(1) is the first upvalue after the C function and the error flag.
         lib.lua_pushvalue(L, lib.xlua_upvalueindex(1))
@@ -2268,8 +2315,8 @@ def check_csharp_functions(state):
     def none(L):
         return 0
 
-    callbacks = [CSFunction(f) for f in (twice, fail_str, fail, upvalue, none)]
-    for name, fn in zip([b"twice", b"fail_str", b"fail", None, b"none"], callbacks):
+    callbacks = [CSFunction(f) for f in (twice, fail_str, fail, upvalue, none, fail_str_full, fail_full)]
+    for name, fn in zip([b"twice", b"fail_str", b"fail", None, b"none", b"fail_str_full", b"fail_full"], callbacks):
         if name is None:
             continue
         lib.xlua_push_csharp_function(state, C.cast(fn, P), 0)
@@ -2288,6 +2335,8 @@ end
 assert(twice(21) == 42)
 raises("str error from C#", fail_str)
 raises("error object from C#", fail)
+raises("str error on a full stack", fail_str_full)
+raises("error object on a full stack", fail_full)
 assert(twice(2) == 4)  -- the error flag was reset
 assert(upvalue() == "first upvalue")
 raises("g_csharp_wrapper_caller not set", wrapper)
@@ -2403,6 +2452,47 @@ collectgarbage()
     del callbacks, caller
 
 
+def check_csharp_resumes_coroutine(state):
+    if is_luajit(state) or not hasattr(lib, "lua_resume"):
+        return
+    # C# that runs a coroutine without naming the thread that resumes it: the coroutine
+    # counts its nested C calls from zero, below the main thread, which keeps its count.
+    for name, args, res in [("lua_newthread", [P], P), ("lua_xmove", [P, P, C.c_int], None),
+                            ("lua_pushvalue", [P, C.c_int], None), ("lua_resume", None, C.c_int),
+                            ("xlua_push_csharp_function", [P, P, C.c_int], None)]:
+        getattr(lib, name).argtypes = args
+        getattr(lib, name).restype = res
+    results = [] if lua_version(state) == "Lua 5.3" else [C.byref(C.c_int())]
+
+    def resume_alone(L):
+        co = lib.lua_newthread(L)
+        lib.lua_pushvalue(L, 1)
+        lib.lua_xmove(L, co, 1)
+        assert lib.lua_resume(P(co), None, 0, *results) == 0
+        lib.lua_xmove(co, L, 1)
+        return 1
+
+    def answer(L):
+        lib.xlua_pushinteger(L, 42)
+        return 1
+
+    callbacks = [CSFunction(resume_alone), CSFunction(answer)]
+    for name, fn in zip([b"resume_alone", b"answer"], callbacks):
+        lib.xlua_push_csharp_function(state, C.cast(fn, P), 0)
+        lib.lua_setglobal(state, name)
+    run(state, """
+local function nest(depth) if depth == 0 then return resume_alone(answer) end return select(2, pcall(nest, depth - 1)) end
+for depth = 0, 50, 10 do assert(nest(depth) == 42) end
+local depth = 0
+local function recurse() depth = depth + 1 return (select(2, pcall(recurse))) end
+recurse()
+assert(depth > 150 and depth < 250, depth)  -- the main thread's own count still ends it
+resume_alone, answer = nil
+collectgarbage()
+""")
+    del callbacks
+
+
 def check_csharp_wrapper_error(state):
     # A GEN_CODE_MINIMIZE wrapper (xlua_push_csharp_wrapper) whose generated
     # code reports an error, as the generated wrappers do with
@@ -2498,6 +2588,23 @@ end
 -- PUC Lua reports the tail call as such, LuaJIT as a call; one return each.
 local expected = jit and "call, return, call, return" or "call, return, tail call, return"
 assert(table.concat(seen, ", ") == expected, table.concat(seen, ", "))
+""")
+
+
+def check_hook_end_in_coroutine(state):
+    # Lua 5.x copies the hook to a coroutine that is made while the profiler runs, and
+    # xlua.sethook(nil) clears it on the thread that calls it only: the coroutine's next
+    # call then raised "attempt to call a nil value (hook '?')".
+    run(state, """
+local events = 0
+xlua.sethook(function() events = events + 1 end)
+local co = coroutine.create(function(f) coroutine.yield(f()) return f() end)
+assert(select(2, coroutine.resume(co, function() return 1 end)) == 1)
+xlua.sethook(nil)
+local before = events
+local ok, result = coroutine.resume(co)
+assert(ok and result == 1, result)
+assert(events == before and debug.gethook(co) == nil)
 """)
 
 
@@ -3552,6 +3659,17 @@ assert(finalizer_runs == 20, finalizer_runs)
 assert(collectgarbage("isrunning"))
 """)
         assert len(taken) == 20 and all(status == 0 for status, _ in taken), [st for st, _ in taken]
+        # In the reader of load: the function that is loading has no upvalues yet.
+        run(s, """
+local parts, n = {"return ", "1"}, 0
+local f = load(function()
+    n = n + 1
+    if n == 2 then snap() end
+    return parts[n]
+end)
+assert(f() == 1)
+""")
+        assert taken.pop()[0] == 0
         # The object being finalized is the finalizer's argument, so the walk reaches it.
         assert all(any(e["kind"] == SNAP_LOCAL and snap.key(e).startswith("o @") for e in snap.edges)
                    for _, snap in taken)
@@ -4527,7 +4645,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

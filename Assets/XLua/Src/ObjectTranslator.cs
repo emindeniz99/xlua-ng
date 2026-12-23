@@ -128,12 +128,42 @@ namespace XLua
             interfaceBridgeCreators.Add(type, creator);
         }
 
+        // The types whose metatable is made: true, or false when an error ended it.
         Dictionary<Type, bool> loaded_types = new Dictionary<Type, bool>();
         public bool TryDelayWrapLoader(RealStatePtr L, Type type)
         {
-            if (loaded_types.ContainsKey(type)) return true;
-            loaded_types.Add(type, true);
+            bool loaded;
+            bool again = loaded_types.TryGetValue(type, out loaded);
+            if (again && loaded) return true;
+            loaded_types[type] = true;
 
+            int top = LuaAPI.lua_gettop(L);
+            Action<RealStatePtr> delayed;
+            delayWrap.TryGetValue(type, out delayed);
+            try
+            {
+                loadType(L, type, again);
+            }
+            catch
+            {
+                // The registration runs Lua code (CS.<namespace> lookups), which a limit,
+                // Interrupt or a hook's error can stop. The next use registers the type
+                // again, in the same metatable; before, it stayed without members.
+                LuaAPI.lua_settop(L, top);
+                loaded_types[type] = false;
+                if (delayed != null)
+                {
+                    delayWrap[type] = delayed;
+                }
+                typeIdMap.Remove(type);
+                lastTypeIdType = null;
+                throw;
+            }
+            return true;
+        }
+
+        void loadType(RealStatePtr L, Type type, bool again)
+        {
             Utils.EnsureStack(L, Utils.RegisterStack);
             LuaAPI.luaL_newmetatable(L, Utils.MetatableKey(type)); //Create the metatable first; loading may need it.
             LuaAPI.lua_pop(L, 1);
@@ -173,7 +203,8 @@ namespace XLua
                 {
                     Type wrap = ce.EmitTypeWrap(type);
                     MethodInfo method = wrap.GetMethod("__Register", BindingFlags.Static | BindingFlags.Public);
-                    method.Invoke(null, new object[] { L });
+                    // Not method.Invoke, which would wrap a limit's exception in TargetInvocationException.
+                    ((Action<RealStatePtr>)Delegate.CreateDelegate(typeof(Action<RealStatePtr>), method))(L);
                 }
                 else
                 {
@@ -205,9 +236,12 @@ namespace XLua
                     continue;
                 }
                 GetTypeId(L, nested_type);
+                if (again)
+                {
+                    // Registered before an error stopped the outer type, whose class table is new now.
+                    Utils.AttachNestedType(L, nested_type);
+                }
             }
-            
-            return true;
         }
         
         public void Alias(Type type, string alias)
@@ -716,13 +750,14 @@ namespace XLua
                 int referenced = LuaAPI.xlua_tointeger(L, -1);
                 LuaAPI.lua_pop(L, 1);
 
-                if (delegate_bridges[referenced].IsAlive)
+                // Read once: a collection can take the bridge between two reads.
+                DelegateBridgeBase exist_bridge = delegate_bridges[referenced].Target as DelegateBridgeBase;
+                if (exist_bridge != null)
                 {
                     if (delegateType == null)
                     {
-                        return delegate_bridges[referenced].Target;
+                        return exist_bridge;
                     }
-                    DelegateBridgeBase exist_bridge = delegate_bridges[referenced].Target as DelegateBridgeBase;
                     Delegate exist_delegate;
                     if (exist_bridge.TryGetDelegate(delegateType, out exist_delegate))
                     {
@@ -1734,7 +1769,7 @@ namespace XLua
         }
 
         // The type and id of getTypeId's last lookup that found the type in typeIdMap,
-        // whose entries are never replaced or removed. Pushing new objects of one type
+        // whose entries are only removed when a registration fails. Pushing new objects of one type
         // in a row then skips the lookup: Dictionary<Type, int> hashes and compares Type
         // objects through their virtual GetHashCode and Equals, 14% of a new object's
         // time in a profile on the xlua16k emulator (2026-10-29).
@@ -1774,7 +1809,9 @@ namespace XLua
                 aliasCfg.TryGetValue(type, out alias_type);
                 LuaAPI.luaL_getmetatable(L, Utils.MetatableKey(alias_type == null ? type : alias_type));
 
-                if (LuaAPI.lua_isnil(L, -1)) //no meta yet, try to use reflection meta
+                bool loaded;
+                if (LuaAPI.lua_isnil(L, -1) //no meta yet, try to use reflection meta
+                    || (loaded_types.TryGetValue(alias_type == null ? type : alias_type, out loaded) && !loaded))
                 {
                     LuaAPI.lua_pop(L, 1);
 

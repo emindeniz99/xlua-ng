@@ -99,6 +99,10 @@ namespace XLua
 		public static bool LoadField(RealStatePtr L, int idx, string field_name)
 		{
 			idx = idx > 0 ? idx : LuaAPI.lua_gettop(L) + idx + 1;// abs of index
+			if (idx > UncheckedPushes)
+			{
+				EnsureStack(L, 1); // tables in tables: each level keeps its value on the stack
+			}
 			LuaAPI.xlua_pushasciistring(L, field_name);
 			LuaAPI.lua_rawget(L, idx);
 			return !LuaAPI.lua_isnil(L, -1);
@@ -2414,6 +2418,7 @@ namespace XLua
 				{
 					var err = LuaAPI.lua_tostring(L, -1);
 					LuaAPI.lua_settop(L, oldTop);
+					ObjectTranslatorPool.Instance.Find(L).luaEnv.ThrowIfStopped(err);
 					throw new Exception("SetCSTable for [" + type + "] error: " + err);
 				}
 				if (LuaAPI.lua_isnil(L, -1))
@@ -2443,6 +2448,21 @@ namespace XLua
 			LuaAPI.lua_pushvalue(L, cls_table);
 			LuaAPI.lua_rawset(L, -3);
 			LuaAPI.lua_pop(L, 1);
+		}
+
+		// Puts the class table of a registered type, if it has one, in the class table
+		// that its outer type has now.
+		internal static void AttachNestedType(RealStatePtr L, Type type)
+		{
+			LuaAPI.xlua_pushasciistring(L, LuaEnv.CSHARP_NAMESPACE);
+			LuaAPI.lua_rawget(L, LuaIndexes.LUA_REGISTRYINDEX);
+			ObjectTranslatorPool.Instance.Find(L).PushAny(L, type);
+			LuaAPI.lua_rawget(L, -2);
+			if (LuaAPI.lua_istable(L, -1))
+			{
+				SetCSTable(L, type, -1);
+			}
+			LuaAPI.lua_pop(L, 2);
 		}
 
 		public const string LuaIndexsFieldName = "LuaIndexs";

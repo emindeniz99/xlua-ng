@@ -264,6 +264,7 @@ namespace XLua
             {
 #endif
                 var L = State;
+                env.CheckPushable(luaEnv);
                 int oldTop = LuaAPI.lua_gettop(L);
                 push(L, luaEnv);
                 env.push(L, luaEnv);

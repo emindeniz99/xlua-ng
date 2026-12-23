@@ -980,6 +980,10 @@ static void entersweep (lua_State *L) {
 void luaC_freeallobjects (lua_State *L) {
   global_State *g = G(L);
   separatetobefnz(g, 1);  /* separate all objects with finalizers */
+  /* xlua-ng: as 'atomic' does after the same call. The last cycle left 0, and a
+     finalizer that ran a collection then never ended: 'runafewfinalizers' called
+     none, and GCScallfin waits until there are none left. */
+  g->gcfinnum = 1;
   lua_assert(g->finobj == NULL);
   callallpendingfinalizers(L);
   lua_assert(g->tobefnz == NULL);

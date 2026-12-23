@@ -650,11 +650,15 @@ LUA_API int xlua_core_set_limits(lua_State *L, int64_t instructions, int64_t tim
 		return 0;
 	}
 	if (!xc->stop_messages) {
+		int unprotected = xc->unprotected, status;
 		if (!lua_checkstack(L, 1)) {  /* the body; its error object takes the body's slot */
 			return XLUA_ERRMEM;
 		}
 		lua_pushcfunction(L, stop_messages_body);
-		if (lua_pcallk(L, 0, 0, 0, 0, NULL) != LUA_OK) {
+		xc->unprotected = 0;
+		status = lua_pcallk(L, 0, 0, 0, 0, NULL);
+		xc->unprotected = unprotected;
+		if (status != LUA_OK) {
 			lua_pop(L, 1);
 			return XLUA_ERRMEM;
 		}
