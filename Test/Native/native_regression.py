@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1862,6 +1862,87 @@ def check_read_closed_file(state):
                 local ok, err = pcall(next)
                 assert(not ok and err:find("file is already closed", 1, true), err)
             """ % str(name).replace("\\", "/"))
+
+
+def check_inspect_thread(state):
+    """A finalizer that ends another coroutine while debug.getinfo or debug.traceback
+    reads it: the names and the source they still had to copy were freed (upstream
+    8bbc4863, build/LUA_PATCHES.md). The collector does not run finalizers while they
+    look at another coroutine, and runs again afterwards, also after an error. The
+    answer is the one for the coroutine before or after the finalizer."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            local co, ended
+            local dying = {__gc = function()
+                ended = true
+                if coroutine.close then
+                    coroutine.close(co)
+                    arm(1)  -- an emergency collection frees the function
+                else
+                    coroutine.resume(co)
+                    collectgarbage()
+                end
+            end}
+            local function new(line)
+                local source = "=" .. ("s"):rep(300) .. line
+                return coroutine.create(assert(load("local function " .. ("n"):rep(200)
+                    .. "() coroutine.yield() end " .. ("n"):rep(200) .. "()", source)))
+            end
+            local function info(what) return debug.getinfo(co, 1, what) or {} end
+            local calls = {
+                source = function() return info("S").source end,
+                name = function() return info("n").name end,
+                func = function() return type(info("f").func) end,
+                activelines = function() return type(info("L").activelines) end,
+                traceback = function() return (debug.traceback(co, "m")) end,
+            }
+            for what, call in pairs(calls) do
+                co = new(1)
+                assert(coroutine.resume(co))
+                local want = call()
+                assert(coroutine.resume(co))
+                local dead = call()
+                co = nil
+                collect_ready()
+                co = new(1)
+                assert(coroutine.resume(co))
+                ended = false
+                setmetatable({}, dying)
+                collect_next()
+                local ok, got = pcall(call)
+                disarm()
+                assert(ok, what .. ": " .. tostring(got))
+                assert(got == want or got == dead, what .. " read a coroutine that a finalizer had ended")
+                assert(collectgarbage("isrunning"), what)
+                collectgarbage()
+                assert(ended, what)
+            end
+            collect_ready()
+            collectgarbage("restart")
+            co = new(1)
+            coroutine.resume(co)
+            for _, f in ipairs({
+                function() return debug.getinfo(co, 1, "?") end,
+                function() return debug.getinfo(co, {}) end,
+                function() return debug.getlocal(co, 1000, 1) end,
+                function() return debug.setlocal(co, 1000, 1, 0) end,
+                function() return debug.traceback(co, "m", {}) end,
+            }) do
+                assert(not pcall(f))
+                assert(collectgarbage("isrunning"))
+            end
+            -- A collector that a script stopped stays stopped.
+            collectgarbage("stop")
+            assert(debug.getinfo(co, 1, "S") and debug.traceback(co))
+            debug.sethook(co, print, "c")
+            assert(debug.gethook(co) == print and debug.gethook() == nil)
+            assert(not collectgarbage("isrunning"))
+            collectgarbage("restart")
+            local me = coroutine.running()
+            assert(debug.getinfo(me, 1, "l").currentline == debug.getinfo(1, "l").currentline)
+        """)
 
 
 def check_csharp_functions(state):
@@ -4152,7 +4233,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
