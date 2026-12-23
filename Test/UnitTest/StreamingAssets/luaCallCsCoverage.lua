@@ -763,6 +763,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsStopAfterLastInstruction(sel
     CS.Coverage.LuaOptionsApi.StopAfterLastInstruction()
 end
 
+-- LuaEnv calls that fail or come at an unusual time (LifetimeForLuaCallCS.cs).
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeFailedPushes(self)
+    CS.Coverage.Lifetime.FailedPushes()
+end
+
 -- Overloads whose defaulted calls are ambiguous in C# (Unity 6000.6's
 -- PhysicsScene2D.GetRayIntersection); generated wrappers write the defaults out.
 function CMyTestCaseLuaCallCSCoverage.CaseAmbiguousDefaultsMethod(self)

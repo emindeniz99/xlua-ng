@@ -737,6 +737,10 @@ namespace XLua
                     throw new InvalidOperationException(typeof(T).Name + " is not a delegate type nor LuaFunction");
                 }
                 var _L = L;
+                if (env != null)
+                {
+                    env.CheckPushable(this);
+                }
                 int oldTop = LuaAPI.lua_gettop(_L);
 
                 if (LuaAPI.xluaL_loadbuffer(_L, chunk, chunk.Length, chunkName) != 0)
@@ -748,10 +752,15 @@ namespace XLua
                     LuaAPI.lua_setfenv(_L, -2);
                 }
 
-                T result = (T)translator.GetObject(_L, -1, typeof(T));
-                LuaAPI.lua_settop(_L, oldTop);
-
-                return result;
+                try
+                {
+                    return (T)translator.GetObject(_L, -1, typeof(T));
+                }
+                finally
+                {
+                    // Also when the conversion throws, e.g. for a type not in CSharpCallLua.
+                    LuaAPI.lua_settop(_L, oldTop);
+                }
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -775,6 +784,10 @@ namespace XLua
             {
 #endif
                 var _L = L;
+                if (env != null)
+                {
+                    env.CheckPushable(this);
+                }
                 int oldTop = LuaAPI.lua_gettop(_L);
                 int errFunc = LuaAPI.load_error_func(_L, errorFuncRef);
                 if (LuaAPI.xluaL_loadbuffer(_L, chunk, chunk.Length, chunkName) == 0)

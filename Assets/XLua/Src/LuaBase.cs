@@ -167,11 +167,18 @@ namespace XLua
         // (owner decision of 2026-12-23).
         internal virtual void push(RealStatePtr L, LuaEnv env)
         {
+            CheckPushable(env);
+            LuaAPI.lua_getref(L, luaReference);
+        }
+
+        // What push checks, for a caller that puts other values on the stack
+        // before it: they would stay there when push throws.
+        internal void CheckPushable(LuaEnv env)
+        {
             if (disposed || luaEnv != env)
             {
                 ThrowNotPushable();
             }
-            LuaAPI.lua_getref(L, luaReference);
         }
     }
 }

@@ -707,6 +707,27 @@
    ]
   },
   {
+   "type": "Coverage.Lifetime",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "FailedPushes",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::FailedPushes()"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
    "type": "Coverage.ListedArrays",
    "kind": "class",
    "constructors": [],

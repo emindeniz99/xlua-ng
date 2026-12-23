@@ -291,7 +291,16 @@ namespace XLua
 #endif
                 {
                     translator.PushByType(L, key);
-                    translator.PushByType(L, value);
+                    try
+                    {
+                        translator.PushByType(L, value);
+                    }
+                    catch
+                    {
+                        // A value that cannot be pushed: take the key off the stack.
+                        LuaAPI.lua_pop(L, 1);
+                        throw;
+                    }
                     status = LuaAPI.xlua_getref_set(L, luaReference, out oldTop);
                 }
 
@@ -563,6 +572,7 @@ namespace XLua
             {
 #endif
                 var L = State;
+                metaTable.CheckPushable(luaEnv);
                 push(L, luaEnv);
                 metaTable.push(L, luaEnv);
                 LuaAPI.lua_setmetatable(L, -2);
