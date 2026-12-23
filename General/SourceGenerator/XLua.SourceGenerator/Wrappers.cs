@@ -769,6 +769,7 @@ namespace XLua.SourceGenerator
                 var cls = p.ConstraintTypes.FirstOrDefault(x => x.TypeKind == TypeKind.Class);
                 return cls ?? t;
             }
+            if (t is IDynamicTypeSymbol) return c.ObjectType; // Names.Cs
             if (t is IArrayTypeSymbol a)
             {
                 var element = Effective(a.ElementType, c);
@@ -1034,6 +1035,7 @@ namespace XLua.SourceGenerator
         static string Push(ITypeSymbol t, string variable, Compilation c)
         {
             var e = Effective(t, c);
+            if (t is IDynamicTypeSymbol) variable = "(object)(" + variable + ")"; // Names.Cs
             string push;
             if (FixPush.TryGetValue(Names.Clr(e), out push)) return push + "(L, " + variable + ")";
             // TemplateCommon genPushAndUpdateTypes: without boxing (Structs.cs).

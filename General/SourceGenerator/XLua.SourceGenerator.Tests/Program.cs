@@ -1840,6 +1840,21 @@ namespace Game
             Assert.True(Overloads(player, name, false).Length > 0, name + " is bound");
     }
 
+    // dynamic is object to Lua: the wrappers and bridges compile without the
+    // runtime binder of Microsoft.CSharp.
+    public static void DynamicIsObject()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    [LuaCallCSharp] public class Player { public dynamic F(dynamic a, List<dynamic> b) { return a; } public dynamic P { get; set; } public dynamic Field; }
+    [CSharpCallLua] public delegate dynamic D(dynamic a, ref dynamic b);
+}");
+        Assert.Compiles(run);
+        // A type argument can stay dynamic: it makes no call a dynamic one.
+        Assert.True(!Text(run).Replace("<dynamic>", "").Contains("dynamic"), "no dynamic in the generated code");
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,

@@ -138,8 +138,11 @@ namespace XLua.SourceGenerator
         }
 
         // C# for a type in a declaration or an expression, qualified with global::.
+        // dynamic is written object: a dynamic local makes every call that takes
+        // it a dynamic one, which needs Microsoft.CSharp.dll and fails on IL2CPP.
         public static string Cs(ITypeSymbol type)
         {
+            if (type is IDynamicTypeSymbol) return "object";
             return type.ToDisplayString(TypeofFormat);
         }
 
