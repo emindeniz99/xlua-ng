@@ -1744,6 +1744,66 @@ namespace Game
         Assert.True(Overloads(player, "Convert", false).Length == 0, "Convert left out");
     }
 
+    static string Text(Run run)
+    {
+        return string.Join("\n", run.Result.GeneratedSources.Select(s => s.SourceText.ToString()));
+    }
+
+    static void Contains(string text, string part)
+    {
+        Assert.True(text.Contains(part), "no <" + part + "> in:\n" + text);
+    }
+
+    // The call in a wrapper binds the overload that was chosen for the
+    // arguments, where C#'s own choice for them would be another one: it does
+    // not see an override next to a new overload (F(int) and F(long)), prefers
+    // F(int) to F(in int), and leaves the choice between methods with defaults
+    // to the caller (CS0121).
+    public static void CallsBindTheChosenOverload()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    public class Base { public virtual int F(int x, int n = 1) { return 1; } public virtual int G(int x) { return 1; }
+        public virtual int Text(string s = """") { return 1; } public int Text(DayOfWeek d = 0) { return 1; } }
+    [LuaCallCSharp] public class Derived : Base
+    {
+        public override int F(int x, int n = 2) { return 2; }
+        public long F(long x) { return 3; }
+        public override int G(int x) { return 2; }
+        public int G(string x) { return 3; }
+        public override int Text(string s = """") { return 2; }
+        public string Text<A>(A a) where A : Base { return null; }
+        public int In(in int x) { return 1; }
+        public string In(int x) { return null; }
+        public int Same(int x) { return 1; }
+        public string Same(int x, int n = 5) { return null; }
+        public int Rest(DayOfWeek x = DayOfWeek.Friday) { return 1; }
+        public string Rest(double x = 2, params int[] rest) { return null; }
+        public int T<A>(A a) where A : Base { return 1; }
+        public string T(Base a) { return null; }
+        public int U(Base a, int n = 3) { return 1; }
+        public string U<A>(A a) where A : Base { return null; }
+    }
+    [LuaCallCSharp] public static class Ext
+    {
+        public static int E(this Derived d, int x, int n = 1) { return 1; }
+        public static string E(this Derived d, int x, string s = ""s"") { return null; }
+    }
+}");
+        Assert.Compiles(run);
+        string text = Text(run);
+        Contains(text, "((global::Game.Base)gen_to_be_invoked).F(_x, (int)(2));");
+        Contains(text, "gen_to_be_invoked.G(_x);");
+        Contains(text, "((global::Game.Base)gen_to_be_invoked).Text((string)(\"\"));");
+        Contains(text, "gen_to_be_invoked.In(in _x);");
+        Contains(text, "gen_to_be_invoked.Same(_x, (int)(5));");
+        Contains(text, "gen_to_be_invoked.Rest((double)(2D), new int[] { });");
+        Contains(text, "gen_to_be_invoked.T<global::Game.Base>(_a);");
+        Contains(text, "gen_to_be_invoked.U(_a, (int)(3));");
+        Contains(text, "global::Game.Ext.E(gen_to_be_invoked, _x, (string)(\"s\"));");
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,
