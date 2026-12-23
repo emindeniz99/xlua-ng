@@ -142,9 +142,9 @@ Summary: 49 current, 30 behind, 4 EOL, 1 deprecated, 14 unknown (98 components).
 
 | Name | Version in repo | Where | License | Upstream | Latest (checked 2026-10-15) | Status | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| @astrojs/markdown-remark | 7.3.2 | `docs/source/package.json` (dependencies) | MIT | <https://www.npmjs.com/package/@astrojs/markdown-remark> | 7.3.3 | behind |  |
-| @astrojs/starlight | 0.42.6 | `docs/source/package.json` (dependencies) | MIT | <https://www.npmjs.com/package/@astrojs/starlight> | 0.42.6 | current |  |
-| astro | 7.3.8 | `docs/source/package.json` (dependencies) | MIT | <https://www.npmjs.com/package/astro> | 7.4.0 | behind |  |
+| @astrojs/markdown-remark | 7.4.0 | `docs/source/package.json` (dependencies) | MIT | <https://www.npmjs.com/package/@astrojs/markdown-remark> | 7.4.0 | current |  |
+| @astrojs/starlight | 0.43.3 | `docs/source/package.json` (dependencies) | MIT | <https://www.npmjs.com/package/@astrojs/starlight> | 0.43.4 | behind |  |
+| astro | 7.5.2 | `docs/source/package.json` (dependencies) | MIT | <https://www.npmjs.com/package/astro> | 7.5.3 | behind |  |
 
 ## First-party code (not dependencies)
 
