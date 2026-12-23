@@ -112,7 +112,7 @@ namespace XLua.SourceGenerator
             public void Add(ITypeSymbol t, int flag)
             {
                 var named = t as INamedTypeSymbol;
-                if (named == null || Names.IsOpen(named) || !Names.IsPublic(named) || !Seen.Add(Names.Clr(named))) return;
+                if (named == null || Names.IsOpen(named) || !Names.IsPublic(named) || IsLongEnum(named) || !Seen.Add(Names.Clr(named))) return;
                 Types.Add(new KeyValuePair<INamedTypeSymbol, int>(named, flag));
             }
 
@@ -123,6 +123,15 @@ namespace XLua.SourceGenerator
                 if (!Additional.TryGetValue(key, out set)) Additional.Add(key, set = new HashSet<string>());
                 set.UnionWith(names);
             }
+        }
+
+        // An enum whose values need 64 bits. The generated pushers keep an enum
+        // value as an int (CopyByValue, the enum cache's key), so these go through
+        // ObjectTranslator's general Push and Get, which box them.
+        static bool IsLongEnum(INamedTypeSymbol t)
+        {
+            var underlying = t.EnumUnderlyingType;
+            return underlying != null && (underlying.SpecialType == SpecialType.System_Int64 || underlying.SpecialType == SpecialType.System_UInt64);
         }
 
         static bool IsXLuaAttribute(AttributeData a, string name)
@@ -306,7 +315,7 @@ namespace XLua.SourceGenerator
 
             var set = new StructSet();
             var gc = cfg.Types.Select(kv => Describe(kv.Key, kv.Value, cfg)).ToList();
-            var enums = luaCallCSharp.Where(t => t.TypeKind == TypeKind.Enum).Select(t => Describe(t, 0, cfg)).ToList();
+            var enums = luaCallCSharp.Where(t => t.TypeKind == TypeKind.Enum && !IsLongEnum(t)).Select(t => Describe(t, 0, cfg)).ToList();
             foreach (var s in gc) s.Own = cfg.Own.Contains(s.Clr);
             foreach (var s in enums) s.Own = true;
             var all = new List<StructType>();
