@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1942,6 +1942,41 @@ def check_inspect_thread(state):
             collectgarbage("restart")
             local me = coroutine.running()
             assert(debug.getinfo(me, 1, "l").currentline == debug.getinfo(1, "l").currentline)
+        """)
+
+
+def check_weak_resize(state):
+    """An emergency collection between the two allocations of a table resize: Lua 5.5.1
+    had already copied the values of the vanishing array slice to the new hash part,
+    where the collection did not see them, so a weak table kept a freed value
+    (upstream 65c3845d, build/LUA_PATCHES.md). Lua 5.4.9 and 5.3.6 shrink the array in
+    place, which no allocator of xLua refuses."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            collect_ready()
+            for refuse = 1, 3 do
+                local t = setmetatable(table.create and table.create(128) or {table.unpack({}, 1, 128)}, {__mode = "v"})
+                t[1], t[2] = true, true
+                t[128] = {}
+                arm(refuse)
+                t[129] = true  -- rehash: a smaller array part and a hash part
+                disarm()
+                assert(t[1] == true and t[2] == true and t[129] == true)
+                local v = rawget(t, 128)
+                assert(v == nil or type(v) == "table" and next(v) == nil, "a freed value in a weak table")
+                v = nil
+                collectgarbage()
+                assert(rawget(t, 128) == nil)
+                -- Refused for good: an error, and the table is unchanged.
+                t = {1, 2, 3, 4, 5, 6, 7, 8}
+                for i = 3, 8 do t[i] = nil end
+                arm(refuse, 1000)
+                local ok, err = pcall(rawset, t, "k", 1)
+                if disarm() > 0 then assert(not ok and err == "not enough memory", tostring(err)) end
+                assert(t[1] == 1 and t[2] == 2 and #t == 2 and (t.k == 1) == ok)
+            end
         """)
 
 
@@ -4233,7 +4268,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
