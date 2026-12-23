@@ -2157,6 +2157,40 @@ def check_close_running_coroutine(state):
     assert returned == [(LUA_ERRRUN, b"cannot close self when non-yieldable")], returned
 
 
+def check_gc_while_closing(state):
+    """A finalizer that runs a collection while lua_close runs the finalizers. Lua 5.3.6
+    never returned when the state closed in the middle of a collection cycle with another
+    finalizer pending (build/LUA_PATCHES.md). An alarm ends the process if it hangs."""
+    import signal
+    newstate = lib.luaL_newstate
+    for collect in [b"collectgarbage()", b"collectgarbage('step')", b"collectgarbage('step', 100)"]:
+        for steps in range(8):
+            L = newstate()
+            lib.luaopen_xlua(L)
+            run(L, """
+                closed = 0
+                local big = {}
+                for i = 1, 5000 do big[i] = {} end
+                collectgarbage()
+                local function gc() %s end
+                keep = big
+                for i = 1, 3 do
+                    if newproxy then
+                        big[i] = newproxy(true)
+                        getmetatable(big[i]).__gc = gc
+                    else
+                        big[i] = setmetatable({}, {__gc = gc})
+                    end
+                end
+                for i = 1, %d do collectgarbage('step') end
+            """ % (collect.decode(), steps))
+            if hasattr(signal, "alarm"):
+                signal.alarm(60)
+            lib.lua_close(L)
+            if hasattr(signal, "alarm"):
+                signal.alarm(0)
+
+
 def check_generational_shrink(state):
     """The generational collector of Lua 5.5.1 shifted a negative byte count when the
     memory in use had fallen since the last major collection, undefined behaviour that
@@ -4527,7 +4561,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
