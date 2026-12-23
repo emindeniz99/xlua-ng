@@ -1046,7 +1046,8 @@ namespace XLua.SourceGenerator
             // TemplateCommon genPushAndUpdateTypes: without boxing (Structs.cs).
             var s = StructsOf(c).PushedType(e);
             if (s != null) return "Structs.Push_" + s.Id + "(translator, L, " + variable + ")";
-            if (e.TypeKind == TypeKind.Interface || (e.OriginalDefinition != null && e.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+            // Interfaces, ValueType and Enum: the value can be a struct or an enum.
+            if (e.TypeKind == TypeKind.Interface || e.SpecialType == SpecialType.System_ValueType || e.SpecialType == SpecialType.System_Enum || (e.OriginalDefinition != null && e.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
                 return "translator.PushAny(L, " + variable + ")";
             // A struct known here: what translator.Push(object) does for it,
             // without looking up the boxed value's Type (BindingApi.PushStruct).
