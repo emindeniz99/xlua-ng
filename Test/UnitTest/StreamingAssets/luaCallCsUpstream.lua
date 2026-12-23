@@ -373,6 +373,24 @@ function CMyTestCaseLuaCallCSUpstream.CaseGeneratorErrorKeepsTraceback(self)
     ASSERT_EQ(err3 == value, true)
 end
 
+-- MoveNext after the end of an xlua.util.cs_generator raised "cannot resume dead
+-- coroutine"; a C# enumerator returns false again.
+function CMyTestCaseLuaCallCSUpstream.CaseGeneratorAfterTheEnd(self)
+    local ok, util = pcall(require, 'xlua.util')
+    if not ok then return end -- XLUA_NO_UTIL
+    local g = util.cs_generator(function() coroutine.yield(1) end)
+    ASSERT_EQ(g:MoveNext(), true)
+    for i = 1, 3 do
+        ASSERT_EQ(g:MoveNext(), false)
+        ASSERT_EQ(g.Current, nil)
+    end
+    g:Reset()
+    ASSERT_EQ(g:MoveNext(), true)
+    local failing = util.cs_generator(function() error("boom") end)
+    ASSERT_EQ(pcall(failing.MoveNext, failing), false)
+    ASSERT_EQ(failing:MoveNext(), false)
+end
+
 -- Collects mismatches so that one case reports all of them.
 local function upstreamFailures()
     local failures = {}

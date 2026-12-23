@@ -169,6 +169,8 @@ local traceback = debug and debug.traceback
 local generator_mt = {
     __index = {
         MoveNext = function(self)
+            -- As in C#: false again after the end, and after an error.
+            if coroutine.status(self.co) == 'dead' then return false end
             -- coroutine.resume instead of coroutine.wrap: an error keeps the
             -- generator coroutine's own traceback, which the caller's stack
             -- does not show (Tencent/xLua#1082).
