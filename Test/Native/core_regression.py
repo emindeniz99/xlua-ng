@@ -638,6 +638,7 @@ def check_core_lua_api(lib):
     # A state without the core allocator: no core state.
     lib.luaL_newstate.restype = P
     plain = lib.luaL_newstate()
+    assert lib.xlua_gc(plain, 3, 0) > 0  # LUA_GCCOUNT on a state without core accounting
     stats = Stats()
     assert lib.xlua_core_get_stats(plain, C.byref(stats)) == 0 and lib.xlua_core_set_memory_limit(plain, 1) == 0
     assert run(lib, plain, "return 1") == (ERRCONFIG, None)
