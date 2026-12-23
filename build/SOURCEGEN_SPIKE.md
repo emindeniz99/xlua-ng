@@ -127,6 +127,27 @@ Unity runs it.
    Roslyn under `MonoBleedingEdge/.../msbuild` is not used for script compilation.
    Unity's patch notes are the only source for which 2021.3 or 2022.3 patch first
    shipped 4.3.1. Only the patches listed above were tested.
+   **Corrected 2026-12-23: that is true for the macOS editors, which this spike
+   used. Unity 2021.3.45f2 for Windows and for Linux ships Roslyn 3.9.0**
+   (`3.9.0-5.21120.8+accdcb77`), and the generator does not load there. Read
+   from the files themselves, `csc.dll` and `Microsoft.CodeAnalysis.dll` in
+   `DotNetSdkRoslyn`:
+
+   | Editor | Windows (installer) | Linux (`unityci/editor` image) | macOS arm64 (`.pkg`) |
+   |---|---|---|---|
+   | 2021.3.45f2 | **3.9.0** | **3.9.0** (the digest `unity-matrix.yml` pins) | 4.3.1 |
+   | 2022.3.62f3 | 4.3.1 | 4.3.1 (the pinned digest) | 4.3.1 (this spike) |
+   | 6000.0.85f1 | not read (another installer format) | 4.3.1 | 4.3.1 (this spike) |
+
+   `editor_compile_check.py` with the Linux 2021.3.45f2 editor's own compiler
+   fails its `*source-gen` configurations: "CS8032: An instance of analyzer
+   XLua.SourceGenerator.XLuaBindingGenerator cannot be created ... Could not
+   load file or assembly 'Microsoft.CodeAnalysis, Version=4.3.0.0'". The same
+   reference assemblies with a 4.3.1 `csc` pass. The configurations without
+   the generator compile with 3.9.0 (13 of 13 tried). So the 2021.3 legs of
+   `unity-matrix.yml` that use the generator will fail on their Linux image.
+   Not checked: other 2021.3 and 2022.3 patches, and a running Unity 2021.3
+   editor on Windows or Linux.
 2. A generator that cannot load does not stop the compile. As a negative control, the
    same generator built against 4.10.0 (`-p:RoslynVersion=4.10.0`) went into
    6000.3.26f1. Unity printed `warning CS9057: The analyzer assembly ... references

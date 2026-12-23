@@ -80,10 +80,8 @@ Each item says what is left and where the runs that passed are recorded.
   editor suite, hotfix players, the IL2CPP smoke and a Development WebGL
   player in headless Chrome pass from it
   ([Test/README.md](Test/README.md#upm-package-layout-source-generator-m6)).
-  Left: the owner's choice of package name and version, importing the
-  samples, a release or source generator WebGL build from the package, the
-  Linux and Windows editors, and the suite with `--package` since M11 (item
-  above). Publishing is under "Before the first release".
+  Left: the owner's choice of package name and version, a release or source
+  generator WebGL build from the package, and the Linux and Windows editors. Publishing is under "Before the first release".
 - **macOS players**: ARM64 and universal Mono players pass on 2021.3 to
   6000.6 ([Test/README.md](Test/README.md#macos-plugin-import-settings-2026-10-18)),
   and the plugins target macOS 12.0 (`080eaf08`, checked by
@@ -141,8 +139,10 @@ Each item says what is left and where the runs that passed are recorded.
 
 Checked 2026-10-16, 6000.0 on 2026-10-18. Every local editor (2021.3,
 2022.3, 6000.0, 6000.3, 6000.6) compiles scripts with `-langversion:9.0`;
-2021.3 to 6000.3 ship Roslyn 4.3.1 (C# 10 at most through `csc.rsp`), 6000.6
-ships Roslyn 4.10.0 (C# 12).
+2021.3 to 6000.3 ship Roslyn 4.3.1 on macOS (C# 10 at most through
+`csc.rsp`), 6000.6 ships Roslyn 4.10.0 (C# 12). Unity 2021.3.45f2 for Windows
+and Linux ships Roslyn 3.9.0, which cannot load the source generator (found
+2026-12-23, [SOURCEGEN_SPIKE.md](build/SOURCEGEN_SPIKE.md#notes)).
 
 - **Local and CI editors (owner's decision of 2026-10-31, Q89 option a):**
   one editor per stream, each at its stream's newest public patch, with
@@ -257,8 +257,12 @@ uploads to code scanning, `main` and `v*` tags are protected by rulesets, and
 secret scanning, push protection and private vulnerability reporting are on
 (`.github/CI.md`). Left before a first release, which the owner decides:
 
+- Unity 2021.3 on Windows and Linux, where the source generator does not load
+  (Roslyn 3.9.0; found 2026-12-23): release with the limit stated, or raise
+  the minimum to 2022.3 (release.md, "Open for the owner").
 - Release: prepared on 2026-10-19, dry run passed on 2026-12-22 (run
-  51135058714, nothing published). `publish.yml` builds every
+  51135058714, nothing published), steps and package checked again on
+  2026-12-23. `publish.yml` builds every
   native plugin, the UPM package (`make_upm_package.py --release`: the source
   generator, the Lua 5.5.1 plugins of every platform with the `minimal`,
   `core` and simulator variants, samples, licences) and the hotfix tools,
@@ -268,20 +272,18 @@ secret scanning, push protection and private vulnerability reporting are on
   [release.md](docs/design/release.md). The package from a local tarball
   passed the editor suite on 2021.3.45f2 and 6000.3.21f1 and an IL2CPP
   Android player on the emulator (`Test/README.md`, "UPM package layout").
-  Left: the package of a dry run opened in Unity (release.md, step 5), then
-  the owner's version bump and release run.
+  Left: another dry run (pull requests #13 to #24 came after the first), its
+  package opened in Unity (release.md, step 5), then the owner's version bump
+  and release run. The release notes are the first section of
+  [CHANGELOG.md](CHANGELOG.md).
 - Left out of the first package, each written up in release.md: UWP (its
   scripts need Visual Studio 2019), the hotfix tools inside the package (a
   separate release file for now), `LuaScript` in the Editor from the package
   (the default plugins lack `XLUA_LUASCRIPT`; core-luascript.md question 16),
   and stripping the macOS plugins (7% smaller, needs re-signing).
-- Owner's call: Windows x64 and x86 LuaJIT build again since 2026-10-28
-  (`make_win64_luajit.bat` and `make_win32_luajit.bat` use the newest
-  Visual Studio and stop at a failure; `build.yml` run 40671930012 built
-  and checked both), so the next `publish.yml` run puts them into
-  `luajit_<tag>.tgz`. Keep them in the first release or exclude them
-  (release.md, "Open for the owner"). Not checked in a Unity player or
-  Editor.
+- Decided (owner, Q42, 2026-10-28): Windows LuaJIT stays out of the first
+  release. `publish.yml` builds the DLLs and leaves them out of
+  `luajit_<tag>.tgz`.
 - Unity CI: add the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD`
   secrets (the matrix skips without them), and `RENOVATE_TOKEN` for Renovate.
 
