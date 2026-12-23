@@ -733,10 +733,47 @@
      ]
     },
     {
+     "name": "InterruptedRegistration",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::InterruptedRegistration()"
+     ]
+    },
+    {
      "name": "LengthErrorInCoroutine",
      "static": true,
      "overloads": [
       "Coverage.Lifetime::LengthErrorInCoroutine()"
+     ]
+    },
+    {
+     "name": "NewItem",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::NewItem()"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "Coverage.LifetimeTypes.Item",
+   "kind": "class",
+   "constructors": [
+    "Coverage.LifetimeTypes.Item::.ctor()"
+   ],
+   "methods": [
+    {
+     "name": "Get",
+     "static": false,
+     "overloads": [
+      "Coverage.LifetimeTypes.Item::Get()"
      ]
     }
    ],

@@ -9,6 +9,20 @@ using System.Collections.Generic;
 using System.Threading;
 using XLua;
 
+namespace Coverage.LifetimeTypes
+{
+    // In a namespace of its own: the first use looks CS.Coverage.LifetimeTypes up,
+    // which runs Lua code.
+    [LuaCallCSharp]
+    public class Item
+    {
+        public int Get()
+        {
+            return 7;
+        }
+    }
+}
+
 namespace Coverage
 {
     [LuaCallCSharp]
@@ -44,6 +58,11 @@ namespace Coverage
         public static int Count(List<int> list)
         {
             return list.Count;
+        }
+
+        public static object NewItem()
+        {
+            return new LifetimeTypes.Item();
         }
 
         // A value or an environment table that cannot be pushed left the values
@@ -114,6 +133,39 @@ namespace Coverage
                 expect((string)result[2] == "first" && (string)result[3] == "second", "the coroutine's arguments");
                 expect(Top(env) == 0, "stack " + Top(env));
             }
+        }
+
+        // An error that stops the registration of a type (a limit, Interrupt; here a
+        // hook's error, which every Lua version has) left the type without members.
+        public static void InterruptedRegistration()
+        {
+            int failed = 0;
+            for (int count = 1; ; count++)
+            {
+                using (var env = new LuaEnv())
+                {
+                    expect(count < 1000, "the script needs fewer than 1000 instructions");
+                    var stopped = (bool)env.DoString(@"
+                        local NewItem = CS.Coverage.Lifetime.NewItem
+                        local hits = 0
+                        pcall(function()
+                            debug.sethook(function() debug.sethook() hits = 1 error('stopped', 0) end, '', " + count + @")
+                            local value = NewItem():Get()
+                            debug.sethook()
+                            return value
+                        end)
+                        return hits > 0")[0];
+                    object value = env.DoString("return CS.Coverage.Lifetime.NewItem():Get() + CS.Coverage.LifetimeTypes.Item():Get()")[0];
+                    expect(Convert.ToInt32(value) == 14, "after a stop at instruction " + count);
+                    expect(Top(env) == 0, "stack " + Top(env) + " after a stop at instruction " + count);
+                    if (!stopped)
+                    {
+                        break;
+                    }
+                    failed++;
+                }
+            }
+            expect(failed > 0, "no stop");
         }
     }
 }
