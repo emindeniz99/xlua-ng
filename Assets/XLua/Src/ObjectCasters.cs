@@ -752,6 +752,41 @@ namespace XLua
             return len;
         }
 
+        // The classes and structs a conversion is inside of.
+        int nestedTables;
+
+        // A table that contains itself, such as a child with a parent field, for a
+        // class whose fields lead back to the class: its conversion never ended and
+        // overflowed the C# stack. The outer tables are on the Lua stack below idx,
+        // at least one slot for each class or struct; looking there at every 128th
+        // level finds any cycle.
+        ObjectCast refuseCycle(ObjectCast caster)
+        {
+            return (RealStatePtr L, int idx, object target) =>
+            {
+                nestedTables++;
+                try
+                {
+                    if ((nestedTables & 127) == 0)
+                    {
+                        var table = LuaAPI.lua_topointer(L, idx);
+                        for (int i = idx - 1; i > 0 && i > idx - nestedTables; i--)
+                        {
+                            if (LuaAPI.lua_topointer(L, i) == table)
+                            {
+                                throw new InvalidCastException("the table contains itself");
+                            }
+                        }
+                    }
+                    return caster(L, idx, target);
+                }
+                finally
+                {
+                    nestedTables--;
+                }
+            };
+        }
+
         public ObjectCasters(ObjectTranslator translator)
         {
             this.translator = translator;
@@ -1528,7 +1563,7 @@ namespace XLua
                 FieldInfo[] fields = type.GetFields();
                 // A struct table that sets none of the fields (Utils.StructTableSetNoField).
                 bool checkSetFields = type.IsValueType() && fields.Length > 0;
-                return (RealStatePtr L, int idx, object target) =>
+                return refuseCycle((RealStatePtr L, int idx, object target) =>
                 {
                     object obj = fixTypeGetter(L, idx, target);
                     if (obj != null) return obj;
@@ -1608,7 +1643,7 @@ namespace XLua
                     }
 
                     return obj;
-                };
+                });
 #endif
             }
             else

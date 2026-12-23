@@ -21,6 +21,14 @@ namespace Coverage.LifetimeTypes
             return 7;
         }
     }
+
+    // Converted from a Lua table by reflection.
+    public class Node
+    {
+        public int value;
+        public Node next;
+        public List<Node> children;
+    }
 }
 
 namespace Coverage
@@ -58,6 +66,16 @@ namespace Coverage
         public static int Count(List<int> list)
         {
             return list.Count;
+        }
+
+        public static int Depth(LifetimeTypes.Node node)
+        {
+            int depth = 0;
+            for (; node != null; node = node.next ?? (node.children == null ? null : node.children[0]))
+            {
+                depth++;
+            }
+            return depth;
         }
 
         public static object NewItem()
@@ -193,6 +211,33 @@ namespace Coverage
                 env.TimeLimit = TimeSpan.Zero;
                 var e = throws<Exception>(() => table.Get<string, object>("error"), "an error of __index");
                 expect(!(e is LuaException) && e.Message.Contains("get field [error] error:") && e.Message.Contains("index failed"), e.Message);
+                expect(Top(env) == 0, "stack " + Top(env));
+            }
+        }
+
+        // A table that contains itself, for a class whose fields lead back to the class:
+        // the conversion overflowed the C# stack.
+        public static void CyclicTables()
+        {
+            using (var env = new LuaEnv())
+            {
+                foreach (string build in new[] { "{value = 1, next = t}", "{value = 1, children = {t}}" })
+                {
+                    object[] result = env.DoString(@"
+                        local function nest(depth) local t = {value = 1} for i = 2, depth do t = " + build + @" end return t end
+                        local function cycle(length) local last = {value = 1} local t = last for i = 2, length do t = " + build + @" end last.next = t return t end
+                        local Depth = CS.Coverage.Lifetime.Depth
+                        if not pcall(Depth, {}) then return end -- no reflection
+                        local ok, message = pcall(Depth, cycle(1))
+                        local ok2, message2 = pcall(Depth, cycle(300))
+                        return ok, message, ok2, message2, Depth(nest(1000))");
+                    if (result != null)
+                    {
+                        expect(!(bool)result[0] && ((string)result[1]).Contains("the table contains itself"), "a table in itself: " + result[1]);
+                        expect(!(bool)result[2] && ((string)result[3]).Contains("the table contains itself"), "a cycle of 300 tables: " + result[3]);
+                        expect(Convert.ToInt32(result[4]) == 1000, "1000 nested tables: " + result[4]);
+                    }
+                }
                 expect(Top(env) == 0, "stack " + Top(env));
             }
         }

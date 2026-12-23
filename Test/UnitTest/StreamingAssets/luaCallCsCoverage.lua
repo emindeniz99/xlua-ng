@@ -784,6 +784,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLifetimeStoppedGet(self)
     CS.Coverage.Lifetime.StoppedGet()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeCyclicTables(self)
+    CS.Coverage.Lifetime.CyclicTables()
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLifetimeSharedEnv(self)
     CS.Coverage.Lifetime.SharedEnv()
 end

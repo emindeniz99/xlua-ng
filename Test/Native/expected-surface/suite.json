@@ -719,6 +719,20 @@
      ]
     },
     {
+     "name": "CyclicTables",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::CyclicTables()"
+     ]
+    },
+    {
+     "name": "Depth",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::Depth(Coverage.LifetimeTypes.Node)"
+     ]
+    },
+    {
      "name": "DisposeInForEach",
      "static": true,
      "overloads": [
