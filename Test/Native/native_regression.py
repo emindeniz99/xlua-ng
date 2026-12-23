@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1581,6 +1581,23 @@ def check_numeric_for_nan(state):
         assert(count(1, huge, 1) == 10 and count(1, -huge, -1) == 10)
         assert(count(1, -huge, 1) == 0 and count(1, huge, -1) == 0)
         assert(count(1, 3.5, 1) == 3 and count(1.5, 3.5, 1) == 3 and count(3, 1.5, -1) == 2)
+    """)
+
+
+def check_minus_zero_constant(state):
+    """-0.0 - 0 is -0.0, but Lua 5.4 and 5.5 compiled x - 0 with a constant 0 as x + 0,
+    which is 0.0 (upstream b35736b9, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local mz, zero = -0.0, 0
+        assert(1/mz == -math.huge)
+        assert(1/(mz - zero) == -math.huge)
+        assert(1/(mz - 0) == -math.huge, "x - 0 lost the sign of x = -0.0")
+        assert(1/(mz + 0) == math.huge and 5 - 0 == 5 and 5.5 - 0 == 5.5 and (mz - 1) == -1)
+        -- The metamethod still gets the constant.
+        local t = setmetatable({}, {__sub = function(_, v) return v end})
+        assert(t - 0 == 0 and t - 1 == 1 and t - -127 == -127)
     """)
 
 
@@ -3872,7 +3889,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

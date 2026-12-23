@@ -43,6 +43,7 @@ The checks are in `Test/Native/native_regression.py`.
 | Upstream commit | Patched | Defect and patch | Check and proof |
 | --- | --- | --- | --- |
 | `e8533201` (numeric `for` with NaN) | 5.5.1, 5.4.9, 5.3.6 | `forlimit` took a NaN limit for "less than `math.mininteger`" and `forprep` skipped a float loop only when the limit was already passed, which NaN never is. `for i = 1, 0/0, -1` ran 2^63 times or until a `break`. The tests in `lvm.c` are inverted, so NaN skips the loop. | `numeric_for_nan`: fails on the three unpatched versions |
+| `b35736b9` (`-0.0 - 0`) | 5.5.1, 5.4.9 | `finishbinexpneg` (`lcode.c`) compiled `x - 0` as `x + (-0)`, that is `x + 0`, which is `0.0` for `-0.0`. A zero constant now keeps the subtraction. The bytecode format is unchanged; chunks compiled before keep the old result. 5.3.6 has no immediate operands. | `minus_zero_constant`: fails on unpatched 5.5.1 and 5.4.9 |
 
 ## LuaSocket patches
 
