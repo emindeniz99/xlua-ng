@@ -550,6 +550,10 @@ namespace XLua
 							return LuaAPI.luaL_error(L, type.Name + "." + prop.Name + " Expected type " + prop.PropertyType);
 						}
 						prop.SetValue(obj, val, arg);
+						if (type.IsValueType())
+						{
+							translator.Update(L, 1, obj);
+						}
 						LuaAPI.lua_pushboolean(L, true);
 
 						return 1;

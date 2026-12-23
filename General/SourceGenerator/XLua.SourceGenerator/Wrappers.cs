@@ -1943,6 +1943,7 @@ namespace XLua.SourceGenerator
                         {
                             w.Line(Cast(valueType, 3, "gen_to_be_invoked[key]", false, false, c) + ";");
                         }
+                        if (NeedUpdate(type, c)) w.Line(Update(type, 1, "gen_to_be_invoked", c) + ";");
                         w.Line(LuaAPI + ".lua_pushboolean(L, true);");
                         w.Line("return 1;");
                     },

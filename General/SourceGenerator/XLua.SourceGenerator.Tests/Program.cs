@@ -1771,6 +1771,27 @@ namespace Game
         return n;
     }
 
+    // p[i] = v on a struct writes the copy back to its userdata, as a field or
+    // property write does; a class has no copy.
+    public static void StructIndexerWritesBack()
+    {
+        var run = Harness.Generate("Game", @"using XLua;
+namespace Game
+{
+    [GCOptimize] [LuaCallCSharp] public struct Packed { public int X; public int this[int i] { get { return X; } set { X = value; } } }
+    [LuaCallCSharp] public struct Boxed { public int X; public int this[int i] { get { return X; } set { X = value; } } }
+    [LuaCallCSharp] public class Class { int x; public int this[int i] { get { return x; } set { x = value; } } }
+}");
+        Assert.Compiles(run);
+        foreach (var file in new[] { "W_Game_Packed_", "W_Game_Boxed_", "W_Game_Class_" })
+        {
+            var text = run.Result.GeneratedSources.Single(s => s.HintName.StartsWith(file)).SourceText.ToString();
+            var setter = text.Substring(text.IndexOf("static int __NewIndexer(", StringComparison.Ordinal));
+            setter = setter.Substring(0, setter.IndexOf("pushboolean(L, true)", StringComparison.Ordinal));
+            Assert.True(setter.Contains("(translator, L, 1, gen_to_be_invoked);") || setter.Contains("translator.Update(L, 1, gen_to_be_invoked);") ? file != "W_Game_Class_" : file == "W_Game_Class_", setter);
+        }
+    }
+
     // GEN_CODE_MINIMIZE (design "GCM mode as implemented"), as
     // LuaClassWrapGCM.tpl.txt and LuaEnumWrapGCM.tpl.txt: every member is a
     // private extension method of the translator with the CSharpWrapper
