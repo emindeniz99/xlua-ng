@@ -235,8 +235,9 @@ namespace XLua
         {
             var paramElemType = type.IsByRef ? type.GetElementType() : type;
             var ldd = isArg ? OpCodes.Ldarg : OpCodes.Ldloc;
-            MethodInfo pusher;
-            if (fixPush.TryGetValue(paramElemType, out pusher))
+            MethodInfo pusher = null;
+            // byte[] is one Lua string, but a params byte[] is its elements.
+            if (!isParam && fixPush.TryGetValue(paramElemType, out pusher))
             {
                 il.Emit(OpCodes.Ldloc, L);
                 il.Emit(ldd, dataPos);
@@ -399,7 +400,9 @@ namespace XLua
         // or out value), not an argument: integers use xlua_get* (fixCaster).
         private void EmitGetObject(ILGenerator il, int offset, Type type, LocalBuilder L, LocalBuilder translator, LocalBuilder offsetBase, bool isParam = false, bool luaResult = false)
         {
-            if (!fixCaster.ContainsKey(type) && !typedCaster.ContainsKey(type))
+            // byte[] is one Lua string, but a params byte[] is the rest of the arguments.
+            bool isFix = !isParam && fixCaster.ContainsKey(type);
+            if (!isFix && !typedCaster.ContainsKey(type))
             {
                 il.Emit(OpCodes.Ldloc, translator); // translator
             }
@@ -421,8 +424,9 @@ namespace XLua
             {
                 il.Emit(OpCodes.Call, caster);
             }
-            else if (fixCaster.TryGetValue(type, out caster))
+            else if (isFix)
             {
+                caster = fixCaster[type];
                 il.Emit(OpCodes.Call, caster);
             }
             else if (typedCaster.TryGetValue(type, out caster))
