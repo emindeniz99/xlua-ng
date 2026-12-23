@@ -1840,3 +1840,13 @@ function CMyTestCaseLuaCallCSCoverage.CaseReleaseEnum(self)
     xlua.release(e)
     ASSERT_EQ(pcall(e.GetHashCode, e), false)
 end
+
+-- [Optional] without a default value: the type's default, and Missing.Value for
+-- object, as a C# call passes. Emitted wrappers could not bind such a type.
+function CMyTestCaseLuaCallCSCoverage.CaseOptionalWithoutDefault(self)
+    local W = CS.Coverage.WrongArguments
+    ASSERT_EQ(W.Optionals("a"), "a:0,False,0,None,null,0,missing")
+    ASSERT_EQ(W.Optionals("a", 1, true, CS.Coverage.Point(2, 3), CS.Coverage.ReflectedCallKind.Two, 4, 5, "o"), "a:1,True,2,Two,4,5,o")
+    ASSERT_EQ(W.OptionalObjects(), "null,null")
+    ASSERT_EQ(W.OptionalObjects("s", W.Player()), "s,p")
+end

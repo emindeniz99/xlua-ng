@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using XLua;
 
 // Configuration only in the assembly-level forms, with no list that says the
@@ -2778,6 +2779,18 @@ namespace Coverage
         public static bool SwapPacked(ref PackedPoint? v) { bool had = v.HasValue; v = had ? (PackedPoint?)null : new PackedPoint(3, 4); return had; }
         public static void MovePoint(ref Point? v) { v = new Point(5, 6); }
         public static void NextKind(ref ReflectedCallKind? v) { v = ReflectedCallKind.Two; }
+
+        // Optional parameters that declare no default value (CaseOptionalWithoutDefault).
+        public static string Optionals(string name, [Optional] int i, [Optional] bool b, [Optional] Point p, [Optional] ReflectedCallKind k,
+            [Optional] int? n, [Optional] decimal d, [Optional] object o)
+        {
+            return name + ":" + i + "," + b + "," + p.X + "," + k + "," + (n == null ? "null" : n.ToString()) + "," + d + ","
+                + (o == null ? "null" : o == Missing.Value ? "missing" : o.ToString());
+        }
+        public static string OptionalObjects([Optional] string s, [Optional] Player p)
+        {
+            return (s ?? "null") + "," + (p == null ? "null" : p.Name);
+        }
 
         // Each use of a table and a function of this env in another one (CaseOtherEnv).
         public static string OtherEnv(LuaTable t, LuaFunction f)
