@@ -1855,6 +1855,19 @@ namespace Game
         Assert.True(!Text(run).Replace("<dynamic>", "").Contains("dynamic"), "no dynamic in the generated code");
     }
 
+    // C# ends a line, and so a string literal, at U+0085, U+2028 and U+2029.
+    public static void LiteralsKeepOnOneLine()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+[LuaCallCSharp] public class Player
+{
+    public string F(string s = ""a\u2028\u2029\u0085\ud800"") { return s; }
+    public string F(string s = ""a\u2028\u2029\u0085\ud800"", int n = 1) { return s; }
+}");
+        Assert.Compiles(run);
+        Contains(Text(run), "(string)(\"a\\u2028\\u2029\\u0085\\ud800\")");
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,

@@ -240,7 +240,9 @@ namespace XLua.SourceGenerator
                     case '\r': sb.Append("\\r"); break;
                     case '\t': sb.Append("\\t"); break;
                     default:
-                        if (c < 32) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        // Control characters, C#'s other line ends and surrogates, which
+                        // can stand alone and are then no UTF-8 text.
+                        if (c < 32 || c == '\u0085' || c == '\u2028' || c == '\u2029' || char.IsSurrogate(c)) sb.Append("\\u").Append(((int)c).ToString("x4"));
                         else sb.Append(c);
                         break;
                 }
