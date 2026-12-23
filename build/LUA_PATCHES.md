@@ -48,6 +48,7 @@ The checks are in `Test/Native/native_regression.py`.
 | `8ce98dd5` (missing `__close`) | 5.5.1, 5.4.9 | `callclosemethod` (`lfunc.c`) pushed the metatable's "absent key" value (`LUA_VEMPTY`) when `__close` was gone at the end of the block. Scripts saw a nil that is not equal to nil. It pushes a real nil. 5.3.6 has no to-be-closed variables. | `close_without_metamethod`: fails on unpatched 5.5.1 and 5.4.9 |
 | `edb82e92` (`extraargs` of tail calls) | 5.5.1 | `luaD_pretailcall` (`ldo.c`) did not store the count of `__call` arguments of the new call, so `debug.getinfo(f, "t").extraargs` showed the caller's. New field in 5.5. | `call_extraargs`: fails on unpatched 5.5.1 |
 | `0accc329` (varargs after a stack overflow) | 5.5.1, 5.4.9 | A vararg call set `nextraargs` before `luaD_checkstack` (`ltm.c`). In a stack overflow there, the message handler's `debug.getlocal(2, -1)` read outside the stack. It is 0 until the arguments are in place. 5.3.6 checks the stack before it makes the frame. | `vararg_overflow`: SIGSEGV on unpatched 5.5.1 and 5.4.9 |
+| `7e5df65b` (type error, `__name`) | 5.5.1, 5.4.9, 5.3.6 | `luaG_runerror` (`ldebug.c`) stepped the collector before it formatted the message; a finalizer could free the `__name` string the message uses. The step moved behind the formatting. | `type_error_name`: ASan reports a heap use after free on the three unpatched versions, and their release builds lose the name |
 
 ## LuaSocket patches
 

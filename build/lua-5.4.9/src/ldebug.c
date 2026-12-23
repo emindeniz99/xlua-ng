@@ -851,7 +851,6 @@ l_noret luaG_runerror (lua_State *L, const char *fmt, ...) {
   CallInfo *ci = L->ci;
   const char *msg;
   va_list argp;
-  luaC_checkGC(L);  /* error message uses memory */
   va_start(argp, fmt);
   msg = luaO_pushvfstring(L, fmt, argp);  /* format message */
   va_end(argp);
@@ -860,6 +859,9 @@ l_noret luaG_runerror (lua_State *L, const char *fmt, ...) {
     setobjs2s(L, L->top.p - 2, L->top.p - 1);  /* remove 'msg' */
     L->top.p--;
   }
+  /* xlua-ng: collect only once the message is complete; a finalizer could
+     free a '__name' the arguments point to (upstream 7e5df65b) */
+  luaC_checkGC(L);
   luaG_errormsg(L);
 }
 

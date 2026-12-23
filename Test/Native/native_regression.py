@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1701,6 +1701,114 @@ def check_vararg_overflow(state):
         end
         assert(entered > 0, "no overflow inside foo")
     """)
+
+
+class HookedState:
+    """A state of its own whose allocator overwrites freed blocks with 0xDD, so that a
+    use after free shows without AddressSanitizer, and can refuse allocations. In Lua,
+    arm(n, count) refuses count new or growing blocks (default 1), starting with the
+    n-th from now on; Lua answers a refusal with an emergency collection and asks once
+    more. disarm() stops that and returns how many were refused."""
+
+    def __enter__(self):
+        Alloc = C.CFUNCTYPE(P, P, P, C.c_size_t, C.c_size_t)
+        lib.lua_getallocf.argtypes = [P, C.POINTER(P)]
+        lib.lua_getallocf.restype = P
+        lib.lua_setallocf.argtypes = [P, P, P]
+        lib.lua_setallocf.restype = None
+        lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+        lib.lua_pushcclosure.restype = None
+        self.L = L = lib.luaL_newstate()
+        assert L
+        own_ud = P()
+        own = Alloc(lib.lua_getallocf(L, C.byref(own_ud)))
+        self.countdown, self.left, self.refused = 0, 0, 0
+
+        def alloc(ud, ptr, osize, nsize):
+            if ptr and nsize == 0:
+                C.memset(ptr, 0xDD, osize)
+            elif self.left and (not ptr or nsize > osize):
+                self.countdown -= 1
+                if self.countdown <= 0:
+                    self.left -= 1
+                    self.refused += 1
+                    return None
+            return own(own_ud, ptr, osize, nsize)
+
+        def arm(state):
+            self.countdown, self.refused = lib.xlua_tointeger(state, 1), 0
+            self.left = lib.xlua_tointeger(state, 2) or 1
+            return 0
+
+        def disarm(state):
+            self.left = 0
+            lib.xlua_pushinteger(state, self.refused)
+            return 1
+
+        self.keep = Alloc(alloc), CSFunction(arm), CSFunction(disarm)
+        lib.luaopen_xlua(L)
+        for name, f in ((b"arm", self.keep[1]), (b"disarm", self.keep[2])):
+            lib.lua_pushcclosure(L, C.cast(f, P), 0)
+            lib.lua_setglobal(L, name)
+        lib.lua_settop(L, 0)
+        # collect_next(): a whole collection, finalizers included, runs at the next
+        # check of the collector (luaC_checkGC); nothing on the way there may make a
+        # new object. A table's first element allocates without such a check, for
+        # Lua 5.3 and 5.4, which need a positive debt.
+        run(L, """
+            local debt = {}
+            function collect_ready()
+                collectgarbage() collectgarbage()
+                collectgarbage("stop")
+                debt = {}
+                if _VERSION == "Lua 5.5" then
+                    collectgarbage("incremental")
+                    collectgarbage("param", "stepmul", 0)
+                elseif _VERSION == "Lua 5.4" then
+                    collectgarbage("incremental", 100, 100, 63)
+                else
+                    collectgarbage("setstepmul", 2 ^ 30 // 1 | 0)
+                end
+            end
+            function collect_next()
+                collectgarbage("restart")
+                debt[1] = true
+            end
+        """)
+        lib.lua_setallocf(L, C.cast(self.keep[0], P), None)
+        return L
+
+    def __exit__(self, *exc):
+        self.left = 0
+        lib.lua_close(self.L)
+
+
+def check_type_error_name(state):
+    """The __name of a value in an error message ("attempt to compare ..."), erased by a
+    finalizer that the message's own luaC_checkGC ran and freed before it was copied:
+    use after free in Lua 5.3.6, 5.4.9 and 5.5.1 (upstream 7e5df65b,
+    build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            collect_ready()
+            local mt = {}
+            local v = setmetatable({}, mt)
+            local erased
+            local dying = {__gc = function() mt.__name = nil erased = true arm(1) end}
+            local function less(a, b) return a < b end
+            for round = 1, 3 do
+                mt.__name = ("a"):rep(300)
+                erased = false
+                setmetatable({}, dying)
+                collect_next()
+                local ok, msg = pcall(less, v, 0)
+                collect_ready()
+                assert(not ok and erased, "the finalizer did not run in the call")
+                assert(msg:find(("a"):rep(300), 1, true), "the message lost the type name")
+            end
+        """)
 
 
 def check_csharp_functions(state):
@@ -3991,7 +4099,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
