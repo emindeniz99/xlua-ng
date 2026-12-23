@@ -415,8 +415,12 @@ namespace XLua
 			internal Type[] scoreTypes;
 			internal bool scored;
 
-			internal IndexerKeys(PropertyInfo[] props)
+			// The types of the values a setter takes, or null for a getter.
+			readonly Type[] values;
+
+			internal IndexerKeys(PropertyInfo[] props, bool setter)
 			{
+				if (setter) values = Array.ConvertAll(props, p => p.PropertyType);
 				types = new Type[props.Length];
 				kinds = new int[props.Length];
 				scoreTypes = new Type[props.Length];
@@ -437,6 +441,8 @@ namespace XLua
 				for (int i = 0; i < types.Length; i++)
 				{
 					int score;
+					// The value has to fit too, as in generated and emitted code.
+					if (values != null && !translator.Assignable(L, 3, values[i])) continue;
 					if (!scored)
 					{
 						if (translator.Assignable(L, 2, types[i])) return i;
@@ -477,7 +483,7 @@ namespace XLua
 			{
 				return null;
 			}
-			IndexerKeys keys = new IndexerKeys(props);
+			IndexerKeys keys = new IndexerKeys(props, false);
 			Type[] params_type = keys.types;
 			object[] arg = new object[1] { null };
 			return (RealStatePtr L) =>
@@ -525,7 +531,7 @@ namespace XLua
 			{
 				return null;
 			}
-			IndexerKeys keys = new IndexerKeys(props);
+			IndexerKeys keys = new IndexerKeys(props, true);
 			Type[] params_type = keys.types;
 			object[] arg = new object[1] { null };
 			return (RealStatePtr L) =>
