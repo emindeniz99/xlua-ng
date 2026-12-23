@@ -147,6 +147,18 @@ namespace Coverage
             expect(calls == 3, calls + " calls of the action");
             throws<ArgumentException>(() => table.ForEach<int, int>((key, value) => { throw new ArgumentException(); }), "the action's exception");
             env.Dispose();
+#if !THREAD_SAFE && !HOTFIX_ENABLE
+            // GetKeys gives control back in the middle of its loop, so Dispose is
+            // allowed there, and the loop must not touch the closed state.
+            env = new LuaEnv();
+            env.DoString("t = {1, 2, 3}");
+            table = env.Global.Get<LuaTable>("t");
+            throws<InvalidOperationException>(() => { foreach (object key in table.GetKeys()) env.Dispose(); }, "GetKeys after Dispose");
+            env = new LuaEnv();
+            env.DoString("t = {1, 2, 3}");
+            table = env.Global.Get<LuaTable>("t");
+            throws<InvalidOperationException>(() => { foreach (int key in table.GetKeys<int>()) env.Dispose(); }, "GetKeys<int> after Dispose");
+#endif
         }
 
         // An error of __len, for a table that a coroutine passes as a list, was read

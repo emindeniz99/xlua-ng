@@ -501,7 +501,7 @@ namespace XLua
                 while ((more = LuaAPI.xlua_pnext(L, -2)) > 0)
                 {
                     yield return translator.GetObject(L, -2);
-                    LuaAPI.lua_pop(L, 1);
+                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
                 }
                 if (more < 0)
                 {
@@ -510,7 +510,10 @@ namespace XLua
             }
             finally
             {
-                LuaAPI.lua_settop(L, oldTop);
+                if (luaEnv.rawL != RealStatePtr.Zero)
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                }
             }
         }
 
@@ -535,7 +538,7 @@ namespace XLua
                         translator.Get(L, -2, out v);
                         yield return v;
                     }
-                    LuaAPI.lua_pop(L, 1);
+                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
                 }
                 if (more < 0)
                 {
@@ -544,7 +547,10 @@ namespace XLua
             }
             finally
             {
-                LuaAPI.lua_settop(L, oldTop);
+                if (luaEnv.rawL != RealStatePtr.Zero)
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                }
             }
         }
 
