@@ -116,6 +116,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseNoBridgeFuncs"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseNoBridgeValueResult"] = "general",
     ["CMyTestCaseLuaCallCSCoverage.CaseNullPath"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseNulInPath"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseOptionalWithoutDefault"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseOtherEnv"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityErrorTexts"] = true,

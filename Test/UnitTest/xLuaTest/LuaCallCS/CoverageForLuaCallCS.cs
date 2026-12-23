@@ -1034,12 +1034,11 @@ namespace Coverage
                 expectEqual(before, top(env), "stack after the string");
 
                 // GetInPath and SetInPath: an ASCII path as a C string from the shared buffer, any other through
-                // the string marshaler as before; both stop at a NUL.
+                // the string marshaler as before.
                 env.DoString("paths = { a = { b = 'ab' }, [string.char(195, 169)] = { x = 'accent' } }");
                 LuaTable paths = env.Global.Get<LuaTable>("paths");
                 expectEqual("ab", paths.GetInPath<string>("a.b"), "an ASCII path");
                 expectEqual("accent", paths.GetInPath<string>("\u00e9.x"), "a path that is not ASCII");
-                expect(paths.GetInPath<LuaTable>("a\0.b") != null, "a path stops at a NUL");
                 expectEqual(null, paths.GetInPath<string>(new string('z', 300)), "a path longer than the buffer");
                 paths.SetInPath("a.c", "ac");
                 paths.SetInPath("\u00e9.y", "accent y");
@@ -2964,6 +2963,32 @@ namespace Coverage
             }
             current = null;
             return string.Join(";", log.ToArray());
+        }
+    }
+
+    // A path with a NUL character (CaseNulInPath): the message of each call's
+    // exception, and what is left on the Lua stack.
+    public static class NulInPath
+    {
+        public static string Check(LuaTable t)
+        {
+            var results = new List<string>();
+            IntPtr L = XLua.Binding.BindingApi.State(t);
+            foreach (var use in new Action[]
+            {
+                () => t.GetInPath<int>("a\0b"),
+                () => t.GetInPath<int>("\u0131\0b"),
+                () => t.SetInPath("a\0b", 2),
+                () => t.SetInPath("\u0131\0b", 2),
+            })
+            {
+                int top = XLua.LuaDLL.Bridge.lua_gettop(L);
+                try { use(); results.Add("no error"); }
+                catch (LuaException e) { results.Add(e.Message); }
+                int left = XLua.LuaDLL.Bridge.lua_gettop(L) - top;
+                if (left != 0) results.Add("left " + left);
+            }
+            return string.Join(";", results.ToArray());
         }
     }
 }

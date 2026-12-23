@@ -1913,3 +1913,13 @@ function CMyTestCaseLuaCallCSCoverage.CaseEnumExtension(self)
     ASSERT_EQ(K.B:Describe(3), "kind B3")
     ASSERT_EQ(K.__CastFrom("A"):Describe(), "kind A")
 end
+
+-- GetInPath and SetInPath with a NUL in the path raise; they read and wrote the
+-- key before it.
+function CMyTestCaseLuaCallCSCoverage.CaseNulInPath(self)
+    local e = "a path of GetInPath or SetInPath cannot have a NUL character"
+    local t = {a = 1}
+    ASSERT_EQ(CS.Coverage.NulInPath.Check(t), table.concat({e, e, e, e}, ";"))
+    ASSERT_EQ(t.a, 1)
+    ASSERT_EQ(next(t, "a"), nil)
+end

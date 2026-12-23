@@ -136,6 +136,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A Lua table whose `__len` returns a negative number or 2^31 and more, given for a `List<T>` or an array (Lua 5.3 to 5.5; LuaJIT ignores `__len` of a table) | A list conversion never ended. An array conversion raised `ArgumentOutOfRangeException` | Raises `InvalidCastException`: "the length of the table is negative or too large for a list or an array". Other lengths from `__len` work as before | `fix(runtime): refuse a table length no list or array can have` |
 | A `__gc` metamethod that calls C# when `LuaEnv.Dispose` closes the state | The call failed with `NullReferenceException`, which Lua reported as a warning or dropped, so the cleanup did not happen | The call works, also on C# objects that Lua finalized earlier in the same `Dispose` and for calls back into the env | `fix(runtime): let a __gc call C# while LuaEnv.Dispose runs` |
 | An extension method of a `[LuaCallCSharp]` enum, with generated code (also `GEN_CODE_MINIMIZE`) | Missing: `Color.Red:Name()` raised an error, while it worked without generated code | Bound, as for a class or struct | `fix(generator): bind the extension methods of an enum` |
+| `LuaTable.GetInPath` and `SetInPath` with a NUL character in the path | The path ended at the NUL: `"a\0b"` read and wrote `a` | Throw `LuaException`. `Get` and `Set` take such a key | `fix(runtime): throw for a NUL in the path of GetInPath and SetInPath` |
 
 ## Opt-in defines (no change unless defined)
 

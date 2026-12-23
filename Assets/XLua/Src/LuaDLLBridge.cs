@@ -1022,7 +1022,7 @@ namespace XLua.LuaDLL
         // without the marshaler's copy into native memory and back (IL2CPP:
         // a UTF-16 to UTF-8 conversion into a std::string, malloc and free;
         // docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30). Null for
-        // any other path, which goes as before.
+        // any other path, which goes as before, or is refused for a NUL.
         static unsafe byte[] asciiz(string str)
         {
             if (str == null)
@@ -1044,7 +1044,7 @@ namespace XLua.LuaDLL
             {
                 for (int i = 0; i < n; i++)
                 {
-                    if (s[i] >= 0x80)
+                    if ((uint)(s[i] - 1) >= 0x7F)
                     {
                         return null;
                     }
@@ -1055,13 +1055,27 @@ namespace XLua.LuaDLL
             return buffer;
         }
 
+        // The C string of a path ends at its first NUL, so the rest of the path
+        // was dropped. Fails as a call that raised: the message is pushed.
+        static bool refusesNul(IntPtr L, string path)
+        {
+            if (path.IndexOf('\0') < 0)
+            {
+                return false;
+            }
+            lua_pushstring(L, "a path of GetInPath or SetInPath cannot have a NUL character");
+            return true;
+        }
+
 #if XLUA_GENERAL
         [DllImport(LUADLL, EntryPoint = "xlua_pgettable_bypath", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int xlua_pgettable_bypath_utf8(IntPtr L, int idx, byte[] path);
 
         public static int xlua_pgettable_bypath(IntPtr L, int idx, string path)
         {
-            return xlua_pgettable_bypath_utf8(L, idx, asciiz(path) ?? utf8z(path));
+            byte[] bytes = asciiz(path);
+            if (bytes == null && refusesNul(L, path)) return -1;
+            return xlua_pgettable_bypath_utf8(L, idx, bytes ?? utf8z(path));
         }
 
         [DllImport(LUADLL, EntryPoint = "xlua_psettable_bypath", CallingConvention = CallingConvention.Cdecl)]
@@ -1069,7 +1083,9 @@ namespace XLua.LuaDLL
 
         public static int xlua_psettable_bypath(IntPtr L, int idx, string path)
         {
-            return xlua_psettable_bypath_utf8(L, idx, asciiz(path) ?? utf8z(path));
+            byte[] bytes = asciiz(path);
+            if (bytes == null && refusesNul(L, path)) return -1;
+            return xlua_psettable_bypath_utf8(L, idx, bytes ?? utf8z(path));
         }
 #else
         [DllImport(LUADLL, EntryPoint = "xlua_pgettable_bypath", CallingConvention = CallingConvention.Cdecl)]
@@ -1081,6 +1097,7 @@ namespace XLua.LuaDLL
         public static int xlua_pgettable_bypath(IntPtr L, int idx, string path)
         {
             byte[] bytes = asciiz(path);
+            if (bytes == null && refusesNul(L, path)) return -1;
             return bytes != null ? xlua_pgettable_bypath_ascii(L, idx, bytes) : xlua_pgettable_bypath_marshaled(L, idx, path);
         }
 
@@ -1093,6 +1110,7 @@ namespace XLua.LuaDLL
         public static int xlua_psettable_bypath(IntPtr L, int idx, string path)
         {
             byte[] bytes = asciiz(path);
+            if (bytes == null && refusesNul(L, path)) return -1;
             return bytes != null ? xlua_psettable_bypath_ascii(L, idx, bytes) : xlua_psettable_bypath_marshaled(L, idx, path);
         }
 #endif
