@@ -743,6 +743,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsTimeLimit(self)
     CS.Coverage.LuaOptionsApi.TimeLimit()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsLimitsWhileClosing(self)
+    CS.Coverage.LuaOptionsApi.LimitsWhileClosing()
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsInterrupt(self)
     CS.Coverage.LuaOptionsApi.Interrupt()
 end

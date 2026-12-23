@@ -64,6 +64,14 @@ namespace Coverage
             InterruptTarget.Interrupt();
             return value;
         }
+
+        // What a __gc of LuaEnv.Dispose does (LuaOptionsApi.LimitsWhileClosing).
+        internal static Action AtClose;
+
+        public static void RunAtClose()
+        {
+            AtClose();
+        }
     }
 
     // Bound, so that the cases run without reflection too (XLUA_NO_REFLECTION, the minimal preset).
@@ -573,6 +581,71 @@ namespace Coverage
             {
                 force.SetValue(null, false);
             }
+        }
+
+        // A __gc that runs while Dispose closes the state cannot set a limit: the
+        // watchdog thread would keep the state and read it after it is freed. Nor
+        // can it dispose the environment a second time.
+        public static void LimitsWhileClosing()
+        {
+            var watchdog = typeof(LuaOptions).Assembly.GetType("XLua.LuaWatchdog").GetField("count",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            int before = (int)watchdog.GetValue(null);
+            var env = new LuaEnv(new LuaOptions());
+            string failure = "the __gc did not run";
+            LuaOptionsHelper.AtClose = () =>
+            {
+                try
+                {
+                    throws<InvalidOperationException>(() => env.TimeLimit = TimeSpan.FromSeconds(1), "TimeLimit while closing");
+                    throws<InvalidOperationException>(() => env.InstructionLimit = 1000, "InstructionLimit while closing");
+                    throws<InvalidOperationException>(() => env.Dispose(), "Dispose while closing");
+                    env.Interrupt();
+                    failure = null;
+                }
+                catch (Exception e)
+                {
+                    failure = e.Message;
+                }
+            };
+            env.DoString(@"
+                local function gc() CS.Coverage.LuaOptionsHelper.RunAtClose() end
+                if newproxy then
+                    keep = newproxy(true)
+                    getmetatable(keep).__gc = gc
+                else
+                    keep = setmetatable({}, {__gc = gc})
+                end");
+            Dispose(env);
+
+            // The same in a __gc that a collection from C# runs (LuaJIT crashed).
+            string collected = "the __gc did not run";
+            env = new LuaEnv(new LuaOptions());
+            LuaOptionsHelper.AtClose = () =>
+            {
+                try
+                {
+                    env.Dispose();
+                    collected = "Dispose in FullGc returned";
+                }
+                catch (InvalidOperationException)
+                {
+                    collected = null;
+                }
+            };
+            env.DoString(@"
+                local function gc() CS.Coverage.LuaOptionsHelper.RunAtClose() end
+                if newproxy then
+                    getmetatable(newproxy(true)).__gc = gc
+                else
+                    setmetatable({}, {__gc = gc})
+                end");
+            env.FullGc();
+            Dispose(env);
+            LuaOptionsHelper.AtClose = null;
+            expect(collected == null, collected);
+            int left = (int)watchdog.GetValue(null) - before;
+            expect(failure == null && left == 0, failure + ", states left in the watchdog: " + left);
         }
 
         public static void Interrupt()

@@ -803,6 +803,13 @@
      ]
     },
     {
+     "name": "LimitsWhileClosing",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsApi::LimitsWhileClosing()"
+     ]
+    },
+    {
      "name": "MemoryLimit",
      "static": true,
      "overloads": [
@@ -857,6 +864,13 @@
      "static": true,
      "overloads": [
       "Coverage.LuaOptionsHelper::InterruptAndReturn(System.Int32)"
+     ]
+    },
+    {
+     "name": "RunAtClose",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsHelper::RunAtClose()"
      ]
     },
     {

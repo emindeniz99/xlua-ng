@@ -881,6 +881,12 @@ LUA_API int xlua_plen(lua_State *L, int idx, uint32_t *len) {
  * that the call returns to. */
 LUA_API int xlua_running(lua_State *L) {
 	lua_Debug ar;
+#if defined(USING_LUAJIT)
+	/* A __gc runs on LuaJIT's own thread, which no frame of L shows. */
+	if (G(L)->hookmask & HOOK_GC) {
+		return 1;
+	}
+#endif
 	return lua_getstack(L, 0, &ar);
 }
 

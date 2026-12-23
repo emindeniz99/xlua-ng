@@ -1346,6 +1346,14 @@ def check_protected_helpers(state):
     run(state, "probe() coroutine.wrap(function() probe() end)()")
     assert results == [(1, 1), (1, 1)], results
     assert lib.xlua_running(state) == 0
+    # Inside a __gc that a collection from C# runs: LuaJIT runs it on a thread of its
+    # own, and LuaEnv.Dispose called there closed the state under it.
+    run(state, """if newproxy then getmetatable(newproxy(true)).__gc = function() probe() end
+        else setmetatable({}, {__gc = function() probe() end}) end""")
+    lib.xlua_gc.argtypes = [P, C.c_int, C.c_int]
+    lib.xlua_gc(state, 2, 0)  # LUA_GCCOLLECT
+    assert results[2:] == [(1, 1)], results
+    assert lib.xlua_running(state) == 0
     lib.lua_settop(state, 0)
     # xlua_getloaders (LuaEnv.AddSearcher) after a script replaced package or gave
     # _G an __index that raises: nil, where it raised with no handler (Lua's panic;
@@ -2942,7 +2950,8 @@ def check_luajit_int64_header(state):
     for _ in range(count):
         C.memset(lib.lua_newuserdata(state, 16), 0xFF, 16)
         lib.lua_settop(state, 0)
-    lib.lua_gc(state, 2, 0)  # LUA_GCCOLLECT
+    lib.xlua_gc.argtypes = [P, C.c_int, C.c_int]
+    lib.xlua_gc(state, 2, 0)  # LUA_GCCOLLECT
     for i in range(count):
         push, value = (lib.lua_pushint64, -i) if i % 2 else (lib.lua_pushuint64, 2**64 - 1 - i)
         push(state, value)

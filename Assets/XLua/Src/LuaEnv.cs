@@ -619,6 +619,12 @@ namespace XLua
             {
                 throw new InvalidOperationException("InstructionLimit and TimeLimit need a LuaEnv created with LuaOptions");
             }
+            // A __gc that Dispose runs: the watchdog has let go of the state, which
+            // is about to be freed, and must not get it back.
+            if (translator.closing)
+            {
+                throw new InvalidOperationException("InstructionLimit and TimeLimit cannot change while the LuaEnv is disposed");
+            }
             long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
             bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
             int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
