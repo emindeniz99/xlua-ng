@@ -400,12 +400,16 @@ static int db_sethook (lua_State *L) {
     count = (int)luaL_optinteger(L, arg + 3, 0);
     func = hookf; mask = makemask(smask, count);
   }
-  if (!luaL_getsubtable(L, LUA_REGISTRYINDEX, HOOKKEY)) {
-    /* table just created; initialize it */
+  if (lua_getfield(L, LUA_REGISTRYINDEX, HOOKKEY) == LUA_TNIL) {
+    /* xlua-ng: goes into the registry only when it is complete, as a memory
+       error could leave a table that is not weak there (upstream 3fb64007) */
+    lua_createtable(L, 0, 2);  /* create a hook table */
     lua_pushliteral(L, "k");
     lua_setfield(L, -2, "__mode");  /** hooktable.__mode = "k" */
     lua_pushvalue(L, -1);
     lua_setmetatable(L, -2);  /* metatable(hooktable) = hooktable */
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, HOOKKEY);  /* set it in position */
   }
   checkstack(L, L1, 1);
   lua_pushthread(L1); lua_xmove(L1, L, 1);  /* key (thread) */
