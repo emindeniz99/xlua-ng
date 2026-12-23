@@ -1075,7 +1075,8 @@ namespace XLua.SourceGenerator
         static string Self(ITypeSymbol type, Compilation c)
         {
             string cs = Names.Cs(type);
-            if (IsStruct(type, c)) return cs + " gen_to_be_invoked;" + StructGet(type, "1", "gen_to_be_invoked", c);
+            if (IsStruct(type, c)) return cs + " gen_to_be_invoked;" + (IsStrictArg(type) && StructsOf(c).GetterOf(type) == null
+                ? "global::XLua.Binding.BindingApi.GetStructArg(translator, L, 1, out gen_to_be_invoked)" : StructGet(type, "1", "gen_to_be_invoked", c));
             if (type.SpecialType == SpecialType.System_Object) return "object gen_to_be_invoked = global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
             return cs + " gen_to_be_invoked = (" + cs + ")global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
         }

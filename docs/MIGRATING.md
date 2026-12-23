@@ -144,6 +144,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A property named `Item` in a class without an indexer, in generated code (also `GEN_CODE_MINIMIZE`) | Missing: reading gave nil and setting raised an error | Bound, as without generated code | `fix(generator): bind a property named Item` |
 | A Lua table converted to a `[GCOptimize]` class with a base class, in generated code | The public fields of the base class were ignored | Set, as for a class without `[GCOptimize]` | `fix(generator): set inherited fields of a class from a table` |
 | A value of type `System.ValueType` or `System.Enum` that generated code passes to Lua (results, `out` values, arguments of delegates) | A number or `bool` came to Lua as a C# object. A `[LuaCallCSharp]` enum or `[GCOptimize]` struct could not go back to C#: "unpack fail for Color" | Comes as a result of type `object` does | `fix(generator): push ValueType and Enum values by their type` |
+| A struct method, property or indexer called without the struct (`s.Move(nil, 1)`), in generated code, for a struct without `[GCOptimize]` | Ran on a zero struct | Raises `S expected, got nil`, as for `[GCOptimize]` structs and without generated code | `fix(generator): refuse nil for the self of a struct` |
 
 ## Opt-in defines (no change unless defined)
 
