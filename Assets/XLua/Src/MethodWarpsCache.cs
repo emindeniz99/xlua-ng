@@ -80,7 +80,7 @@ namespace XLua
             for(int i = 0; i < paramInfos.Length; i++)
             {
                 s.refPos[i] = -1;
-                if (!paramInfos[i].IsIn && paramInfos[i].IsOut)  // out parameter
+                if (Utils.IsOutParameter(paramInfos[i]))
 				{
 					outPosList.Add(i);
 				}

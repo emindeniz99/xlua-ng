@@ -2463,13 +2463,20 @@ namespace XLua
 		// lacks it.
 		static string readOnlyByRefAttribute(ParameterInfo parameter)
 		{
-			if (!parameter.ParameterType.IsByRef || parameter.IsOut) return null;
+			if (!parameter.ParameterType.IsByRef || IsOutParameter(parameter)) return null;
 			foreach (var attribute in parameter.GetCustomAttributes(false))
 			{
 				string name = attribute.GetType().FullName;
 				if (name == IsReadOnlyAttributeName || name == RequiresLocationAttributeName) return name;
 			}
 			return null;
+		}
+
+		// A C# `out` parameter. [Out] on an array ([Out] byte[] buffer) or next to
+		// [In] on a `ref` is a marshaling hint: the method reads the argument.
+		internal static bool IsOutParameter(ParameterInfo parameter)
+		{
+			return parameter.ParameterType.IsByRef && parameter.IsOut && !parameter.IsIn;
 		}
 
 		// A C# `in` or `ref readonly` parameter (readonly by reference) is a
@@ -2516,7 +2523,7 @@ namespace XLua
 			for (int i = 0; i < delegateParams.Length; i++)
 			{
 				var bridgeParam = bridgeParams[i + bridgeOffset];
-				if (delegateParams[i].ParameterType != bridgeParam.ParameterType || delegateParams[i].IsOut != bridgeParam.IsOut)
+				if (delegateParams[i].ParameterType != bridgeParam.ParameterType || IsOutParameter(delegateParams[i]) != IsOutParameter(bridgeParam))
 				{
 					return false;
 				}
