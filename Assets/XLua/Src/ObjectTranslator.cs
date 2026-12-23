@@ -1645,7 +1645,9 @@ namespace XLua
             Array ret = Array.CreateInstance(type, Math.Max(LuaAPI.lua_gettop(L) - index + 1, 0)); //A length of zero creates an empty array.
             for (int i = 0; i < ret.Length; i++)
             {
-                ret.SetValue(GetArgObject(L, index + i, type), i); 
+                object val = GetArgObject(L, index + i, type);
+                ObjectCasters.RequireElement(L, index + i, type, val); // Mono aborts in SetValue on another class's object in a T?[]
+                ret.SetValue(val, i);
             }
             return ret;
         }
