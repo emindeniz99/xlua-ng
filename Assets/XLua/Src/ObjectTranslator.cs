@@ -743,13 +743,14 @@ namespace XLua
                 int referenced = LuaAPI.xlua_tointeger(L, -1);
                 LuaAPI.lua_pop(L, 1);
 
-                if (delegate_bridges[referenced].IsAlive)
+                // Read once: a collection can take the bridge between two reads.
+                DelegateBridgeBase exist_bridge = delegate_bridges[referenced].Target as DelegateBridgeBase;
+                if (exist_bridge != null)
                 {
                     if (delegateType == null)
                     {
-                        return delegate_bridges[referenced].Target;
+                        return exist_bridge;
                     }
-                    DelegateBridgeBase exist_bridge = delegate_bridges[referenced].Target as DelegateBridgeBase;
                     Delegate exist_delegate;
                     if (exist_bridge.TryGetDelegate(delegateType, out exist_delegate))
                     {
