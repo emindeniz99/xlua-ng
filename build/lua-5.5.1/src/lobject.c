@@ -536,8 +536,11 @@ static void pushbuff (lua_State *L, void *ud) {
 static const char *clearbuff (BuffFS *buff) {
   lua_State *L = buff->L;
   const char *res;
-  if (luaD_rawrunprotected(L, pushbuff, buff) != LUA_OK)  /* errors? */
-    res = NULL;  /* error message is on the top of the stack */
+  if (luaD_rawrunprotected(L, pushbuff, buff) != LUA_OK) {  /* errors? */
+    /* xlua-ng: push the message; 'pushbuff' did not (upstream cd5e9cb4) */
+    luaD_seterrorobj(L, LUA_ERRMEM, L->top.p);
+    res = NULL;
+  }
   else
     res = getstr(tsvalue(s2v(L->top.p - 1)));
   if (buff->b != buff->space)  /* using dynamic buffer? */
