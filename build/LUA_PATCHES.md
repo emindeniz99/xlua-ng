@@ -28,6 +28,22 @@ Commit IDs below refer to the retained Tencent/xLua Git history.
 | Lua 5.3 signature check spelling | `lundump.c` spells the skipped first signature byte as `&LUA_SIGNATURE[1]`, as Lua 5.4 and 5.5 do, instead of `LUA_SIGNATURE + 1`. The pointer is identical; the old form triggers clang `-Wstring-plus-int`. Reported upstream in 2019 (lua-l, 2019-04 msg 186); 5.3.6 is the final 5.3 release. | Retain. Behavior-neutral warning fix. |
 | Lua 5.3 `log2` optimization removal | The 5.3.5 import `225dfc5` already lacks upstream's base-2 fast path. The initial 5.3.3 import `4eb59f8` also uses generic logarithms. No commit explaining the deliberate omission was found. | Retain existing behavior for now; avoiding a `log2` dependency is a plausible effect, not a verified historical motive. `math.log(8, 2)` is covered by the native regression check. |
 
+## Fixes from Lua's development branch
+
+Lua 5.5.1 and 5.4.9 are the newest releases and 5.3.6 is the last 5.3, but
+Lua's repository (github.com/lua/lua, branch `master`) has fixes made after
+5.5.1. On 2026-12-23 the fixes below were ported to every vendored version
+that has the defect; the branches `v5.4` and `v5.3` have no commits after
+their last release. Each patch is the smallest change, marked `xlua-ng` with
+the upstream commit. Bytecode formats and exported symbols are unchanged.
+Drop a patch when its version moves to a release that contains the commit.
+
+The checks are in `Test/Native/native_regression.py`.
+
+| Upstream commit | Patched | Defect and patch | Check and proof |
+| --- | --- | --- | --- |
+| `e8533201` (numeric `for` with NaN) | 5.5.1, 5.4.9, 5.3.6 | `forlimit` took a NaN limit for "less than `math.mininteger`" and `forprep` skipped a float loop only when the limit was already passed, which NaN never is. `for i = 1, 0/0, -1` ran 2^63 times or until a `break`. The tests in `lvm.c` are inverted, so NaN skips the loop. | `numeric_for_nan`: fails on the three unpatched versions |
+
 ## LuaSocket patches
 
 The vendored LuaSocket C core (`build/luasocket`) had no patch list before

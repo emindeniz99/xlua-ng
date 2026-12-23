@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1554,6 +1554,33 @@ def check_gc_errors(state):
         assert(gc_errors_finalized == 6, gc_errors_finalized)
         gc_errors_finalized = nil
         assert(collectgarbage() == 0)  -- a protected collection does not fail either
+    """)
+
+
+def check_numeric_for_nan(state):
+    """for i = 1, 0/0, -1 ran down to math.mininteger on Lua 5.3, 5.4 and 5.5: forlimit
+    took a NaN limit for one below every integer. 5.4 and 5.5 also ran a float loop
+    whose limit or initial value is NaN once. Such a loop does not run (upstream
+    e8533201, build/LUA_PATCHES.md). A step of NaN counts as ascending there; Lua 5.3
+    keeps its own answer for it, no iteration."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local nan = 0/0
+        local function count(from, to, step)
+            local n = 0
+            for i = from, to, step do n = n + 1 if n == 10 then break end end
+            return n
+        end
+        for _, loop in ipairs({{1, nan, 1}, {1, nan, -1}, {1.0, nan, 1}, {1.0, nan, -1}, {nan, 1, 1}, {nan, 1, -1},
+                               {nan, nan, 1}, {nan, nan, -1}, {2, 1, nan}}) do
+            assert(count(loop[1], loop[2], loop[3]) == 0, table.concat({loop[1], loop[2], loop[3]}, ", "))
+        end
+        -- Limits outside the integers still clip the loop.
+        local huge = math.huge
+        assert(count(1, huge, 1) == 10 and count(1, -huge, -1) == 10)
+        assert(count(1, -huge, 1) == 0 and count(1, huge, -1) == 0)
+        assert(count(1, 3.5, 1) == 3 and count(1.5, 3.5, 1) == 3 and count(3, 1.5, -1) == 2)
     """)
 
 
@@ -3845,7 +3872,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
