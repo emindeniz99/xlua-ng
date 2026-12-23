@@ -101,6 +101,10 @@ static TString *LoadString (LoadState *S, Proto *p) {
     LoadVar(S, size);
   if (size == 0)
     return NULL;
+  /* xlua-ng: leave room for the header of the string, as luaS_newlstr does
+     (upstream 745b96db for Lua 5.5; build/LUA_PATCHES.md) */
+  else if (size > MAX_SIZE - sizeof(TString))
+    error(S, "bad string size in");
   else if (--size <= LUAI_MAXSHORTLEN) {  /* short string? */
     char buff[LUAI_MAXSHORTLEN];
     LoadVector(S, buff, size);

@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -2138,6 +2138,40 @@ def check_generational_shrink(state):
             for i = 1, 3 do collectgarbage("step") end
             assert(t[2 * size] == true)
         """)
+
+
+def check_undump_string_size(state):
+    """A binary chunk whose string size is near the maximum of size_t: Lua 5.3.6 added
+    its header size to it, which wrapped, and read the rest of the chunk into a block of
+    a few bytes; Lua 5.5.1 did where size_t has 32 bits (upstream 745b96db,
+    build/LUA_PATCHES.md). Lua 5.4.9 refuses such a size."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local text = ("x"):rep(3000)
+        local chunk = string.dump(assert(load("return '" .. text .. "'")), true)
+        assert(load(chunk, "ok", "b")() == text)
+        local first, last = chunk:find(text, 1, true)
+        local sizes = _VERSION == "Lua 5.3" and {8, 4} or {0}
+        for _, width in ipairs(sizes) do
+            local head, size
+            if width > 0 then  -- 0xFF and a size_t (4 bytes with LUAC_COMPATIBLE_FORMAT)
+                head = first - 1 - width
+                size = ("\\255"):rep(width)
+                if chunk:byte(head) ~= 255 then head = nil end
+            else  -- 3001 as a varint of two bytes
+                head = first - 3
+                size = _VERSION == "Lua 5.4" and ("\\127"):rep(9) .. "\\255" or ("\\255"):rep(8) .. "\\127"
+            end
+            if head then
+                local bad = chunk:sub(1, head) .. size .. chunk:sub(first)
+                assert(load(chunk:sub(1, head) .. chunk:sub(head + 1, first - 1) .. chunk:sub(first), "same", "b"))
+                local f, err = load(bad, "bad", "b")
+                assert(f == nil and type(err) == "string", tostring(err))
+                if _VERSION ~= "Lua 5.3" then assert(err:find("integer overflow", 1, true), err) end
+            end
+        end
+    """)
 
 
 def check_csharp_functions(state):
@@ -4428,7 +4462,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "undump_string_size", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
