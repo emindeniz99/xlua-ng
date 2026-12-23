@@ -1021,6 +1021,9 @@ namespace XLua
 
         private bool disposed = false;
 
+        // The LuaTable.ForEach calls that run now.
+        internal int traversals;
+
         public void Dispose()
         {
             // A second Dispose does nothing (IDisposable); FullGc below threw.
@@ -1042,9 +1045,11 @@ namespace XLua
         // Dispose from a C# function that Lua called (also from a coroutine or a
         // __gc handler) closed the state under the running call, which then
         // returned into freed frames and crashed. LuaScript refuses the same.
+        // The action of LuaTable.ForEach runs between two calls into Lua, with
+        // the traversal's values on the stack.
         void CheckNotRunning()
         {
-            if (rawL != RealStatePtr.Zero && LuaAPI.xlua_running(rawL) != 0)
+            if (rawL != RealStatePtr.Zero && (traversals != 0 || LuaAPI.xlua_running(rawL) != 0))
             {
                 throw new InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs");
             }

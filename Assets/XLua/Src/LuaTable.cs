@@ -422,6 +422,7 @@ namespace XLua
                 var L = State;
                 var translator = luaEnv.translator;
                 int oldTop = LuaAPI.lua_gettop(L);
+                luaEnv.traversals++;
                 try
                 {
                     LuaAPI.lua_getref(L, luaReference);
@@ -448,6 +449,7 @@ namespace XLua
                 }
                 finally
                 {
+                    luaEnv.traversals--;
                     LuaAPI.lua_settop(L, oldTop);
                 }
 #if THREAD_SAFE || HOTFIX_ENABLE

@@ -69,5 +69,23 @@ namespace Coverage
                 expect(Convert.ToInt32(function.Call()[0]) == 3, "the function still works");
             }
         }
+
+        // Dispose in the action of ForEach closed the state that ForEach went on with.
+        public static void DisposeInForEach()
+        {
+            var env = new LuaEnv();
+            env.DoString("t = {1, 2, 3}");
+            var table = env.Global.Get<LuaTable>("t");
+            int calls = 0;
+            table.ForEach<int, int>((key, value) =>
+            {
+                calls++;
+                throws<InvalidOperationException>(() => env.Dispose(), "Dispose in ForEach");
+                table.ForEach<int, int>((k, v) => { });
+            });
+            expect(calls == 3, calls + " calls of the action");
+            throws<ArgumentException>(() => table.ForEach<int, int>((key, value) => { throw new ArgumentException(); }), "the action's exception");
+            env.Dispose();
+        }
     }
 }

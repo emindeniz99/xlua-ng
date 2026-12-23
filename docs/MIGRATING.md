@@ -139,6 +139,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | An extension method of a `[LuaCallCSharp]` enum, with generated code (also `GEN_CODE_MINIMIZE`) | Missing: `Color.Red:Name()` raised an error, while it worked without generated code | Bound, as for a class or struct | `fix(generator): bind the extension methods of an enum` |
 | `LuaTable.GetInPath` and `SetInPath` with a NUL character in the path | The path ended at the NUL: `"a\0b"` read and wrote `a` | Throw `LuaException`. `Get` and `Set` take such a key | `fix(runtime): throw for a NUL in the path of GetInPath and SetInPath` |
 | A `LuaTable` that cannot be pushed (disposed, or of another env) given to `LuaTable.Set` with a key that is not a string, to `SetMetaTable`, `LuaFunction.SetEnv`, or as the `env` of `DoString` and `LoadString`; and `LoadString<T>` for a delegate type without a bridge | The exception left one to three values on the Lua stack; a game that caught it many times crashed | The same exception, and the Lua stack is restored | `fix(runtime): restore the Lua stack when a table cannot be pushed` |
+| `LuaEnv.Dispose` in the action of `LuaTable.ForEach` | Closed the state under the traversal, which went on with freed memory: a crash | Throws `InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs")`, as in a function that Lua calls | `fix(runtime): refuse Dispose in an action of LuaTable.ForEach` |
 
 ## Opt-in defines (no change unless defined)
 

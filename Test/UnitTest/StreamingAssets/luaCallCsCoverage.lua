@@ -768,6 +768,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLifetimeFailedPushes(self)
     CS.Coverage.Lifetime.FailedPushes()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeDisposeInForEach(self)
+    CS.Coverage.Lifetime.DisposeInForEach()
+end
+
 -- Overloads whose defaulted calls are ambiguous in C# (Unity 6000.6's
 -- PhysicsScene2D.GetRayIntersection); generated wrappers write the defaults out.
 function CMyTestCaseLuaCallCSCoverage.CaseAmbiguousDefaultsMethod(self)

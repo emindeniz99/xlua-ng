@@ -712,6 +712,13 @@
    "constructors": [],
    "methods": [
     {
+     "name": "DisposeInForEach",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::DisposeInForEach()"
+     ]
+    },
+    {
      "name": "FailedPushes",
      "static": true,
      "overloads": [
