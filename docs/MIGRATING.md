@@ -142,6 +142,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A `[LuaCallCSharp]` enum of type `long` or `ulong`, in generated code (also `GEN_CODE_MINIMIZE`) | Values were cut to 32 bits, and two values with the same low bits became the same object | The whole value | `fix(generator): keep all 64 bits of a long enum` |
 | A method whose overload C# chooses otherwise than Lua's best match, in generated code (also `GEN_CODE_MINIMIZE`): an override next to a new overload (`override F(int)` and `F(long)`), `F(in int)` next to `F(int)`, `F(int)` next to `F(int, int = 5)`, a generic next to a plain overload | The arguments were matched with one overload and the call went to another: `F(1)` called `F(long)`. With different results the code did not compile | The matched overload is called, as without generated code | `fix(generator): call the overload the arguments were matched with` |
 | A property named `Item` in a class without an indexer, in generated code (also `GEN_CODE_MINIMIZE`) | Missing: reading gave nil and setting raised an error | Bound, as without generated code | `fix(generator): bind a property named Item` |
+| A Lua table converted to a `[GCOptimize]` class with a base class, in generated code | The public fields of the base class were ignored | Set, as for a class without `[GCOptimize]` | `fix(generator): set inherited fields of a class from a table` |
 
 ## Opt-in defines (no change unless defined)
 

@@ -153,6 +153,20 @@ namespace XLua.SourceGenerator
             return t.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst && f.DeclaredAccessibility == Accessibility.Public);
         }
 
+        // The fields a table sets: also the inherited ones of a class, as
+        // reflection fills it. A field that hides one is the one set.
+        static IEnumerable<IFieldSymbol> TableFields(ITypeSymbol t)
+        {
+            var names = new HashSet<string>();
+            for (var b = t; b != null; b = b.BaseType)
+            {
+                foreach (var f in PublicFields(b))
+                {
+                    if (names.Add(f.Name)) yield return f;
+                }
+            }
+        }
+
         static IEnumerable<IPropertySymbol> AdditionalProperties(ITypeSymbol t, GcConfig cfg)
         {
             return t.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public
@@ -616,7 +630,7 @@ namespace XLua.SourceGenerator
             w.Open("else if (type == " + LuaTypes + ".LUA_TTABLE)");
             w.Line("val = " + New(s.Type, "") + ";");
             w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
-            var fields = PublicFields(s.Type).ToList();
+            var fields = TableFields(s.Type).ToList();
             // A struct table that sets none of the fields raises (Utils.StructTableSetNoField, xLua#751).
             bool countSet = s.Type.IsValueType && fields.Count > 0;
             if (countSet) w.Line("int __xlua_set = 0;");
@@ -884,7 +898,7 @@ namespace XLua.SourceGenerator
                 if (!s.IsEnum)
                 {
                     var fields = value ? s.Fields.Select(f => f.Name + " " + Names.Clr(f.Type) + (f.IsField ? "" : " property"))
-                        : PublicFields(s.Type).Select(f => f.Name + " " + Names.Clr(f.Type));
+                        : TableFields(s.Type).Select(f => f.Name + " " + Names.Clr(f.Type));
                     foreach (var f in fields) json.Value(f);
                 }
                 json.EndArray();
