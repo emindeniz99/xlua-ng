@@ -1904,3 +1904,12 @@ function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
     local once = "close a;close b;close c;close b;answer 42"
     ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
 end
+
+-- An extension method of a [LuaCallCSharp] enum.
+function CMyTestCaseLuaCallCSCoverage.CaseEnumExtension(self)
+    local K = CS.Coverage.ParityKind
+    ASSERT_EQ(K.A:Describe(), "kind A")
+    ASSERT_EQ(K.B:Describe(), "kind B")
+    ASSERT_EQ(K.B:Describe(3), "kind B3")
+    ASSERT_EQ(K.__CastFrom("A"):Describe(), "kind A")
+end

@@ -353,6 +353,8 @@ namespace Coverage
         public static int HiddenExtension(this Filtered o) { return 7; }
         public static int HiddenExtension(this FilteredReflected o) { return 7; }
         public static string Method(this PrivateExtended o, string s) { return "ext:" + s; }
+        public static string Describe(this ParityKind k) { return "kind " + k; }
+        public static string Describe(this ParityKind k, int n) { return "kind " + k + n; }
     }
 
     // xlua.get_generic_method, and generic methods whose type parameters

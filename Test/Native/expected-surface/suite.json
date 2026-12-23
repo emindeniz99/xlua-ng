@@ -1621,7 +1621,17 @@
     "B"
    ],
    "fieldCount": 2,
-   "registerEnumType": false
+   "registerEnumType": false,
+   "methods": [
+    {
+     "name": "Describe",
+     "static": false,
+     "overloads": [
+      "Coverage.MemberExtensions::Describe(Coverage.ParityKind)",
+      "Coverage.MemberExtensions::Describe(Coverage.ParityKind,System.Int32)"
+     ]
+    }
+   ]
   },
   {
    "type": "Coverage.ParityListedGetter",

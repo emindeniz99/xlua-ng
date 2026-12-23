@@ -2223,12 +2223,19 @@ namespace XLua.SourceGenerator
             // Any [Obsolete] here, also outside Unity (LuaEnumWrap.tpl.txt IsObsolute).
             var toGen = fields.Where(f => !Names.IsObsolete(f, false)).ToList();
             bool listed = toGen.Count <= 20;
+            // The extension methods of the enum, the only methods Lua calls on a value.
+            var info = ctx.Build(type);
+            var lazy = info.Lazy.Where(l => l.Index == "METHOD_IDX").ToList();
             var w = new Writer { Indent = 1, Gcm = ctx.Gcm };
             w.Line("// " + luaName);
             w.Open("internal static class " + className);
             w.Open("internal static void __Register(global::System.IntPtr L)");
             w.Line(FindTranslator);
-            w.Line(Utils + ".BeginObjectRegister(typeof(" + cs + "), L, translator, 0, 0, 0, 0);");
+            if (lazy.Count > 0) w.Line("global::System.Type type = typeof(" + cs + ");");
+            w.Line(Utils + ".BeginObjectRegister(typeof(" + cs + "), L, translator, 0, " + (info.Methods.Count + lazy.Count) + ", 0, 0);");
+            foreach (var m in info.Methods)
+                w.Line(Utils + ".RegisterFunc(L, " + Utils + ".METHOD_IDX, " + Names.Literal(m.Name) + ", " + Member(w, "_m_" + m.Key) + ");");
+            foreach (var l in lazy) LazyRegistration(w, l);
             w.Line(Utils + ".EndObjectRegister(typeof(" + cs + "), L, translator, null, null, null, null, null);");
             w.Line(Utils + ".BeginClassRegister(typeof(" + cs + "), L, null, " + (fields.Count + 1) + ", 0, 0);");
             if (listed)
@@ -2291,6 +2298,7 @@ namespace XLua.SourceGenerator
             w.Close();
             w.Line("return 1;");
             w.Close();
+            foreach (var m in info.Methods) Method(w, info, m, ctx);
             w.Close();
 
             var json = new Json();
@@ -2302,11 +2310,13 @@ namespace XLua.SourceGenerator
             json.EndArray();
             json.Key("fieldCount").Value(fields.Count);
             json.Key("registerEnumType").Value(!listed);
+            if (info.Methods.Count > 0) MethodsManifest(json, info);
             json.EndObject();
 
             // Utils.RegisterEnumType and TranslateToEnumToTop read the value names by reflection.
             string obfuz = listed || toGen.Count == 0 ? "" : LinkLine(type, EnumFields, "");
-            return new TypeModel { LuaName = luaName, TypeofExpr = Names.Typeof(type), ClassName = className, Source = w.ToString(), Manifest = json.ToString(), Dropped = "", ObfuzLines = obfuz };
+            return new TypeModel { LuaName = luaName, TypeofExpr = Names.Typeof(type), ClassName = className, Source = w.ToString(), Manifest = json.ToString(),
+                Dropped = string.Join("\n", info.Dropped), ObfuzLines = obfuz, StructUses = StructUses(type, info) };
         }
 
         // ---- the manifest (section 2 row 12) ----
@@ -2325,6 +2335,18 @@ namespace XLua.SourceGenerator
                 + "(" + string.Join(",", d.Parameters.Select(MemberContext.ParameterTypeName)) + ")" + (defaults > 0 ? " -" + defaults : "");
         }
 
+        static void MethodsManifest(Json json, ClassInfo info)
+        {
+            json.Key("methods").BeginArray();
+            foreach (var g in info.Methods.OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                json.BeginObject().Key("name").Value(g.Name).Key("static").Value(g.IsStatic).Key("overloads").BeginArray();
+                foreach (var o in g.Overloads) json.Value(Signature(o.Method, o.DefaultCount));
+                json.EndArray().EndObject();
+            }
+            json.EndArray();
+        }
+
         static string ClassManifest(ClassInfo info, string luaName)
         {
             var json = new Json();
@@ -2334,14 +2356,7 @@ namespace XLua.SourceGenerator
             json.Key("constructors").BeginArray();
             foreach (var o in info.Constructors) json.Value(Signature(o.Method, o.DefaultCount));
             json.EndArray();
-            json.Key("methods").BeginArray();
-            foreach (var g in info.Methods.OrderBy(g => g.Key, StringComparer.Ordinal))
-            {
-                json.BeginObject().Key("name").Value(g.Name).Key("static").Value(g.IsStatic).Key("overloads").BeginArray();
-                foreach (var o in g.Overloads) json.Value(Signature(o.Method, o.DefaultCount));
-                json.EndArray().EndObject();
-            }
-            json.EndArray();
+            MethodsManifest(json, info);
             json.Key("getters").BeginArray();
             foreach (var g in info.Getters.OrderBy(g => g.Name, StringComparer.Ordinal))
                 json.Value(g.Name + (g.IsStatic ? " static" : "") + (g.ReadOnly ? " readonly" : ""));
