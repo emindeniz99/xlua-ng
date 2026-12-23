@@ -2991,4 +2991,144 @@ namespace Coverage
             return string.Join(";", results.ToArray());
         }
     }
+
+    [LuaCallCSharp]
+    public class ShapesBase
+    {
+        public virtual string V(int a) { return "base " + a; }
+        public string Hidden(string a) { return "hidden " + a; }
+    }
+
+    [LuaCallCSharp]
+    public enum LongKind : long { One = 1, Big = 4294967297, Negative = -4294967295 }
+
+    // Parameter and member shapes that must behave the same in generated,
+    // emitted and reflection wrappers (CaseShapes, CaseShapesReflected).
+    [LuaCallCSharp]
+    public class Shapes : ShapesBase
+    {
+        public string Made = "";
+
+        public Shapes() { }
+        public Shapes(out int made, int a, int b) { made = 10 * a + b; Made = a + "," + b; }
+
+        // C# itself calls V(long) for V(1): it does not see an override next to
+        // a new overload. Lua gets the best match.
+        public override string V(int a) { return "int " + a; }
+        public string V(long a) { return "long " + a; }
+
+        // [Out] on a parameter that is not `out` is for native calls only.
+        public string Marked([Out] int[] a, int b) { return (a == null ? "null" : a.Length.ToString()) + "," + b; }
+        public string Bytes(params byte[] b) { return b == null ? "null" : string.Join(",", Array.ConvertAll(b, v => v.ToString())); }
+        public LongKind Kind(LongKind k) { return k; }
+        public LongKind KindField;
+        public ValueType Boxed() { return 5; }
+        public Enum BoxedKind() { return ParityKind.B; }
+        public ParityKind Same(ParityKind k) { return k; }
+
+        // Lua cannot call it, so it does not hide ShapesBase.Hidden(string).
+        public string Hidden<T>(T a) { return "generic"; }
+
+        // A property with the name of the compiler's indexer.
+        public int Item { get; set; }
+    }
+
+    public class ShapesReflected : ShapesBase
+    {
+        public string Made = "";
+
+        public ShapesReflected() { }
+        public ShapesReflected(out int made, int a, int b) { made = 10 * a + b; Made = a + "," + b; }
+
+        // C# itself calls V(long) for V(1): it does not see an override next to
+        // a new overload. Lua gets the best match.
+        public override string V(int a) { return "int " + a; }
+        public string V(long a) { return "long " + a; }
+
+        // [Out] on a parameter that is not `out` is for native calls only.
+        public string Marked([Out] int[] a, int b) { return (a == null ? "null" : a.Length.ToString()) + "," + b; }
+        public string Bytes(params byte[] b) { return b == null ? "null" : string.Join(",", Array.ConvertAll(b, v => v.ToString())); }
+        public LongKind Kind(LongKind k) { return k; }
+        public LongKind KindField;
+        public ValueType Boxed() { return 5; }
+        public Enum BoxedKind() { return ParityKind.B; }
+        public ParityKind Same(ParityKind k) { return k; }
+
+        // Lua cannot call it, so it does not hide ShapesBase.Hidden(string).
+        public string Hidden<T>(T a) { return "generic"; }
+
+        // A property with the name of the compiler's indexer.
+        public int Item { get; set; }
+    }
+
+    [LuaCallCSharp]
+    public class ShapesIndexer
+    {
+        readonly Dictionary<int, int> values = new Dictionary<int, int>();
+        public int this[int key] { get { return values[key]; } set { values[key] = value; } }
+        public int Count { get { return values.Count; } }
+    }
+
+    public class ShapesIndexerReflected
+    {
+        readonly Dictionary<int, int> values = new Dictionary<int, int>();
+        public int this[int key] { get { return values[key]; } set { values[key] = value; } }
+        public int Count { get { return values.Count; } }
+    }
+
+    [LuaCallCSharp]
+    public struct ShapesStruct
+    {
+        public int N;
+        public ShapesStruct(int n = 5) { N = n; }
+        public int Get() { return N; }
+    }
+
+    public struct ShapesStructReflected
+    {
+        public int N;
+        public ShapesStructReflected(int n = 5) { N = n; }
+        public int Get() { return N; }
+    }
+
+    [LuaCallCSharp]
+    public struct ShapesPlain
+    {
+        public int N;
+    }
+
+    public struct ShapesPlainReflected
+    {
+        public int N;
+    }
+
+    [CSharpCallLua]
+    public delegate int ParamsBytes(params byte[] b);
+
+    public class TableFieldsBase
+    {
+        public int Inherited;
+        public static int Shared = 1;
+    }
+
+    // Read from a Lua table by generated code, and by reflection.
+    [GCOptimize]
+    public class TableFields : TableFieldsBase
+    {
+        public int Own;
+    }
+
+    public class TableFieldsReflected : TableFieldsBase
+    {
+        public int Own;
+        public static int OwnShared = 1;
+    }
+
+    [LuaCallCSharp]
+    public static class ShapesCalls
+    {
+        public static string Bytes(ParamsBytes f) { return f() + "," + f(1, 200) + "," + f(new byte[] { 7 }); }
+        public static string Fill(TableFields t) { return t.Own + "," + t.Inherited; }
+        public static string FillReflected(TableFieldsReflected t) { return t.Own + "," + t.Inherited + "," + TableFieldsReflected.OwnShared; }
+    }
 }

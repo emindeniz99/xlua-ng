@@ -735,6 +735,17 @@
    "lazy": []
   },
   {
+   "type": "Coverage.LongKind",
+   "kind": "enum",
+   "fields": [
+    "One",
+    "Big",
+    "Negative"
+   ],
+   "fieldCount": 3,
+   "registerEnumType": false
+  },
+  {
    "type": "Coverage.LuaOptionsApi",
    "kind": "class",
    "constructors": [],
@@ -2163,6 +2174,218 @@
    "newindexers": [],
    "events": [],
    "lazy": []
+  },
+  {
+   "type": "Coverage.Shapes",
+   "kind": "class",
+   "constructors": [
+    "Coverage.Shapes::.ctor()",
+    "Coverage.Shapes::.ctor(System.Int32&,System.Int32,System.Int32)"
+   ],
+   "methods": [
+    {
+     "name": "Boxed",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::Boxed()"
+     ]
+    },
+    {
+     "name": "BoxedKind",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::BoxedKind()"
+     ]
+    },
+    {
+     "name": "Bytes",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::Bytes(System.Byte[])"
+     ]
+    },
+    {
+     "name": "Kind",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::Kind(Coverage.LongKind)"
+     ]
+    },
+    {
+     "name": "Marked",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::Marked(System.Int32[],System.Int32)"
+     ]
+    },
+    {
+     "name": "Same",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::Same(Coverage.ParityKind)"
+     ]
+    },
+    {
+     "name": "V",
+     "static": false,
+     "overloads": [
+      "Coverage.Shapes::V(System.Int32)",
+      "Coverage.Shapes::V(System.Int64)"
+     ]
+    }
+   ],
+   "getters": [
+    "Item",
+    "KindField",
+    "Made"
+   ],
+   "setters": [
+    "Item",
+    "KindField",
+    "Made"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ShapesBase",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ShapesBase::.ctor()"
+   ],
+   "methods": [
+    {
+     "name": "Hidden",
+     "static": false,
+     "overloads": [
+      "Coverage.ShapesBase::Hidden(System.String)"
+     ]
+    },
+    {
+     "name": "V",
+     "static": false,
+     "overloads": [
+      "Coverage.ShapesBase::V(System.Int32)"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ShapesCalls",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "Bytes",
+     "static": true,
+     "overloads": [
+      "Coverage.ShapesCalls::Bytes(Coverage.ParamsBytes)"
+     ]
+    },
+    {
+     "name": "FillReflected",
+     "static": true,
+     "overloads": [
+      "Coverage.ShapesCalls::FillReflected(Coverage.TableFieldsReflected)"
+     ]
+    },
+    {
+     "name": "Fill",
+     "static": true,
+     "overloads": [
+      "Coverage.ShapesCalls::Fill(Coverage.TableFields)"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ShapesIndexer",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ShapesIndexer::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Count"
+   ],
+   "setters": [],
+   "operators": [],
+   "indexers": [
+    "Coverage.ShapesIndexer::get_Item(System.Int32)"
+   ],
+   "newindexers": [
+    "Coverage.ShapesIndexer::set_Item(System.Int32,System.Int32)"
+   ],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ShapesPlain",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "N"
+   ],
+   "setters": [
+    "N"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ShapesStruct",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ShapesStruct::.ctor(System.Int32)",
+    "Coverage.ShapesStruct::.ctor(System.Int32) -1"
+   ],
+   "methods": [
+    {
+     "name": "Get",
+     "static": false,
+     "overloads": [
+      "Coverage.ShapesStruct::Get()"
+     ]
+    }
+   ],
+   "getters": [
+    "N"
+   ],
+   "setters": [
+    "N"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
   },
   {
    "type": "EmployeeTemplate",
@@ -6681,6 +6904,18 @@
    "groups": []
   },
   {
+   "type": "Coverage.TableFields",
+   "kind": "table",
+   "pushed": false,
+   "flag": 0,
+   "size": -1,
+   "fields": [
+    "Own System.Int32",
+    "Inherited System.Int32"
+   ],
+   "groups": []
+  },
+  {
    "type": "FirstPushEnum",
    "kind": "enum",
    "pushed": true,
@@ -7317,6 +7552,12 @@
    "key": "System.Nullable`1[Coverage.ParityStruct]()",
    "delegates": [
     "Coverage.ParityNulStructResult"
+   ]
+  },
+  {
+   "key": "System.Int32(System.Byte[]...)",
+   "delegates": [
+    "Coverage.ParamsBytes"
    ]
   }
  ],
