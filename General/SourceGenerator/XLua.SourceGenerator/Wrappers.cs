@@ -1082,7 +1082,7 @@ namespace XLua.SourceGenerator
         {
             if (!m.IsStatic) return true;
             if (!m.ReturnsVoid && !JustLuaType(m.ReturnType, c)) return true;
-            return m.Parameters.Any(p => p.IsParams || !JustLuaType(p.Type, c));
+            return m.Parameters.Any(p => p.IsParamsArray() || !JustLuaType(p.Type, c));
         }
 
         // ---- class wrappers (LuaClassWrap.tpl.txt) ----
@@ -1782,7 +1782,7 @@ namespace XLua.SourceGenerator
         {
             var ps = o.Parameters;
             int real = ps.Length - o.DefaultCount;
-            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
             // A call that leaves the params array out with the defaults takes no
             // more arguments than its parameters, as in emitted and reflection
             // wrappers: it dropped the others.
@@ -1834,7 +1834,7 @@ namespace XLua.SourceGenerator
                 k.Body = () =>
                 {
                     int real = ps.Length - overload.DefaultCount;
-                    bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+                    bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
                     int outNum = CountOut(ps);
                     for (int pi = 0; pi < real; pi++)
                     {
@@ -2043,7 +2043,7 @@ namespace XLua.SourceGenerator
             int outNum = CountOut(ps);
             bool hasReturn = !m.ReturnsVoid;
             int real = ps.Length - o.DefaultCount;
-            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
             if (m.Name == "get_Item" && m.MethodKind == MethodKind.PropertyGet)
             {
                 w.Line(Cast(m.Parameters[0].Type, 2, "key", true, false, c) + ";");

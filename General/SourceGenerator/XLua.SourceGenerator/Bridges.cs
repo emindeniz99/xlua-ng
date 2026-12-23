@@ -79,9 +79,9 @@ namespace XLua.SourceGenerator
                 sb.Append(Mode(p));
                 // The hotfix reduction keeps by-ref, params and (unless boxed)
                 // value-type parameters; the others become object.
-                bool keep = !hotfix || p.RefKind != RefKind.None || p.IsParams || (IsValueType(p.Type) && !boxing);
+                bool keep = !hotfix || p.RefKind != RefKind.None || p.IsParamsArray() || (IsValueType(p.Type) && !boxing);
                 sb.Append(keep ? Names.Clr(p.Type) : "System.Object");
-                if (p.IsParams) sb.Append("...");
+                if (p.IsParamsArray()) sb.Append("...");
             }
             return sb.Append(')').ToString();
         }
@@ -271,7 +271,7 @@ namespace XLua.SourceGenerator
         static bool BridgeNeedsTranslator(IMethodSymbol m, Compilation c)
         {
             if (!m.ReturnsVoid && !JustLuaType(m.ReturnType, c)) return true;
-            return m.Parameters.Any(p => p.IsParams || !JustLuaType(p.Type, c));
+            return m.Parameters.Any(p => p.IsParamsArray() || !JustLuaType(p.Type, c));
         }
 
         static void PushArgument(Writer w, IParameterSymbol p, string variable, bool isParams, Compilation c)
@@ -323,7 +323,7 @@ namespace XLua.SourceGenerator
                 var s = new BridgeSignature { Return = m.ReturnsVoid ? null : m.ReturnType };
                 foreach (var p in m.Parameters)
                 {
-                    s.Parameters.Add(new BridgeParam { Type = p.Type, IsParams = p.IsParams,
+                    s.Parameters.Add(new BridgeParam { Type = p.Type, IsParams = p.IsParamsArray(),
                         Kind = p.RefKind == RefKind.Out ? RefKind.Out : MemberContext.IsInParam(p) ? RefKind.In : p.RefKind == RefKind.Ref ? RefKind.Ref : RefKind.None });
                 }
                 return s;
@@ -531,7 +531,7 @@ namespace XLua.SourceGenerator
             bool hasReturn = !m.ReturnsVoid;
             int inNum = CountIn(ps);
             int outNum = ps.Count(IsResult) + (hasReturn ? 1 : 0);
-            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
             string last = ps.Length > 0 ? names[ps.Length - 1] : null;
             bool accessor = header == null;
             if (!accessor)

@@ -85,6 +85,16 @@ namespace XLua.SourceGenerator
         public string[] Parameters;   // null: no parameter list given
     }
 
+    internal static class ParameterExtensions
+    {
+        // A params array, which Lua passes element by element. The list or span
+        // of C# 13's params collections is one argument, as for reflection.
+        public static bool IsParamsArray(this IParameterSymbol p)
+        {
+            return p.IsParams && p.Type is IArrayTypeSymbol;
+        }
+    }
+
     // What the member model needs besides the type itself.
     internal sealed class MemberContext
     {
@@ -382,7 +392,7 @@ namespace XLua.SourceGenerator
             int count = 0;
             for (int i = ps.Length - 1; i >= 0; i--)
             {
-                if (ps[i].IsOptional || (ps[i].IsParams && i > 0 && ps[i - 1].IsOptional))
+                if (ps[i].IsOptional || (ps[i].IsParamsArray() && i > 0 && ps[i - 1].IsOptional))
                 {
                     count++;
                     yield return count;
