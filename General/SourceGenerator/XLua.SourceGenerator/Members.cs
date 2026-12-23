@@ -601,7 +601,7 @@ namespace XLua.SourceGenerator
 
             foreach (var p in properties)
             {
-                if (p.Parameters.Length != 0 || !IsPublic(p.GetMethod) || p.Name == "Item" || (p.IsStatic && p.IsAbstract)) continue;
+                if (p.Parameters.Length != 0 || !IsPublic(p.GetMethod) || (p.IsStatic && p.IsAbstract)) continue;
                 if (IsObsolete(p) || IsObsolete(p.GetMethod) || IsMemberBlackListed(p) || IsMemberBlackListed(p.GetMethod)) continue;
                 if (IsDoNotGen(type, p.Name)) continue;
                 info.Getters.Add(new Accessor { Name = p.Name, IsStatic = p.GetMethod.IsStatic, Type = p.Type });
@@ -613,7 +613,7 @@ namespace XLua.SourceGenerator
             }
             foreach (var p in properties)
             {
-                if (p.Parameters.Length != 0 || !IsPublic(p.SetMethod) || p.Name == "Item" || (p.IsStatic && p.IsAbstract)) continue;
+                if (p.Parameters.Length != 0 || !IsPublic(p.SetMethod) || (p.IsStatic && p.IsAbstract)) continue;
                 if (IsObsolete(p) || IsObsolete(p.SetMethod) || IsMemberBlackListed(p) || IsMemberBlackListed(p.SetMethod)) continue;
                 if (IsDoNotGen(type, p.Name)) continue;
                 if (p.SetMethod.IsInitOnly)
