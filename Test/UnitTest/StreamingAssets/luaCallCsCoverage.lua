@@ -1702,3 +1702,58 @@ function CMyTestCaseLuaCallCSCoverage.CaseObjectPathCollected(self)
     ASSERT_TRUE(P.IsOne(P.BoxedEnum()))
     ASSERT_TRUE(rawequal(P.BoxedEnum(), P.BoxedEnum()))
 end
+
+-- A method that calls Lua back can be called again before it returns: the outer
+-- call keeps its own ref and out results.
+function CMyTestCaseLuaCallCSCoverage.CaseReflectedNestedCall(self)
+    local o = CS.Coverage.ReflectedCalls()
+    local innerRet, innerRef, innerOut
+    local ret, ref, out = o:Nested("outer", "x", function()
+        innerRet, innerRef, innerOut = o:Nested("in", "y", nil)
+    end)
+    ASSERT_EQ(innerRet, 2)
+    ASSERT_EQ(innerRef, "iny")
+    ASSERT_EQ(innerOut, "in-after")
+    ASSERT_EQ(ret, 5)
+    ASSERT_EQ(ref, "outerx")
+    ASSERT_EQ(out, "outer-after")
+end
+
+-- An object of another class in a params T?[] raises; Mono's Array.SetValue
+-- ended the process.
+function CMyTestCaseLuaCallCSCoverage.CaseReflectedNullableParams(self)
+    local C = CS.Coverage.ReflectedCalls
+    ASSERT_EQ(C.NullableInts(1, nil, 3), "1,null,3")
+    ASSERT_EQ(pcall(C.NullableInts, 1, C()), false)
+    ASSERT_EQ(C.NullableInts(4), "4")
+end
+
+-- A Nullable enum parameter with a default value; the type failed to import.
+function CMyTestCaseLuaCallCSCoverage.CaseReflectedNullableEnumDefault(self)
+    local C = CS.Coverage.ReflectedNullableEnumDefault
+    ASSERT_EQ(C.Kind(), "Two")
+    ASSERT_EQ(C.Kind(nil), "null")
+    ASSERT_EQ(C.Kind(CS.Coverage.ReflectedCallKind.One), "One")
+end
+
+-- nil written through an indexer is null, as in C#; a value type refuses it.
+function CMyTestCaseLuaCallCSCoverage.CaseReflectedIndexerNil(self)
+    local C = CS.Coverage.ReflectedCalls
+    local strings = C.Strings()
+    strings[0] = nil
+    ASSERT_TRUE(C.IsNull(strings, 0))
+    ASSERT_EQ(strings[1], "b")
+    local ints = C.Ints()
+    pcall(function() ints[1] = 7 end)
+    ASSERT_EQ(ints[1], 7)
+end
+
+-- A null path raises; GetInPath and SetInPath gave it to C, which ended the process.
+function CMyTestCaseLuaCallCSCoverage.CaseNullPath(self)
+    local C = CS.Coverage.ReflectedCalls
+    for _, f in ipairs({C.GetNullPath, C.SetNullPath}) do
+        local ok, e = pcall(f, {})
+        ASSERT_EQ(ok, false)
+        ASSERT_TRUE(string.find(e, "ArgumentNullException", 1, true) ~= nil)
+    end
+end
