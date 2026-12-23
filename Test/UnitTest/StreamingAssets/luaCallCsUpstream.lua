@@ -403,7 +403,7 @@ function CMyTestCaseLuaCallCSUpstream.CaseHotfixExKeepsPatchAfterError(self)
     local function run()
         util.hotfix_ex({}, 'Method', function(what, ...)
             during = patch
-            if what then error(what) end
+            if what then error(what, what == 17 and 0 or 1) end -- 0: LuaJIT puts the position before a number too
             return ...
         end)
         local installed = patch
@@ -415,6 +415,9 @@ function CMyTestCaseLuaCallCSUpstream.CaseHotfixExKeepsPatchAfterError(self)
         local ok2, err2 = pcall(patch, value)
         ASSERT_EQ(ok2, false)
         ASSERT_EQ(err2 == value, true)
+        local ok4, err4 = pcall(patch, 17)
+        ASSERT_EQ(ok4, false)
+        ASSERT_EQ(err4, 17) -- a number stays a number
         ASSERT_EQ(patch == installed, true)
         ASSERT_EQ(select('#', patch(nil, 1, nil, 3, nil)), 4)
         ASSERT_EQ(select(3, patch(nil, 1, nil, 3, nil)), 3)

@@ -250,6 +250,11 @@ local function auto_id_map()
     end)
 end
 
+--Only a string gets a traceback: debug.traceback also makes a string of a number and of nil.
+local function on_error(m)
+    return type(m) == 'string' and traceback and traceback(m, 2) or m
+end
+
 local function pack(...)
     return {n = select('#', ...), ...}
 end
@@ -260,7 +265,7 @@ local function hotfix_ex(cs, field, func)
     local function func_after(...)
         xlua.hotfix(cs, field, nil)
         -- xpcall: an error of func must not leave the patch off.
-        local ret = pack(xpcall(func, traceback or function(m) return m end, ...))
+        local ret = pack(xpcall(func, on_error, ...))
         xlua.hotfix(cs, field, func_after)
         if not ret[1] then error(ret[2], 0) end
         return unpack(ret, 2, ret.n)
