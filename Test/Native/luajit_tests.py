@@ -265,6 +265,11 @@ def applies(entry, conds):
 def build_luajit(mode, into, args):
     tree = into / "luajit"
     shutil.copytree(LUAJIT, tree, symlinks=True)
+    # make_linux64_luajit.sh and sanitize.sh build in the vendored tree. make does not
+    # track flags, so without this every mode would test the objects they left there.
+    rc, text = run(["make", "-C", str(tree), "clean"], args.timeout)
+    if rc != 0:
+        sys.exit(f"luajit_tests.py: make clean failed ({'timeout' if rc is None else rc}):\n{text[-4000:]}")
     xcflags = list(MODES[mode])
     cmd = ["make", "-C", str(tree), f"-j{args.jobs}"]
     env = dict(os.environ)

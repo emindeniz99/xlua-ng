@@ -40,7 +40,7 @@ Open Source Software Licensed Under the MIT License:
 1. Lua  5.3.6 & 5.4.9 & 5.5.1
 Copyright (C) 1994-2026 Lua.org, PUC-Rio.
 
-2. LuaJIT  2.1 (rolling release, upstream commit 2a8e017e)
+2. LuaJIT  2.1 (rolling release, upstream commit b82d612f)
 Copyright (C) 2005-2026 Mike Pall. All rights reserved.
 
 3. luasocket  3.1.0

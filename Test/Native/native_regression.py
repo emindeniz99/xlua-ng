@@ -6,7 +6,7 @@ C# function wrappers).
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
 struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, csharp_functions, setfenv, uint_conversion,
-integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
+integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
 memory_snapshot_reentrancy, memory_snapshot_out_of_memory, memory_snapshot_core_limit, uint64_table,
@@ -1478,6 +1478,37 @@ def check_shift_overflow(state):
         local r = {f(5, math.mininteger)}
         local want = {0, 0, 0, 0, 0, 0, 5 << 63, 0}
         for i = 1, #want do assert(r[i] == want[i], i .. ": " .. tostring(r[i])) end
+    """)
+
+
+def check_luajit_upstream_fixes(state):
+    """Three LuaJIT defects that any script reached in the tree vendored before
+    2026-12-23 (upstream 2a8e017e), fixed in b82d612f (build/LUA_PATCHES.md, "LuaJIT
+    test suite"). A nested ternary operator had no level limit, so a long chain
+    overflowed the C stack in the parser (LuaJIT#1542; 1000 levels here, which the old
+    tree compiled, so that it fails this check instead of crashing). %f printed large
+    numbers for values far below its precision. Once the JIT compiler gave up on a
+    table.foreach loop, it broke the builtin's bytecode: "attempt to call a nil value"
+    for the rest of the state (LuaJIT#1545). Also the first line of a chunk: only
+    "#!" is skipped now, "# <line>" sets the line number and any other "#" is an
+    error (docs/MIGRATING.md)."""
+    run(state, """
+        if not jit then return end
+        local f, e = loadstring("return " .. ("a?"):rep(1000) .. "1" .. (":1"):rep(1000))
+        assert(not f and e:find("too many syntax levels", 1, true), tostring(e))
+        assert(loadstring("return true ? 1 : 2")() == 1)
+        for _, x in ipairs({1e-160, 1e-200, 1e-300, 5e-324}) do
+            assert(("%.10f"):format(x) == "0.0000000000", ("%.10f"):format(x))
+        end
+        local t = {}
+        for i = 1, 20 do t["k" .. i] = i end
+        for i = 1, 20000 do table.foreach(t, function() local g = function() end end) end
+        local n = 0
+        table.foreach(t, function(_, v) n = n + v end)
+        assert(n == 210, n)
+        assert(loadstring("#!/usr/bin/lua\\nreturn 1")() == 1)
+        assert(not loadstring("# comment\\nreturn 1"))
+        assert(loadstring("# 100\\nreturn debug.getinfo(1, 'l').currentline")() == 100)
     """)
 
 
@@ -3846,7 +3877,7 @@ try:
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
                                     "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
-                                    "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
+                                    "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
                                     "memory_snapshot_limits", "memory_snapshot_reentrancy", "memory_snapshot_out_of_memory",

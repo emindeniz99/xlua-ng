@@ -687,7 +687,10 @@ levels, and `sanitize.sh` compiles LuaJIT's C files with
 Q52) shifts by `math.mininteger` at run time and in a folded constant: the
 result is 0, and under UBSan the unpatched Lua 5.3.6 stops with "negation of
 -9223372036854775808 cannot be represented" (`OP_SHR` and `luaO_arith`). LuaJIT
-has no `>>` and skips it.
+has no `>>` and skips it. Its `luajit_upstream_fixes` check (2026-12-23) holds
+three defects that LuaJIT b82d612f fixed (nested ternary operators, `%f` of tiny
+values, `table.foreach` after the JIT compiler gives up on it) and the rule for
+a chunk's first line ([LUA_PATCHES.md](../build/LUA_PATCHES.md#the-update-to-b82d612f-2026-12-23)).
 
 `python3 Test/Native/apicheck_probe.py [--luajit] PLUGIN` checks that a
 library built with `-DXLUA_APICHECK=ON` has Lua's C API checks: a child
@@ -1428,6 +1431,11 @@ known failures:
 | Linux x86_64, GitHub `ubuntu-26.04` runner (`analysis.yml` `luajit-tests`, run 39073496732, 2026-10-18) | 510 / 62 | 510 / 62 | 388 / 61 | 306 / 40 |
 
 The removed `nogc64` mode passed on that runner too (510 / 62).
+
+These rows are for LuaJIT 2a8e017e. On 2026-12-23 the tree moved to b82d612f;
+on Linux x86_64 (GCC 13.3, a cloud container) both commits gave 510 / 62,
+510 / 62, 388 / 61 and 306 / 40, with the same status for every test. The
+macOS and arm64 rows were not repeated for b82d612f.
 
 Every run takes a few seconds (about 7 s under qemu). The x86_64 row is a
 functional check only. qemu-user, like Rosetta in OrbStack's Linux VM, gives
