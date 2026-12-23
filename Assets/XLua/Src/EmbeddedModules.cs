@@ -250,14 +250,20 @@ local function auto_id_map()
     end)
 end
 
+local function pack(...)
+    return {n = select('#', ...), ...}
+end
+
 --Unlike xlua.hotfix, this allows calling the original function.
 local function hotfix_ex(cs, field, func)
     assert(type(field) == 'string' and type(func) == 'function', 'invalid argument: #2 string needed, #3 function needed!')
     local function func_after(...)
         xlua.hotfix(cs, field, nil)
-        local ret = {func(...)}
+        -- xpcall: an error of func must not leave the patch off.
+        local ret = pack(xpcall(func, traceback or function(m) return m end, ...))
         xlua.hotfix(cs, field, func_after)
-        return unpack(ret)
+        if not ret[1] then error(ret[2], 0) end
+        return unpack(ret, 2, ret.n)
     end
     xlua.hotfix(cs, field, func_after)
 end

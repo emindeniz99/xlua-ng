@@ -391,6 +391,40 @@ function CMyTestCaseLuaCallCSUpstream.CaseGeneratorAfterTheEnd(self)
     ASSERT_EQ(failing:MoveNext(), false)
 end
 
+-- xlua.util.hotfix_ex takes the patch off while the Lua function runs, so that the
+-- function can call the original method. An error of the function left it off, and
+-- C# ran the original from then on.
+function CMyTestCaseLuaCallCSUpstream.CaseHotfixExKeepsPatchAfterError(self)
+    local ok, util = pcall(require, 'xlua.util')
+    if not ok then return end -- XLUA_NO_UTIL
+    local patch, hotfix = nil, xlua.hotfix
+    rawset(xlua, 'hotfix', function(cs, field, func) patch = func end)
+    local value, during = {}, "not run"
+    local function run()
+        util.hotfix_ex({}, 'Method', function(what, ...)
+            during = patch
+            if what then error(what) end
+            return ...
+        end)
+        local installed = patch
+        local ok1, err = pcall(patch, "boom")
+        ASSERT_EQ(ok1, false)
+        ASSERT_EQ(string.find(err, "boom", 1, true) ~= nil, true)
+        ASSERT_EQ(during, nil)
+        ASSERT_EQ(patch == installed, true)
+        local ok2, err2 = pcall(patch, value)
+        ASSERT_EQ(ok2, false)
+        ASSERT_EQ(err2 == value, true)
+        ASSERT_EQ(patch == installed, true)
+        ASSERT_EQ(select('#', patch(nil, 1, nil, 3, nil)), 4)
+        ASSERT_EQ(select(3, patch(nil, 1, nil, 3, nil)), 3)
+        ASSERT_EQ(patch == installed, true)
+    end
+    local ok3, failure = pcall(run)
+    rawset(xlua, 'hotfix', hotfix)
+    if not ok3 then error(failure, 0) end
+end
+
 -- Collects mismatches so that one case reports all of them.
 local function upstreamFailures()
     local failures = {}
