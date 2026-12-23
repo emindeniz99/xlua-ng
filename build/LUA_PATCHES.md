@@ -46,6 +46,7 @@ The checks are in `Test/Native/native_regression.py`.
 | `b35736b9` (`-0.0 - 0`) | 5.5.1, 5.4.9 | `finishbinexpneg` (`lcode.c`) compiled `x - 0` as `x + (-0)`, that is `x + 0`, which is `0.0` for `-0.0`. A zero constant now keeps the subtraction. The bytecode format is unchanged; chunks compiled before keep the old result. 5.3.6 has no immediate operands. | `minus_zero_constant`: fails on unpatched 5.5.1 and 5.4.9 |
 | `80f3ecc4` (`debug.getlocal`, `INT_MIN`) | 5.5.1, 5.4.9, 5.3.6 | `luaF_getlocalname` (`lfunc.c`) counts its argument down, and `debug.getlocal(f, -2^31)` starts at `INT_MIN`: signed overflow. The parameter is `unsigned int`. No wrong result was seen. | `getlocal_overflow`: under UBSan the three unpatched versions stop with "signed integer overflow: -2147483648 - 1" |
 | `8ce98dd5` (missing `__close`) | 5.5.1, 5.4.9 | `callclosemethod` (`lfunc.c`) pushed the metatable's "absent key" value (`LUA_VEMPTY`) when `__close` was gone at the end of the block. Scripts saw a nil that is not equal to nil. It pushes a real nil. 5.3.6 has no to-be-closed variables. | `close_without_metamethod`: fails on unpatched 5.5.1 and 5.4.9 |
+| `edb82e92` (`extraargs` of tail calls) | 5.5.1 | `luaD_pretailcall` (`ldo.c`) did not store the count of `__call` arguments of the new call, so `debug.getinfo(f, "t").extraargs` showed the caller's. New field in 5.5. | `call_extraargs`: fails on unpatched 5.5.1 |
 
 ## LuaSocket patches
 
