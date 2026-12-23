@@ -332,14 +332,14 @@ def build():
             "5.3.6 (2020-09-14)", "EOL",
             "Final 5.3 release; the series ended 2020-09-25. Carries the opt-in LUAC_COMPATIBLE_FORMAT bytecode patch (build/LUA_PATCHES.md).",
             purl="pkg:github/lua/lua@v5.3.6", vcs="https://github.com/lua/lua"))
-    need("LICENSE.TXT", "2a8e017e")
+    need("LICENSE.TXT", "b82d612f")
     relver = read("build/luajit-2.1/.relver").strip()
-    assert relver == "1791988261"  # = commit time 2026-10-14T14:31:01Z
+    assert relver == "1795877850"  # = commit time 2026-11-28T14:57:30Z
     add(row("runtime", "LuaJIT", f"2.1.{relver}", "`build/luajit-2.1`", "MIT", "https://luajit.org/",
-            "v2.1 branch head 2a8e017e (2026-10-14)", "current",
-            "Rolling v2.1 branch at upstream commit 2a8e017ef1ece6a95b983ffca073d30609dce7c4; the version suffix is .relver (commit time). Upstream publishes no release tags for 2.1. One xLua patch, the stack level clamp in lj_debug.c (build/LUA_PATCHES.md). The iOS LuaJIT script is legacy (see native tooling); the Android script follows LuaJIT's NDK clang cross-compile instructions.",
-            purl="pkg:github/LuaJIT/LuaJIT@2a8e017ef1ece6a95b983ffca073d30609dce7c4",
-            vdisp=f"2.1.{relver} (2a8e017e)", vcs="https://github.com/LuaJIT/LuaJIT"))
+            "v2.1 branch head b82d612f (2026-11-28; LuaJIT checked 2026-12-23)", "current",
+            "Rolling v2.1 branch at upstream commit b82d612fe6d4d9901e63cb9fb9d7ddd201b03180; the version suffix is .relver (commit time). Upstream publishes no release tags for 2.1. One xLua patch, the stack level clamp in lj_debug.c (build/LUA_PATCHES.md). The iOS LuaJIT script is legacy (see native tooling); the Android script follows LuaJIT's NDK clang cross-compile instructions.",
+            purl="pkg:github/LuaJIT/LuaJIT@b82d612fe6d4d9901e63cb9fb9d7ddd201b03180",
+            vdisp=f"2.1.{relver} (b82d612f)", vcs="https://github.com/LuaJIT/LuaJIT"))
     sock = re.search(r'LUASOCKET_VERSION\s+"LuaSocket ([^"]+)"', read("build/luasocket/luasocket.h")).group(1)
     # The v3.1.0 release still says 3.0.0 in luasocket.h; compat.c is new in 3.1.0.
     assert sock == "3.0.0"

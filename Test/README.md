@@ -1429,6 +1429,11 @@ known failures:
 
 The removed `nogc64` mode passed on that runner too (510 / 62).
 
+These rows are for LuaJIT 2a8e017e. On 2026-12-23 the tree moved to b82d612f;
+on Linux x86_64 (GCC 13.3, a cloud container) both commits gave 510 / 62,
+510 / 62, 388 / 61 and 306 / 40, with the same status for every test. The
+macOS and arm64 rows were not repeated for b82d612f.
+
 Every run takes a few seconds (about 7 s under qemu). The x86_64 row is a
 functional check only. qemu-user, like Rosetta in OrbStack's Linux VM, gives
 the guest the host's arm64 addresses (`malloc` blocks above 2^47) and ignores
