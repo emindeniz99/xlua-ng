@@ -280,7 +280,10 @@ void luaF_freeproto (lua_State *L, Proto *f) {
 ** Look for n-th local variable at line 'line' in function 'func'.
 ** Returns NULL if not found.
 */
-const char *luaF_getlocalname (const Proto *f, int local_number, int pc) {
+/* xlua-ng: 'local_number' is unsigned, so that counting INT_MIN down does not
+** overflow (upstream 80f3ecc4; build/LUA_PATCHES.md) */
+const char *luaF_getlocalname (const Proto *f, unsigned int local_number,
+                               int pc) {
   int i;
   for (i = 0; i<f->sizelocvars && f->locvars[i].startpc <= pc; i++) {
     if (pc < f->locvars[i].endpc) {  /* is variable active? */
