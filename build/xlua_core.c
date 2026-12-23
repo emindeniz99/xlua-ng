@@ -580,16 +580,51 @@ static _Thread_local int csharp_depth;
 #endif
 #endif
 
+#if !defined(USING_LUAJIT)
+#if LUA_VERSION_NUM < 504
+#define mainthread(g) ((g)->mainthread)
+#define getCcalls(L) ((L)->nCcalls)
+#define with_ccalls(L, n) (n)
+typedef unsigned short c_calls;
+#else
+#if LUA_VERSION_NUM == 504
+#define mainthread(g) ((g)->mainthread)
+#endif
+#define with_ccalls(L, n) (((L)->nCcalls & 0xffff0000u) | (n))  /* the upper half counts non-yieldable calls */
+typedef l_uint32 c_calls;
+#endif
+
+/* C# calls Lua on the main thread, also from a C# function that a coroutine
+ * called. Lua counts nested C calls per thread, and the main thread's count
+ * stands where the coroutine was resumed: each round of coroutine, C# and
+ * main thread started again there, and LUAI_MAXCCALLS did not end the
+ * recursion before the C stack overflowed. While the C# function runs, the
+ * main thread takes over the coroutine's count. Returns the main thread's own
+ * for managed_leave. */
+static c_calls carry_c_calls(lua_State *L) {
+	lua_State *main = mainthread(G(L));
+	c_calls own = main->nCcalls;
+	if (L != main && getCcalls(L) > getCcalls(main)) {
+		main->nCcalls = (c_calls)with_ccalls(main, getCcalls(L));
+	}
+	return own;
+}
+#else
+typedef int c_calls;
+#endif
+
 /* Around the call of a C# function: in a core state, a managed frame is now
  * on the C stack, so the allocator must not refuse (see xlua_core_alloc). On
  * LuaJIT, counts the nesting instead and refuses a call too deep. */
-static xlua_core_t *managed_enter(lua_State *L) {
+static xlua_core_t *managed_enter(lua_State *L, c_calls *outer) {
 	xlua_core_t *xc = xlua_core_of(L);
 #if !defined(USING_LUAJIT)
+	*outer = carry_c_calls(L);
 	if (xc != NULL) {
 		xc->unprotected++;
 	}
 #else
+	*outer = 0;
 	if (csharp_depth >= XLUA_CSHARP_MAX_DEPTH) {
 		luaL_error(L, "C stack overflow");
 	}
@@ -600,8 +635,9 @@ static xlua_core_t *managed_enter(lua_State *L) {
 
 /* After the C# function has returned: raises the memory error of an
  * overdraft, unless more managed frames are still on the stack. */
-static void managed_leave(lua_State *L, xlua_core_t *xc) {
+static void managed_leave(lua_State *L, xlua_core_t *xc, c_calls outer) {
 #if !defined(USING_LUAJIT)
+	mainthread(G(L))->nCcalls = outer;
 	if (xc != NULL) {
 		xc->unprotected--;
 		check_overdraft(L, xc);
@@ -609,6 +645,7 @@ static void managed_leave(lua_State *L, xlua_core_t *xc) {
 #else
 	(void)L;
 	(void)xc;
+	(void)outer;
 	csharp_depth--;
 #endif
 }
@@ -633,22 +670,23 @@ static int raise_recorded_error(lua_State *L) {
 static int csharp_function_wrap(lua_State *L) {
 	lua_CFunction fn = (lua_CFunction)lua_tocfunction(L, lua_upvalueindex(1));
 	xlua_core_t *xc;
+	c_calls outer;
 	int ret;
 	/* debug.setupvalue can replace the C function with any value. */
 	if (fn == NULL) {
 		return luaL_error(L, "invalid c# function: upvalue 1 is not a C function");
 	}
-	xc = managed_enter(L);
+	xc = managed_enter(L, &outer);
     ret = fn(L);
 
     if (lua_toboolean(L, lua_upvalueindex(2)))
     {
         lua_pushboolean(L, 0);
         lua_replace(L, lua_upvalueindex(2));
-        managed_leave(L, xc);
+        managed_leave(L, xc, outer);
         return raise_recorded_error(L);
     }
-    managed_leave(L, xc);
+    managed_leave(L, xc, outer);
 
 #if defined(USING_LUAJIT)
 	if (lua_gethook(L)) {
@@ -686,22 +724,23 @@ LUA_API void xlua_set_csharp_wrapper_caller(lua_CSWrapperCaller wrapper_caller)
 static int csharp_function_wrapper_wrapper(lua_State *L) {
     int ret = 0;
 	xlua_core_t *xc;
+	c_calls outer;
 
 	if (g_csharp_wrapper_caller == NULL) {
 		return luaL_error(L, "g_csharp_wrapper_caller not set");
 	}
 
-	xc = managed_enter(L);
+	xc = managed_enter(L, &outer);
 	ret = g_csharp_wrapper_caller(L, (int)lua_tointeger(L, lua_upvalueindex(1)), lua_gettop(L));
 
     if (lua_toboolean(L, lua_upvalueindex(2)))
     {
         lua_pushboolean(L, 0);
         lua_replace(L, lua_upvalueindex(2));
-        managed_leave(L, xc);
+        managed_leave(L, xc, outer);
         return raise_recorded_error(L);
     }
-    managed_leave(L, xc);
+    managed_leave(L, xc, outer);
 
 #if defined(USING_LUAJIT)
 	if (lua_gethook(L)) {

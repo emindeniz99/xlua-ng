@@ -789,6 +789,20 @@
      ]
     },
     {
+     "name": "Recurse",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::Recurse()"
+     ]
+    },
+    {
+     "name": "RecursionThroughCoroutines",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::RecursionThroughCoroutines()"
+     ]
+    },
+    {
      "name": "SharedEnv",
      "static": true,
      "overloads": [

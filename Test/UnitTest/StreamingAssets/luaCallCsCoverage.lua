@@ -796,6 +796,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLifetimeNestedTables(self)
     CS.Coverage.Lifetime.NestedTables()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeRecursionThroughCoroutines(self)
+    CS.Coverage.Lifetime.RecursionThroughCoroutines()
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLifetimeSharedEnv(self)
     CS.Coverage.Lifetime.SharedEnv()
 end

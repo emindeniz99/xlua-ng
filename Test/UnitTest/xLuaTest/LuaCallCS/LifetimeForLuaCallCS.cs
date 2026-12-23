@@ -308,6 +308,60 @@ namespace Coverage
             }
         }
 
+        static LuaFunction recursion;
+
+        public static void Recurse()
+        {
+            recursion.Call();
+        }
+
+        // C# calls Lua on the main thread, whose count of nested C calls did not include
+        // those of the coroutine that called C#: the limit of 200 started again in every
+        // round, and the C stack overflowed.
+        public static void RecursionThroughCoroutines()
+        {
+            string failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using (var env = new LuaEnv())
+                    {
+                        if (env.DoString("return jit")[0] != null)
+                        {
+                            return; // LuaJIT counts only the C# functions
+                        }
+                        env.DoString(@"
+                            levels = 0
+                            function f()
+                                return coroutine.wrap(function()
+                                    local function nest(n)
+                                        levels = levels + 1
+                                        if n == 0 then return CS.Coverage.Lifetime.Recurse() end
+                                        return (('x'):gsub('x', function() nest(n - 1) end))
+                                    end
+                                    return nest(20)
+                                end)()
+                            end");
+                        recursion = env.Global.Get<LuaFunction>("f");
+                        var e = throws<LuaException>(() => recursion.Call(), "an endless recursion");
+                        expect(e.Message.Contains("C stack overflow"), e.Message);
+                        int levels = env.Global.Get<int>("levels");
+                        expect(levels < 250, levels + " nested C calls");
+                        expect(Convert.ToInt32(env.DoString("return coroutine.wrap(function() return CS.Coverage.Lifetime.NewItem():Get() end)()")[0]) == 7, "a call after it");
+                        recursion.Dispose();
+                    }
+                }
+                catch (Exception e)
+                {
+                    failure = e.ToString();
+                }
+            }, 64 << 20);
+            thread.Start();
+            thread.Join();
+            expect(failure == null, failure);
+        }
+
         // THREAD_SAFE and HOTFIX_ENABLE: GetHashCode used the stack without the lock, and
         // Dispose was refused when another thread's call was running.
         public static void SharedEnv()
