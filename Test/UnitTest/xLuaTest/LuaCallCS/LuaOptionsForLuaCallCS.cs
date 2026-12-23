@@ -517,7 +517,8 @@ namespace Coverage
                 // A C# function is not interrupted; the call stops right after it returns.
                 watch = System.Diagnostics.Stopwatch.StartNew();
                 Stopped<LuaTimeLimitException>(env, "CS.Coverage.LuaOptionsHelper.Sleep(200) while true do end", "after a long C# call");
-                expect(watch.ElapsedMilliseconds >= 200, "the C# call ran to its end");
+                // Not 200: Mono's Sleep(200) can return up to 1 ms early. Cut at the limit, it took 50 ms.
+                expect(watch.ElapsedMilliseconds >= 150, "the C# call ran to its end: " + watch.ElapsedMilliseconds + " ms");
                 // Back-to-back short calls: an old deadline never hits a new call.
                 for (int i = 0; i < 2000; i++)
                 {
