@@ -22,7 +22,7 @@ Layout (docs/design/source-generator.md, "M6 as implemented"):
                             (the plugin variant selector); compiled also with XLUA_CORE_ONLY (core-luascript.md 2.2.1)
     Plugins/                the native plugins given, with the .meta files of Assets/Plugins
     Plugins/WebGL/          xlua_webgl.cpp, its includes pointed at build~/ (the C sources it compiles)
-    Documentation~/         Assets/XLua/Doc
+    Documentation~/         Assets/XLua/Doc; links out of that folder point at the repository on GitHub
     Samples~/Examples, Samples~/Tutorial   Assets/XLua/Examples (with their XLuaConfig.cs) and Tutorial
 
 Without --source-gen the package has no code generation at all (the legacy
@@ -290,6 +290,24 @@ def add_webgl(pkg):
     return len(included)
 
 
+def add_documentation(pkg):
+    """Assets/XLua/Doc as Documentation~. Links to files outside that folder, which the package
+    does not have, become links to the repository."""
+    docs = pkg.root / "Documentation~"
+    shutil.copytree(ASSETS / "XLua/Doc", docs, ignore=shutil.ignore_patterns("*.meta"))
+
+    def absolute(m):
+        path, hash_, anchor = m.group(1).partition("#")
+        target = (ASSETS / "XLua/Doc" / path).resolve()
+        kind = "tree" if target.is_dir() else "blob"
+        return "](%s/%s/main/%s)" % (REPOSITORY, kind, target.relative_to(repo).as_posix() + hash_ + anchor)
+
+    for guide in docs.glob("*.md"):
+        text = guide.read_text(encoding="utf-8")
+        guide.write_text(re.sub(r"\]\((\.\./[^)\s]+)\)", absolute, text), encoding="utf-8")
+    shutil.copy2(ASSETS / "XLua/CHANGELOG.txt", docs / "CHANGELOG-upstream.txt")
+
+
 def add_source_generator(pkg, build_dir):
     subprocess.run([sys.executable, str(repo / "Tools/build_source_generator.py"), "--output",
                     str(build_dir.resolve()), "--install", str(pkg.root / "Runtime/Analyzers")], check=True)
@@ -443,7 +461,8 @@ def tarball(root, out):
 
 
 def lint(root):
-    """Every asset outside ~ folders has a .meta, every .meta an asset, and GUIDs are unique."""
+    """Every asset outside ~ folders has a .meta, every .meta an asset, GUIDs are unique, and the
+    relative links of the guides resolve in the package."""
     problems, guids = [], {}
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
@@ -462,6 +481,11 @@ def lint(root):
                 guids[m.group(1)] = rel.as_posix()
         elif not Path(str(path) + ".meta").exists():
             problems.append("no .meta: " + rel.as_posix())
+    for guide in sorted((root / "Documentation~").glob("*.md")):
+        # A path or a .md file: Lua such as t[i](CS.System.String) is not a link.
+        for link in re.findall(r"\]\(((?:\.\./|\w[\w-]*\.md)[^)#\s]*)", guide.read_text(encoding="utf-8")):
+            if not (guide.parent / link).exists():
+                problems.append("broken link in Documentation~/%s: %s" % (guide.name, link))
     return problems, len(guids)
 
 
@@ -521,8 +545,7 @@ def main():
             sys.exit("--release: plugins missing from the package:\n  " + "\n  ".join(missing))
     webgl = 0 if a.no_webgl else add_webgl(pkg)
 
-    shutil.copytree(ASSETS / "XLua/Doc", root / "Documentation~", ignore=shutil.ignore_patterns("*.meta"))
-    shutil.copy2(ASSETS / "XLua/CHANGELOG.txt", root / "Documentation~/CHANGELOG-upstream.txt")
+    add_documentation(pkg)
     samples = []
     if not a.no_samples:
         # Samples keep their .meta files: imported into Assets, scenes find their scripts by GUID.
