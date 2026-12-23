@@ -124,10 +124,10 @@ XLUA_BUILD_ROOT=../xlua-build build/make_osx_silicon_lua55.sh   # Plugins/arm64/
 ```
 
 For the Editor on Linux (in `build/`, since this script writes to the
-current directory) and on Windows (with Visual Studio's C++ tools):
+current directory; the parentheses keep your shell in the repository) and on Windows (with Visual Studio's C++ tools):
 
 ```sh
-cd build && ./make_linux_lua55.sh    # build/plugin_lua55/Plugins/x86_64/libxlua.so
+(cd build && ./make_linux_lua55.sh)    # build/plugin_lua55/Plugins/x86_64/libxlua.so
 ```
 
 ```bat
@@ -194,7 +194,8 @@ it one of these ways:
   `https://github.com/emindeniz99/xlua-ng.git#upm/v<version>` for one version,
   or `#upm` for the newest. The `upm` branch is created with the first
   release that publishes it ([release.md](docs/design/release.md)).
-- **From source:** build the plugins (step 1) and the package yourself:
+- **From source:** build the plugins (step 1) and the package yourself
+  (on Linux and Windows, `--plugins build/plugin_lua55`):
 
   ```sh
   python3 Tools/make_upm_package.py --output ../xlua-package \
@@ -254,8 +255,9 @@ creating one per call. A `LuaEnv` is not a sandbox: its scripts can reach C#
 `LuaScript` needs the scripting define `XLUA_LUASCRIPT` and a native library
 built with `XLUA_LUASCRIPT=ON`, or the `core` preset for a project without the
 C# bridge ([setting up](Assets/XLua/Doc/LuaScript.md#setting-up)). The UPM
-package has such a library only for Android and iOS (the `core` variant); for
-the Editor and desktop players, build it yourself:
+package has only the `core` library, for Android and iOS (define
+`XLUA_CORE_ONLY`). For `LuaScript` next to `LuaEnv`, and for the Editor and
+desktop players, build the library yourself:
 
 ```csharp
 using System;

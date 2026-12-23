@@ -80,7 +80,7 @@ Each item says what is left and where the runs that passed are recorded.
   editor suite, hotfix players, the IL2CPP smoke and a Development WebGL
   player in headless Chrome pass from it
   ([Test/README.md](Test/README.md#upm-package-layout-source-generator-m6)).
-  Left: the owner's choice of package name and version, a release or source
+  Left: a release or source
   generator WebGL build from the package, and the Linux and Windows editors. Publishing is under "Before the first release".
 - **macOS players**: ARM64 and universal Mono players pass on 2021.3 to
   6000.6 ([Test/README.md](Test/README.md#macos-plugin-import-settings-2026-10-18)),
@@ -257,9 +257,10 @@ uploads to code scanning, `main` and `v*` tags are protected by rulesets, and
 secret scanning, push protection and private vulnerability reporting are on
 (`.github/CI.md`). Left before a first release, which the owner decides:
 
-- Unity 2021.3 on Windows and Linux, where the source generator does not load
-  (Roslyn 3.9.0; found 2026-12-23): release with the limit stated, or raise
-  the minimum to 2022.3 (release.md, "Open for the owner").
+- Decided (owner, 2026-12-23): version `0.1.0` as a prerelease, package name
+  `com.xlua-ng.xlua`, and Unity 2021.3 stays supported although the source
+  generator does not load there on Windows and Linux (release.md, "Owner's
+  decisions"). Left: `unity-matrix.yml`'s 2021.3 legs that use the generator.
 - Release: prepared on 2026-10-19, dry run passed on 2026-12-22 (run
   51135058714, nothing published), steps and package checked again on
   2026-12-23. `publish.yml` builds every

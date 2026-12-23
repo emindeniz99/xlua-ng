@@ -641,7 +641,7 @@ jobs:
           path: plugin_luajit/
           merge-multiple: true
       - name: Leave Windows LuaJIT out of the first release
-        # Owner decision Q42 of 2026-10-28 (docs/design/release.md, "Open for the owner"): the
+        # Owner decision Q42 of 2026-10-28 (docs/design/release.md, "Owner's decisions"): the
         # first release ships no Windows LuaJIT. The windows, windows-luajit-32 and windows-arm64
         # jobs still build the DLLs (x64, x86, ARM64); they stay out of luajit_<tag>.tgz. The UPM
         # package holds Lua 5.5.1 only and never had LuaJIT.

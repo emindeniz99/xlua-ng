@@ -65,9 +65,11 @@ new behaviour, is in
    `internal` members, or named its assembly as `Assembly-CSharp`, must change.
 6. **A fraction no longer fits a C# integer.** `obj:SetLevel(2.75)` or
    `obj:SetLevel(7 / 2)` raises "number has no integer representation"; it
-   passed a wrong number before. `3.0` still works. Use `//` or `math.floor`.
+   passed a wrong number before. `3.0` still works. Use `math.floor`, or `//` on
+   Lua 5.3 and later (LuaJIT does not have it).
 7. **Overloads: the best match wins**, not the first one. `Foo(3)` calls
-   `Foo(int)`, and `Foo(6 / 2)` calls `Foo(double)`, because 6 / 2 is a float.
+   `Foo(int)`, and `Foo(6 / 2)` calls `Foo(double)`, because 6 / 2 is a float on
+   Lua 5.3 and later. LuaJIT has one number type and calls `Foo(int)` for both.
    Check the overloaded methods you call with numbers.
 8. **nil for a struct or an enum raises an error** (`Vector3 expected, got
    nil`), and so does a table that sets none of the struct's fields. A mistyped
@@ -95,8 +97,10 @@ memory before.
 
 ### Install
 
-1. Remove an existing `Assets/XLua` and the xLua libraries in `Assets/Plugins`.
-   Keep `Assets/XLua/Gen/Resources` if it holds hotfix id maps.
+1. Move your own files out of `Assets/XLua`, above all the configuration lists
+   (often in its `Editor` folder; step 4 above converts them) and
+   `Assets/XLua/Gen/Resources` if it holds hotfix id maps. Then remove
+   `Assets/XLua` and the xLua libraries in `Assets/Plugins`.
 2. Download `com.xlua-ng.xlua-<version>.tgz` below and put it into your
    project, for example into `Packages/`. `SHA256SUMS.txt` has its checksum.
 3. Window > Package Manager > "+" > "Add package from tarball...", and pick

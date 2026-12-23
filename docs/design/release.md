@@ -67,8 +67,8 @@ be moved or deleted, so a wrong release needs a new version.
 
 ## Steps the owner runs
 
-Settle the points under [Open for the owner](#open-for-the-owner) first: the
-version number, the package name and Unity 2021.3.
+The version, the package name and Unity 2021.3 are settled
+([Owner's decisions](#owners-decisions)).
 
 1. **Dry run.** Open the
    [publish workflow](https://github.com/emindeniz99/xlua-ng/actions/workflows/publish.yml),
@@ -115,7 +115,8 @@ version number, the package name and Unity 2021.3.
    (`gh release download v<VERSION> -R emindeniz99/xlua-ng -D DIR`), from a
    clone of the release commit. `TGZ` is `com.xlua-ng.xlua-<version>.tgz`; the
    output folders must be empty and outside the clone.
-   - `cd DIR && sha256sum -c SHA256SUMS.txt` (on macOS `shasum -a 256 -c`).
+   - `(cd DIR && sha256sum -c SHA256SUMS.txt)` (on macOS
+     `(cd DIR && shasum -a 256 -c SHA256SUMS.txt)`).
    - The package in a fresh project of the oldest and the newest editor
      (2021.3.45f2 and 6000.6.7f1, on macOS):
 
@@ -226,40 +227,26 @@ r30, Xcode 27.1, on a Mac):
   [core-luascript.md](core-luascript.md) (`XLUA_LUASCRIPT=ON` by default,
   about 7 KB native).
 
-## Open for the owner
+## Owner's decisions
 
-- **The version number.** Suggested: **`0.1.0`**, released with `prerelease`
-  on. A 0.x version says that the API may still change, which the README says
-  too, and leaves 0.1.1 and 0.2.0 for what the first users find; a published
-  tag cannot be reused, so a mistake costs a number. `1.0.0` would promise a
-  stable API while the package has not run in Unity on Windows or Linux.
-  `2.x` continues upstream's numbers (2.1.15 is the version this fork started
-  from) and would read as an update of Tencent's package.
-- **The package name.** `com.xlua-ng.xlua`. Unity stores it in every project's
-  `manifest.json`, so changing it after the release breaks those projects. It
-  is `DEFAULT_NAME` in `Tools/make_upm_package.py`; `publish.yml` spells it out
-  in the `upm`, `assemble` and `upm-branch` jobs.
-- **Unity 2021.3 on Windows and Linux (found 2026-12-23).** The source
-  generator does not load there: Unity 2021.3.45f2's compiler is Roslyn 3.9.0
-  on those systems and 4.3.1 on macOS
-  ([SOURCEGEN_SPIKE.md](../../build/SOURCEGEN_SPIKE.md#notes)). A project gets
-  no generated bindings, and IL2CPP builds with `[CSharpCallLua]`
-  configuration fail with xLua's own error. Options:
-  - (a) release as it is, with the limit stated. README, the changelog and
-    the configuration guide state it now, and `package.json` still says
-    `2021.3`;
-  - (b) raise the minimum to 2022.3 (`UNITY_MINIMUM` in
-    `Tools/make_upm_package.py`, the README and the CI matrix). Only the last
-    free patch, 2022.3.62f3, was checked;
-  - (c) also ship a generator built against Roslyn 3.8, which has neither
-    incremental generators nor `ForAttributeWithMetadataName`, so its
-    pipeline has to be written again.
-  (b) is the clearest promise; (a) needs no work and can become (b) later.
-  With (a), the 2021.3 legs of `unity-matrix.yml` that use the generator will
-  fail on their Linux image.
-
-Decided:
-
+- **The version is `0.1.0`**, released with `prerelease` on (owner,
+  2026-12-23). A 0.x version says that the API may still change, which the
+  README says too, and leaves 0.1.1 and 0.2.0 for what the first users find; a
+  published tag cannot be reused, so a mistake costs a number.
+- **The package name is `com.xlua-ng.xlua`** (owner, 2026-12-23). Unity stores
+  it in every project's `manifest.json`, so changing it after the release
+  breaks those projects.
+- **Unity 2021.3 stays supported, with its limit written down** (owner,
+  2026-12-23). The source generator does not load in 2021.3 on Windows and
+  Linux: Unity 2021.3.45f2's compiler is Roslyn 3.9.0 on those systems and
+  4.3.1 on macOS ([SOURCEGEN_SPIKE.md](../../build/SOURCEGEN_SPIKE.md#notes)).
+  A project gets no generated bindings there, and IL2CPP builds with
+  `[CSharpCallLua]` configuration fail with xLua's own error. The README, the
+  changelog and the configuration guide say so. Not chosen: a minimum of
+  2022.3, and a second generator built against Roslyn 3.8, which has neither
+  incremental generators nor `ForAttributeWithMetadataName`. Left: the 2021.3
+  legs of `unity-matrix.yml` that use the generator will fail on their Linux
+  image, so change them before that workflow is turned on.
 - **Windows LuaJIT stays out of the first release** (owner, Q42, 2026-10-28).
   The UPM package holds Lua 5.5.1 only and never had LuaJIT. The jobs
   `windows`, `windows-luajit-32` and `windows-arm64` still build the x64, x86

@@ -143,7 +143,7 @@ console and changes nothing. Scripts and tests call
   `[CSharpCallLua]`, `[GCOptimize]` or `[ReflectionUse]` on a type or at
   assembly level) has generated bindings. The message gives the likely
   cause: the source generator is not installed (with the command that
-  installs it), or it did not run for that assembly (warning CS9057, a lost
+  installs it), or it did not run for that assembly (warning CS8032 or CS9057, a lost
   `RoslynAnalyzer` label, an assembly that does not reference `XLua`);
 - the `GenPath` folder holds no output of the removed Generate Code
   (`XLuaGenAutoRegister.cs`, `DelegatesGensBridge.cs` or `WrapPusher.cs`),
