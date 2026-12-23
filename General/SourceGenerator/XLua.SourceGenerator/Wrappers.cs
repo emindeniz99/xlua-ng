@@ -652,7 +652,7 @@ namespace XLua.SourceGenerator
             for (int i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                delegates.Append("        delegate ").Append(Names.Cs(m.ReturnType)).Append(" __GEN_DELEGATE").Append(i).Append('(')
+                delegates.Append("        delegate ").Append(m.ReturnsByRefReadonly ? "ref readonly " : m.ReturnsByRef ? "ref " : "").Append(Names.Cs(m.ReturnType)).Append(" __GEN_DELEGATE").Append(i).Append('(')
                     .Append(string.Join(", ", m.Parameters.Select(p => Modifier(p) + Names.Cs(p.Type) + " p" + p.Ordinal))).Append(");\n");
                 var extended = m.Parameters[0].Type;
                 var slot = byType.FirstOrDefault(kv => SymbolEqualityComparer.Default.Equals(kv.Key, extended));
