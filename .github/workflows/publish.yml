@@ -641,7 +641,7 @@ jobs:
           path: plugin_luajit/
           merge-multiple: true
       - name: Leave Windows LuaJIT out of the first release
-        # Owner decision Q42 of 2026-10-28 (docs/design/release.md, "Open for the owner"): the
+        # Owner decision Q42 of 2026-10-28 (docs/design/release.md, "Owner's decisions"): the
         # first release ships no Windows LuaJIT. The windows, windows-luajit-32 and windows-arm64
         # jobs still build the DLLs (x64, x86, ARM64); they stay out of luajit_<tag>.tgz. The UPM
         # package holds Lua 5.5.1 only and never had LuaJIT.
@@ -701,15 +701,20 @@ jobs:
           package() {
             # The plugins of each runtime for the Assets layout (Plugins/ over Assets/Plugins).
             for flavor in luajit lua53 lua54 lua55; do
-              archive "$1/${flavor}_${TAG_NAME}.tgz" "plugin_${flavor}" Plugins
+              archive "$1/${flavor}_${TAG_NAME}.tgz" "plugin_${flavor}" Plugins xLua-NG-LICENSE.txt
             done
             # The linked Android libraries with their symbols, one folder per runtime
             # (android-symbols-lua55/Android/libs/<abi>/libxlua.so), for ndk-stack and the Play Console.
             archive "$1/android-symbols_${TAG_NAME}.tgz" android-symbols .
             # The hotfix injector and the other tools: extract into the project folder (Tools/).
-            archive "$1/xlua-tools_${TAG_NAME}.tgz" tools Tools
+            archive "$1/xlua-tools_${TAG_NAME}.tgz" tools Tools xLua-NG-LICENSE.txt
           }
           mkdir -p assets again
+          # The licences of xLua, Lua, LuaJIT, LuaSocket, lua-snapshot and Mono.Cecil go with the
+          # binaries that contain them; the UPM package has its own (Third Party Notices.md).
+          for dir in plugin_luajit plugin_lua53 plugin_lua54 plugin_lua55 android-symbols tools; do
+            cp source/LICENSE.TXT "$dir/xLua-NG-LICENSE.txt"
+          done
           package assets
           cp "upm/com.xlua-ng.xlua-$VERSION.tgz" source/sbom.cdx.json assets/
           (cd assets && sha256sum ./*.tgz sbom.cdx.json > SHA256SUMS.txt && cat SHA256SUMS.txt)
@@ -750,6 +755,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The version job cannot see a draft: GitHub lists drafts only to a token with write access.
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::a release $TAG_NAME exists (a draft too); delete it first"
+            exit 1
+          fi
           flags=()
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
           if [[ "$DRAFT" == true ]]; then flags+=(--draft); fi

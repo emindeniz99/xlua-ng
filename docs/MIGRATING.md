@@ -837,7 +837,9 @@ What to do once, in a project that used Generate Code:
    `python3 Tools/build_source_generator.py --output <build folder> --install Assets/XLua/Src/Analyzers`
    (the UPM package brings it in `Runtime/Analyzers` when it is built with
    `make_upm_package.py --source-gen`). Asmdefs of yours that use xLua need
-   `"XLua"` and `"XLua.Core"` in their references (`XLSG012` otherwise). Without
+   `"XLua"` and `"XLua.Core"` in their references (`XLSG012` otherwise). On
+   Windows and Linux it needs Unity 2022.3 or later
+   ([README](../README.md#3-install-the-source-generator)). Without
    the generator every type is bound through reflection, and in IL2CPP players
    Lua functions cannot become `[CSharpCallLua]` delegates.
 2. **Convert the configuration lists** (`[LuaCallCSharp] static List<Type>
@@ -1194,10 +1196,10 @@ run Hotfix Inject as usual.
   `XLua.ProjectLayout.UseAsmdefs` (the launch fails when the move cannot be
   done); `XLua.ProjectLayout.Report` logs the current layout.
 - The menu refuses, and changes nothing, when xLua is a UPM package (always
-  its own assemblies), when a file exists in both places, when a `.meta` is
-  missing, and, for Use Assembly-CSharp, when the source generator
-  (`XLua.SourceGenerator.dll`) is installed under `Assets/XLua`: without the
-  `XLua` asmdef Unity would run it in every assembly. Remove it first.
+  its own assemblies), when a file exists in both places, and when a `.meta`
+  is missing. The source generator can stay installed under `Assets/XLua`:
+  without the `XLua` asmdef Unity runs it in every assembly, and the bindings
+  go into Assembly-CSharp ([Generate Code removed](#generate-code-removed)).
 - By hand: move (or delete) `Assets/XLua/Core/XLua.Core.asmdef`,
   `Assets/XLua/Core/Editor/XLua.Core.Editor.asmdef`,
   `Assets/XLua/Src/XLua.asmdef` and `Assets/XLua/Src/Editor/XLua.Editor.asmdef`,
@@ -1220,15 +1222,12 @@ Since 2026-10-18 `Tools/make_upm_package.py` builds xLua as a UPM package
 asmdef layout above in a package, with the same four asmdefs, and has no way
 back to Assembly-CSharp. Compared with copying `Assets` into a project:
 
-- `Assets/XLua/Src` is `Runtime`, `Assets/XLua/Src/Editor` is `Editor`, and
-  `Assets/XLua/Editor/XLuaUnityDefaultConfig.cs` (the Span `BlackList` filter
-  on 2022.1 and later) compiles into `XLua.Editor` instead of
-  Assembly-CSharp-Editor. `ExampleConfig.cs` comes with the Examples sample.
-- Files keep their GUIDs (the repository gained the missing
-  `XLuaUnityDefaultConfig.cs.meta`). Folders shared with other plugins, such
-  as `Plugins/Android`, do not take the GUIDs of `Assets/Plugins`.
+- `Assets/XLua/Src` is `Runtime`, `Assets/XLua/Src/Editor` is `Editor` and
+  `Assets/XLua/Core` is `Core`.
+- Files keep their GUIDs. Folders shared with other plugins, such as
+  `Plugins/Android`, do not take the GUIDs of `Assets/Plugins`.
 - `xlua_webgl.cpp` includes the C sources from the package's `build~`
-  folder instead of `../../../build` next to `Assets` (not built yet).
+  folder instead of the `build` folder next to `Assets`.
 - Plugin variants (`<path>/xlua-variants/<name>/<file>`, such as the iOS
   Simulator library) are part of the package since 2026-10-18. Each gets the
   `.meta` of its default plugin with the Editor turned off and a GUID derived
@@ -1250,7 +1249,7 @@ back to Assembly-CSharp. Compared with copying `Assets` into a project:
 Installing and using the package:
 
 - **`Packages/manifest.json`:** a tarball install is
-  `"com.xlua-ng.xlua": "file:../com.xlua-ng.xlua-0.0.1-dev.tgz"` (relative to
+  `"com.xlua-ng.xlua": "file:../com.xlua-ng.xlua-<version>.tgz"` (relative to
   `Packages`). A tarball install is read-only, like a registry install.
 - **Plugins:** the release package (`publish.yml`, since 2026-10-19) has
   the Lua 5.5.1 plugins of Android, iOS, macOS, Windows and Linux, with the

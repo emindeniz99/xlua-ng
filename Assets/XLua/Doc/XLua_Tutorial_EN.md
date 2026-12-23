@@ -214,7 +214,7 @@ testobj:TestFunc('hello')
 
 The integer parameter TestFunc and the string parameter TestFunc will be accessed separately.
 
-Note: xLua only supports overloaded function calls to a certain extent. Because Lua supports far fewer types than C# does, there will be one-to-many situations. For example, C#'s int, float, and double types all correspond to Lua's number type. In the above example, if TestFunc has these overload parameters, the first line will not be able to distinguish between them and only one of them can be called (the first in the generated code).
+Note: Lua has fewer types than C#: C#'s int, float and double all correspond to Lua's number type. When several overloads accept the arguments, xLua calls the best match: an integer such as `100` prefers `int`, a float such as `1.5` prefers `double`. Some overloads, such as `short` next to `int`, still cannot be selected by the argument alone; the [FAQ](Faq_EN.md#can-lua-call-overloaded-c-methods) has the rules and how to call a specific overload.
 
 ##### Operators
 

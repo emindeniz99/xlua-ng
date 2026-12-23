@@ -22,7 +22,8 @@ reads (since 2026-12-18 also on such pushes to `main`), and
 until the Unity licence secrets exist.
 Every workflow can also be started from **Actions → Run workflow**.
 It has `workflow_dispatch`, read-only repository permissions, and no tag or
-release creation step. Artifacts expire after seven days.
+release creation step. Artifacts of `native-build.yml` expire after seven
+days, those of `build.yml` and `publish.yml` after 90.
 
 After the workflow is pushed to your fork's default branch:
 
@@ -384,7 +385,7 @@ off), and `upm_branch` pushes the package to the `upm` branch and the tag
 `upm/v<VERSION>`; only those two jobs get `contents: write`. Either input
 stops the run before any build unless `VERSION` is not a `-dev` version,
 `CHANGELOG.md` has its section, the run is on `main` and the tags do not
-exist yet. A dry run passed on 2026-12-22 (run 51135058714).
+exist yet; `upm_branch` alone also needs the published release. A dry run passed on 2026-12-22 (run 51135058714).
 
 Verification: `actionlint` passes; the managed runner passes against all three
 rebuilt macOS plugins. Hosted native run

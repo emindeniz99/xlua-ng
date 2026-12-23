@@ -125,7 +125,7 @@ A `Func<MemberInfo, bool>` filter cannot run in the compiler. The migration tool
 
 ## The source generator
 
-The source generator (`XLua.SourceGenerator.dll`, from [General/SourceGenerator](../../../General/SourceGenerator)) is a Roslyn analyzer built against the compiler of Unity 2021.3. Unity runs it whenever the scripts compile, so the bindings follow the configuration and the code; there is no generation step and no generated folder.
+The source generator (`XLua.SourceGenerator.dll`, from [General/SourceGenerator](../../../General/SourceGenerator)) is a Roslyn analyzer that needs a compiler of version 4.3 or later: Unity 2022.3 and Unity 6 have one, and Unity 2021.3 only on macOS (2021.3.45f2 on Windows and Linux has Roslyn 3.9, logs warning CS8032 and generates nothing). Unity runs it whenever the scripts compile, so the bindings follow the configuration and the code; there is no generation step and no generated folder.
 
 1. Install it. In the Assets layout, build it with the .NET SDK pinned in `mise.toml` and copy it next to the `XLua` asmdef:
 
@@ -139,7 +139,7 @@ The source generator (`XLua.SourceGenerator.dll`, from [General/SourceGenerator]
 
 `GEN_CODE_MINIMIZE` (Player Settings > Other Settings > Scripting Define Symbols) selects minimized wrappers: each wrapped member becomes a C# method that one native trampoline calls, instead of a native callback of its own, which makes an IL2CPP player with many wrapped types smaller and each call into C# a few nanoseconds slower. Set it in the Player Settings, so that xLua and every assembly with bindings compile with it; an assembly whose define differs from xLua's gets warning `XLSG013`, and its wrappers follow xLua's mode. The minimal preset (`XLUA_PRESET_MINIMAL`) selects the same mode, unless `XLUA_NO_GCM` is defined too, which keeps the plain wrappers ([MIGRATING.md](../../../docs/MIGRATING.md#presets)).
 
-When the generator did not run for an assembly with configuration (for example warning CS9057, a compiler older than the one it needs), the Editor logs an error after each domain reload, **XLua > Validate Setup** names the assembly and the likely cause, and an IL2CPP player build with `CSharpCallLua` configuration in it fails. What the generator writes, and what it leaves to reflection, is in [MIGRATING.md](../../../docs/MIGRATING.md#source-generator-preview).
+When the generator did not run for an assembly with configuration (for example warning CS8032 or CS9057, a compiler older than the one it needs), the Editor logs an error after each domain reload, **XLua > Validate Setup** names the assembly and the likely cause, and an IL2CPP player build with `CSharpCallLua` configuration in it fails. What the generator writes, and what it leaves to reflection, is in [MIGRATING.md](../../../docs/MIGRATING.md#source-generator-preview).
 
 Output of the removed **XLua > Generate Code** (`Assets/XLua/Gen/*.cs`: `XLuaGenAutoRegister.cs`, `DelegatesGensBridge.cs`, `WrapPusher.cs`, `PackUnpack.cs`, `EnumWrap.cs`, the `*Wrap.cs` and `*Bridge.cs` files, and its `link.xml`) no longer compiles. Delete it, but keep `Assets/XLua/Gen/Resources` if it holds hotfix id maps. **XLua > Validate Setup** reports such files. The steps for a project that used Generate Code are in [MIGRATING.md](../../../docs/MIGRATING.md#generate-code-removed).
 
