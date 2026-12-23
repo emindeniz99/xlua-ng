@@ -1868,6 +1868,29 @@ namespace Game
         Contains(Text(run), "(string)(\"a\\u2028\\u2029\\u0085\\ud800\")");
     }
 
+    // Interface members a bridge cannot implement: the type gets no bridge
+    // (XLSG004) instead of code that does not compile.
+    public static void InterfaceBridgesOfAccessibleMembers()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    [CSharpCallLua] public interface IProtected { void F(); protected void G(); }
+    [CSharpCallLua] public interface IInternalSet { int P { get; internal set; } }
+    public interface IPair<A, B> { int F(A a); int F(B b); }
+    [CSharpCallLua] public interface ISame : IPair<int, int> { }
+    [CSharpCallLua] public interface IPrivateSet { int P { get { return 1; } private set { } } int F(); }
+}");
+        Assert.Compiles(run);
+        var bridges = Text(run);
+        Contains(bridges, "global::XLua.LuaBase, global::Game.IPrivateSet");
+        foreach (var name in new[] { "IProtected", "IInternalSet", "ISame" })
+        {
+            Assert.True(!bridges.Contains("LuaBase, global::Game." + name), name + " has no bridge:\n" + bridges);
+            Assert.True(run.Result.Diagnostics.Any(d => d.GetMessage().Contains("Game." + name)), name + " is reported: " + string.Join("\n", run.Result.Diagnostics));
+        }
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,
