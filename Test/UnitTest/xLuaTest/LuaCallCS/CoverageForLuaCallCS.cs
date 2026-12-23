@@ -2906,4 +2906,11 @@ namespace Coverage
             }
         }
     }
+
+    // A table whose # is not its number of elements (CaseTableLengths).
+    public static class TableLengths
+    {
+        public static string OfList(List<int> l) { return string.Join(",", l.ConvertAll(i => i.ToString()).ToArray()); }
+        public static string OfArray(string[] a) { return string.Join(",", Array.ConvertAll(a, s => s ?? "null")); }
+    }
 }

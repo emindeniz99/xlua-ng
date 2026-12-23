@@ -1876,3 +1876,25 @@ end
 function CMyTestCaseLuaCallCSCoverage.CaseLoaderAddsLoader(self)
     ASSERT_EQ(CS.Coverage.LoaderAddsLoader.Run(), "found")
 end
+
+-- A table converted to a list or an array: __len gives the number of elements,
+-- and one that no list or array can have raises. A list looped forever.
+function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
+    local T = CS.Coverage.TableLengths
+    local function sized(t, n)
+        return setmetatable(t, {__len = function() return n end})
+    end
+    ASSERT_EQ(T.OfList({1, 2, 3}), "1,2,3")
+    ASSERT_EQ(T.OfArray({"a", "b"}), "a,b")
+    if jit then return end -- LuaJIT ignores the __len of a table
+    ASSERT_EQ(T.OfList(sized({1, 2, 3, 4}, 2)), "1,2")
+    ASSERT_EQ(T.OfArray(sized({"a", nil, "c"}, 4)), "a,null,c,null")
+    ASSERT_EQ(T.OfList(sized({1, 2}, 0)), "")
+    for _, n in ipairs({2147483648, 4294967295, -1, math.maxinteger}) do
+        for _, f in ipairs({"OfList", "OfArray"}) do
+            local ok, e = pcall(T[f], sized({}, n))
+            ASSERT_EQ(ok, false)
+            ASSERT_TRUE(string.find(e, "the length of the table is negative or too large", 1, true) ~= nil)
+        end
+    end
+end

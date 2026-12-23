@@ -139,6 +139,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseRelease"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseReleaseEnum"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseStructEvent"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseTableLengths"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseToFunction"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseTypeName"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseWrongObjectArguments"] = true,
