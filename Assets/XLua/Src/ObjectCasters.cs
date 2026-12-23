@@ -743,13 +743,63 @@ namespace XLua
             uint len;
             if (LuaAPI.xlua_plen(L, idx, out len) != 0)
             {
-                translator.luaEnv.ThrowExceptionFromError(LuaAPI.lua_gettop(L) - 1);
+                translator.luaEnv.ThrowExceptionFromError(L, LuaAPI.lua_gettop(L) - 1);
             }
             if (len > int.MaxValue)
             {
                 throw new InvalidCastException("the length of the table is negative or too large for a list or an array");
             }
             return len;
+        }
+
+        // The classes and structs a conversion is inside of, by reflection and by
+        // generated code (Binding.BindingApi.EnterTable).
+        int nestedTables;
+
+        // As many as nested C calls in Lua (LUAI_MAXCCALLS).
+        const int MaxNestedTables = 200;
+
+        // Tables in tables recurse in C#, and a C# stack overflow ends the process:
+        // a table that contains itself, such as a child with a parent field, for a
+        // class whose fields lead back to the class, or 100,000 levels on Mono.
+        // Mono does not raise from RuntimeHelpers.EnsureSufficientExecutionStack,
+        // so the levels are counted.
+        internal void EnterTable(RealStatePtr L, int idx)
+        {
+            if (nestedTables >= MaxNestedTables)
+            {
+                var table = LuaAPI.lua_topointer(L, idx);
+                for (int i = (idx > 0 ? idx : LuaAPI.lua_gettop(L) + idx + 1) - 1; i > 0; i--)
+                {
+                    if (LuaAPI.lua_topointer(L, i) == table)
+                    {
+                        throw new InvalidCastException("the table contains itself");
+                    }
+                }
+                throw new InvalidCastException("more than " + MaxNestedTables + " tables in each other");
+            }
+            nestedTables++;
+        }
+
+        internal void LeaveTable()
+        {
+            nestedTables--;
+        }
+
+        ObjectCast limitNesting(ObjectCast caster)
+        {
+            return (RealStatePtr L, int idx, object target) =>
+            {
+                EnterTable(L, idx);
+                try
+                {
+                    return caster(L, idx, target);
+                }
+                finally
+                {
+                    LeaveTable();
+                }
+            };
         }
 
         public ObjectCasters(ObjectTranslator translator)
@@ -1530,7 +1580,7 @@ namespace XLua
                 FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
                 // A struct table that sets none of the fields (Utils.StructTableSetNoField).
                 bool checkSetFields = type.IsValueType() && fields.Length > 0;
-                return (RealStatePtr L, int idx, object target) =>
+                return limitNesting((RealStatePtr L, int idx, object target) =>
                 {
                     object obj = fixTypeGetter(L, idx, target);
                     if (obj != null) return obj;
@@ -1592,6 +1642,7 @@ namespace XLua
                         if (!LuaAPI.lua_isnil(L, -1))
                         {
                             setFields++;
+                            Exception error = null;
                             try
                             {
                                 field.SetValue(obj, GetCaster(field.FieldType)(L, n + 1,
@@ -1599,7 +1650,13 @@ namespace XLua
                             }
                             catch (Exception e)
                             {
-                                throw new Exception("exception in tran " + field.Name + ", msg=" + e.Message);
+                                error = e;
+                            }
+                            if (error != null)
+                            {
+                                // Not in the catch block: .NET Framework keeps the stack of each exception until its
+                                // catch block ends, so an error under many tables in tables overflowed the C# stack.
+                                throw new Exception("exception in tran " + field.Name + ", msg=" + error.Message);
                             }
                         }
                         LuaAPI.lua_pop(L, 1);
@@ -1610,7 +1667,7 @@ namespace XLua
                     }
 
                     return obj;
-                };
+                });
 #endif
             }
             else

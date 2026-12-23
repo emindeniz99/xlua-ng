@@ -615,36 +615,44 @@ namespace XLua
 
         void SetLimits(long instructions, TimeSpan time)
         {
-            if (!coreState)
+#if THREAD_SAFE || HOTFIX_ENABLE
+            // After the call of another thread: the first limits create their messages in Lua.
+            lock (luaEnvLock)
             {
-                throw new InvalidOperationException("InstructionLimit and TimeLimit need a LuaEnv created with LuaOptions");
+#endif
+                if (!coreState)
+                {
+                    throw new InvalidOperationException("InstructionLimit and TimeLimit need a LuaEnv created with LuaOptions");
+                }
+                // A __gc that Dispose runs: the watchdog has let go of the state, which
+                // is about to be freed, and must not get it back.
+                if (translator.closing)
+                {
+                    throw new InvalidOperationException("InstructionLimit and TimeLimit cannot change while the LuaEnv is disposed");
+                }
+                long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
+                bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
+                int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
+                int set = LuaAPI.xlua_core_set_limits(L, instructions, ns, flags);
+                if (set == 0)
+                {
+                    throw new NotSupportedException(LimitsNotSupported);
+                }
+                if (set == XLUA_ERRMEM)
+                {
+                    throw new OutOfMemoryException(LimitsOutOfMemory);
+                }
+                if (watchdog)
+                {
+                    LuaWatchdog.Add(rawL, time);
+                }
+                else
+                {
+                    LuaWatchdog.Remove(rawL);
+                }
+#if THREAD_SAFE || HOTFIX_ENABLE
             }
-            // A __gc that Dispose runs: the watchdog has let go of the state, which
-            // is about to be freed, and must not get it back.
-            if (translator.closing)
-            {
-                throw new InvalidOperationException("InstructionLimit and TimeLimit cannot change while the LuaEnv is disposed");
-            }
-            long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
-            bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
-            int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
-            int set = LuaAPI.xlua_core_set_limits(L, instructions, ns, flags);
-            if (set == 0)
-            {
-                throw new NotSupportedException(LimitsNotSupported);
-            }
-            if (set == XLUA_ERRMEM)
-            {
-                throw new OutOfMemoryException(LimitsOutOfMemory);
-            }
-            if (watchdog)
-            {
-                LuaWatchdog.Add(rawL, time);
-            }
-            else
-            {
-                LuaWatchdog.Remove(rawL);
-            }
+#endif
         }
 
         /// <summary>
@@ -737,6 +745,10 @@ namespace XLua
                     throw new InvalidOperationException(typeof(T).Name + " is not a delegate type nor LuaFunction");
                 }
                 var _L = L;
+                if (env != null)
+                {
+                    env.CheckPushable(this);
+                }
                 int oldTop = LuaAPI.lua_gettop(_L);
 
                 if (LuaAPI.xluaL_loadbuffer(_L, chunk, chunk.Length, chunkName) != 0)
@@ -748,10 +760,15 @@ namespace XLua
                     LuaAPI.lua_setfenv(_L, -2);
                 }
 
-                T result = (T)translator.GetObject(_L, -1, typeof(T));
-                LuaAPI.lua_settop(_L, oldTop);
-
-                return result;
+                try
+                {
+                    return (T)translator.GetObject(_L, -1, typeof(T));
+                }
+                finally
+                {
+                    // Also when the conversion throws, e.g. for a type not in CSharpCallLua.
+                    LuaAPI.lua_settop(_L, oldTop);
+                }
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -775,6 +792,10 @@ namespace XLua
             {
 #endif
                 var _L = L;
+                if (env != null)
+                {
+                    env.CheckPushable(this);
+                }
                 int oldTop = LuaAPI.lua_gettop(_L);
                 int errFunc = LuaAPI.load_error_func(_L, errorFuncRef);
                 if (LuaAPI.xluaL_loadbuffer(_L, chunk, chunk.Length, chunkName) == 0)
@@ -1008,6 +1029,9 @@ namespace XLua
 
         private bool disposed = false;
 
+        // The LuaTable.ForEach calls that run now.
+        internal int traversals;
+
         public void Dispose()
         {
             // A second Dispose does nothing (IDisposable); FullGc below threw.
@@ -1029,12 +1053,22 @@ namespace XLua
         // Dispose from a C# function that Lua called (also from a coroutine or a
         // __gc handler) closed the state under the running call, which then
         // returned into freed frames and crashed. LuaScript refuses the same.
+        // The action of LuaTable.ForEach runs between two calls into Lua, with
+        // the traversal's values on the stack.
         void CheckNotRunning()
         {
-            if (rawL != RealStatePtr.Zero && LuaAPI.xlua_running(rawL) != 0)
+#if THREAD_SAFE || HOTFIX_ENABLE
+            // Another thread's call ends first: only a call of this thread refuses.
+            lock (luaEnvLock)
             {
-                throw new InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs");
+#endif
+                if (rawL != RealStatePtr.Zero && (traversals != 0 || LuaAPI.xlua_running(rawL) != 0))
+                {
+                    throw new InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs");
+                }
+#if THREAD_SAFE || HOTFIX_ENABLE
             }
+#endif
         }
 
         public virtual void Dispose(bool dispose)
@@ -1084,6 +1118,34 @@ namespace XLua
 
         public void ThrowExceptionFromError(int oldTop)
         {
+            ThrowExceptionFromError(L, oldTop);
+        }
+
+        // For a call that failed with the error err: when a limit or Interrupt stopped
+        // it (LuaOptions), the native state names which, and its exception is thrown.
+        internal void ThrowIfStopped(object err)
+        {
+            if (coreState)
+            {
+                LuaDLL.xlua_core_stats stats;
+                LuaAPI.xlua_core_get_stats(rawL, out stats);
+                string message = err == null ? "Unknown Lua Error" : err.ToString();
+                switch (stats.stop_reason)
+                {
+                    case XLUA_LIMIT_INSTR:
+                        throw new LuaInstructionLimitException(message, stats.instruction_limit);
+                    case XLUA_LIMIT_TIME:
+                        throw new LuaTimeLimitException(message, TimeSpan.FromTicks(stats.time_limit_ns / 100));
+                    case XLUA_INTERRUPTED:
+                        throw new LuaInterruptedException(message);
+                }
+            }
+        }
+
+        // For an error on the stack of L, which is not the main thread when the
+        // C# function that found it runs in a coroutine.
+        internal void ThrowExceptionFromError(RealStatePtr L, int oldTop)
+        {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnvLock)
             {
@@ -1091,22 +1153,7 @@ namespace XLua
                 object err = translator.GetObject(L, -1);
                 LuaAPI.lua_settop(L, oldTop);
 
-                // A call that a limit stopped (LuaOptions): the native state names the limit.
-                if (coreState)
-                {
-                    LuaDLL.xlua_core_stats stats;
-                    LuaAPI.xlua_core_get_stats(L, out stats);
-                    string message = err == null ? "Unknown Lua Error" : err.ToString();
-                    switch (stats.stop_reason)
-                    {
-                        case XLUA_LIMIT_INSTR:
-                            throw new LuaInstructionLimitException(message, stats.instruction_limit);
-                        case XLUA_LIMIT_TIME:
-                            throw new LuaTimeLimitException(message, TimeSpan.FromTicks(stats.time_limit_ns / 100));
-                        case XLUA_INTERRUPTED:
-                            throw new LuaInterruptedException(message);
-                    }
-                }
+                ThrowIfStopped(err);
 
                 // A pre-wrapped exception - just rethrow it (stack trace of InnerException will be preserved)
                 Exception ex = err as Exception;

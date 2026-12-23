@@ -656,6 +656,11 @@ namespace XLua.SourceGenerator
             }
             w.Close();
             w.Open("else if (type == " + LuaTypes + ".LUA_TTABLE)");
+            if (!s.Type.IsValueType)
+            {
+                w.Line(Api + ".EnterTable(translator, L, index);");
+                w.Open("try");
+            }
             w.Line("val = " + (s.Type.IsTupleType ? "default(" + cs + ")" : New(s.Type, "")) + ";");
             w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
             var fields = TableFields(s.Type).ToList();
@@ -671,6 +676,13 @@ namespace XLua.SourceGenerator
                 w.Line(LuaAPI + ".lua_pop(L, 1);");
             }
             if (countSet) w.Line("if (__xlua_set == 0) " + Utils + ".StructTableSetNoField(typeof(" + cs + "));");
+            if (!s.Type.IsValueType)
+            {
+                w.Close();
+                w.Open("finally");
+                w.Line(Api + ".LeaveTable(translator);");
+                w.Close();
+            }
             w.Close();
             if (!s.Type.IsValueType)
             {

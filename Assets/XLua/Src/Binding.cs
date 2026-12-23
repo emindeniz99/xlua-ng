@@ -275,6 +275,19 @@ namespace XLua.Binding
             translator.PushStruct(L, v);
         }
 
+        // Around a table that a generated reader converts to a class, whose fields can
+        // lead back to the class (ObjectCasters.EnterTable): raises when too many tables
+        // are in each other. LeaveTable belongs in a finally block.
+        public static void EnterTable(ObjectTranslator translator, RealStatePtr L, int index)
+        {
+            translator.objectCasters.EnterTable(L, index);
+        }
+
+        public static void LeaveTable(ObjectTranslator translator)
+        {
+            translator.objectCasters.LeaveTable();
+        }
+
         // The error of a value that is not a struct of the type, for the
         // generated readers of GCOptimize types (ObjectCasters.StructExpected).
         public static Exception StructExpected(RealStatePtr L, int index, Type type)

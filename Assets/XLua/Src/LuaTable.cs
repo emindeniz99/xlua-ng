@@ -168,6 +168,15 @@ namespace XLua
             return LuaAPI.xlua_getref_getvalue(L, luaReference, conv, out oldTop, out value, out valid);
         }
 
+        // Get and ContainsKey when an __index function failed, with its error on the top.
+        void ThrowGetError<TKey>(RealStatePtr L, int oldTop, TKey key)
+        {
+            string err = LuaAPI.lua_tostring(L, -1);
+            LuaAPI.lua_settop(L, oldTop);
+            luaEnv.ThrowIfStopped(err);
+            throw new Exception("get field [" + key + "] error:" + err);
+        }
+
         // no boxing version get
         public void Get<TKey, TValue>(TKey key, out TValue value)
         {
@@ -189,9 +198,7 @@ namespace XLua
                     type = FetchValue(L, translator, key, scalar.conv, out oldTop, out raw, out valid);
                     if (type < 0)
                     {
-                        string err = LuaAPI.lua_tostring(L, -1);
-                        LuaAPI.lua_settop(L, oldTop);
-                        throw new Exception("get field [" + key + "] error:" + err);
+                        ThrowGetError(L, oldTop, key);
                     }
                     if ((LuaTypes)type == LuaTypes.LUA_TNIL && ValueOf<TValue>.NilRefused)
                     {
@@ -205,9 +212,7 @@ namespace XLua
 
                 if (type < 0)
                 {
-                    string err = LuaAPI.lua_tostring(L, -1);
-                    LuaAPI.lua_settop(L, oldTop);
-                    throw new Exception("get field [" + key + "] error:" + err);
+                    ThrowGetError(L, oldTop, key);
                 }
 
                 LuaTypes lua_type = (LuaTypes)type;
@@ -252,9 +257,7 @@ namespace XLua
 
                 if (type < 0)
                 {
-                    string err = LuaAPI.lua_tostring(L, -1);
-                    LuaAPI.lua_settop(L, oldTop);
-                    throw new Exception("get field [" + key + "] error:" + err);
+                    ThrowGetError(L, oldTop, key);
                 }
 
                 bool ret = (LuaTypes)type != LuaTypes.LUA_TNIL;
@@ -291,7 +294,16 @@ namespace XLua
 #endif
                 {
                     translator.PushByType(L, key);
-                    translator.PushByType(L, value);
+                    try
+                    {
+                        translator.PushByType(L, value);
+                    }
+                    catch
+                    {
+                        // A value that cannot be pushed: take the key off the stack.
+                        LuaAPI.lua_pop(L, 1);
+                        throw;
+                    }
                     status = LuaAPI.xlua_getref_set(L, luaReference, out oldTop);
                 }
 
@@ -413,6 +425,7 @@ namespace XLua
                 var L = State;
                 var translator = luaEnv.translator;
                 int oldTop = LuaAPI.lua_gettop(L);
+                luaEnv.traversals++;
                 try
                 {
                     LuaAPI.lua_getref(L, luaReference);
@@ -439,6 +452,7 @@ namespace XLua
                 }
                 finally
                 {
+                    luaEnv.traversals--;
                     LuaAPI.lua_settop(L, oldTop);
                 }
 #if THREAD_SAFE || HOTFIX_ENABLE
@@ -487,7 +501,7 @@ namespace XLua
                 while ((more = LuaAPI.xlua_pnext(L, -2)) > 0)
                 {
                     yield return translator.GetObject(L, -2);
-                    LuaAPI.lua_pop(L, 1);
+                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
                 }
                 if (more < 0)
                 {
@@ -496,7 +510,10 @@ namespace XLua
             }
             finally
             {
-                LuaAPI.lua_settop(L, oldTop);
+                if (luaEnv.rawL != RealStatePtr.Zero)
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                }
             }
         }
 
@@ -521,7 +538,7 @@ namespace XLua
                         translator.Get(L, -2, out v);
                         yield return v;
                     }
-                    LuaAPI.lua_pop(L, 1);
+                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
                 }
                 if (more < 0)
                 {
@@ -530,7 +547,10 @@ namespace XLua
             }
             finally
             {
-                LuaAPI.lua_settop(L, oldTop);
+                if (luaEnv.rawL != RealStatePtr.Zero)
+                {
+                    LuaAPI.lua_settop(L, oldTop);
+                }
             }
         }
 
@@ -563,6 +583,7 @@ namespace XLua
             {
 #endif
                 var L = State;
+                metaTable.CheckPushable(luaEnv);
                 push(L, luaEnv);
                 metaTable.push(L, luaEnv);
                 LuaAPI.lua_setmetatable(L, -2);
