@@ -56,6 +56,7 @@ The checks are in `Test/Native/native_regression.py`.
 | `cd5e9cb4` (memory error in `lua_pushvfstring`) | 5.5.1 | `clearbuff` (`lobject.c`) took the top of the stack for the error message, but nothing had pushed one. It pushes "not enough memory". 5.4.9 and 5.3.6 raise the memory error directly. | `error_message_oom`: fails on unpatched 5.5.1 |
 | `e92ec2dc` (`va_start` without `va_end`) | 5.5.1, 5.4.9, 5.3.6 | `luaL_error` (`lauxlib.c`) called `luaL_where`, which can raise a memory error, after `va_start`. The two lines are swapped. | None: undefined behaviour in C without an effect on the ABIs xLua builds for |
 | `4f620271`, `15b2a781` (a coroutine that closes itself) | 5.5.1 | `lua_closethread` jumped to the base level of the coroutine, over finalizers, C functions and C# frames. A finalizer that did so left the collector stopped. It raises "cannot close self when non-yieldable" there, and otherwise ends the coroutine as before (`lstate.c`; `luaD_throwbaselevel`, an internal function, is gone). 5.4.9 and 5.3.6 refuse to close the running coroutine. | `close_running_coroutine`: fails on unpatched 5.5.1 |
+| `0b29f408` (generational mode, negative count) | 5.5.1 | `checkmajorminor` (`lgc.c`) passed a negative byte count to `luaO_applyparam`, which shifts it left. The limit is 0 then. New code in 5.5. | `generational_shrink`: UBSan stops unpatched 5.5.1 with "left shift of negative value" |
 
 ## LuaSocket patches
 
