@@ -2535,6 +2535,23 @@ assert(table.concat(seen, ", ") == expected, table.concat(seen, ", "))
 """)
 
 
+def check_hook_end_in_coroutine(state):
+    # Lua 5.x copies the hook to a coroutine that is made while the profiler runs, and
+    # xlua.sethook(nil) clears it on the thread that calls it only: the coroutine's next
+    # call then raised "attempt to call a nil value (hook '?')".
+    run(state, """
+local events = 0
+xlua.sethook(function() events = events + 1 end)
+local co = coroutine.create(function(f) coroutine.yield(f()) return f() end)
+assert(select(2, coroutine.resume(co, function() return 1 end)) == 1)
+xlua.sethook(nil)
+local before = events
+local ok, result = coroutine.resume(co)
+assert(ok and result == 1, result)
+assert(events == before and debug.gethook(co) == nil)
+""")
+
+
 def check_setfenv(state):
     # Lua 5.3+: xlua.c's lua_setfenv (LuaEnv.LoadString/DoString with an env,
     # LuaFunction.SetEnv) pops the table and makes it the function's _ENV.

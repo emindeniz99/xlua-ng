@@ -1263,6 +1263,13 @@ static void hook(lua_State *L, lua_Debug *ar)
 
 	lua_pushlightuserdata(L, &hook_index);
 	lua_rawget(L, LUA_REGISTRYINDEX);
+	if (lua_type(L, -1) != LUA_TFUNCTION) {
+		/* xlua.sethook() ended the profiler on its own thread only: a coroutine
+		 * made while it ran still has the hook, and calling nil here failed it. */
+		lua_pop(L, 1);
+		lua_sethook(L, NULL, 0, 0);
+		return;
+	}
 
 	event = ar->event;
 	lua_pushstring(L, hooknames[event]);
