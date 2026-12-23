@@ -2311,6 +2311,7 @@ namespace XLua.SourceGenerator
             json.Key("fieldCount").Value(fields.Count);
             json.Key("registerEnumType").Value(!listed);
             if (info.Methods.Count > 0) MethodsManifest(json, info);
+            if (lazy.Count > 0) LazyManifest(json, info);
             json.EndObject();
 
             // Utils.RegisterEnumType and TranslateToEnumToTop read the value names by reflection.
@@ -2382,6 +2383,13 @@ namespace XLua.SourceGenerator
             foreach (var e in info.Events.OrderBy(e => e.Name, StringComparer.Ordinal))
                 json.Value(e.Name + (e.IsStatic ? " static" : "") + (e.CanAdd ? " add" : "") + (e.CanRemove ? " remove" : ""));
             json.EndArray();
+            LazyManifest(json, info);
+            json.EndObject();
+            return json.ToString();
+        }
+
+        static void LazyManifest(Json json, ClassInfo info)
+        {
             json.Key("lazy").BeginArray();
             foreach (var l in info.Lazy.Where(l => l.Reason == null).OrderBy(l => l.Name, StringComparer.Ordinal).ThenBy(l => l.Index, StringComparer.Ordinal))
                 json.Value(l.Index + " " + l.Name + " " + l.MemberType + (l.IsStatic ? " static" : ""));
@@ -2391,8 +2399,6 @@ namespace XLua.SourceGenerator
             foreach (var l in info.Lazy.Where(l => l.Reason != null).OrderBy(l => l.Name, StringComparer.Ordinal).ThenBy(l => l.Index, StringComparer.Ordinal))
                 json.Value(l.Index + " " + l.Name + " " + l.MemberType + (l.IsStatic ? " static" : ""));
             json.EndArray();
-            json.EndObject();
-            return json.ToString();
         }
     }
 

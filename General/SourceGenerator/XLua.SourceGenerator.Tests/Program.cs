@@ -756,6 +756,7 @@ namespace Game
         Same(new[] { "Game.PlayerExt::Show(Game.Small,System.Int32)", "Game.PlayerExt::Show(Game.Small,System.Int32) -1" },
             Overloads(small, "Show", false), "extension method of an enum");
         Same(new[] { "Game.PlayerExt::Show(Game.Big)" }, Overloads(ManifestType(run, "Game.Big"), "Show", false), "extension method of an enum with more than 20 values");
+        Same(new[] { "METHOD_IDX Slow Method" }, Strings(small.GetProperty("lazy")), "a DoNotGen extension method of an enum in the manifest");
         var smallSource = run.Result.GeneratedSources.Single(x => x.HintName.StartsWith("W_Game_Small_")).SourceText.ToString();
         Assert.True(smallSource.Contains(".RegisterFunc(L, global::XLua.Utils.METHOD_IDX, \"Show\", _m_Show)"), "Show is registered");
         Assert.True(smallSource.Contains(".RegisterLazyFunc(L, global::XLua.Utils.METHOD_IDX, \"Slow\""), "a DoNotGen extension method of an enum is lazy");
