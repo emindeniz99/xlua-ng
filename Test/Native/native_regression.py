@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1671,6 +1671,35 @@ def check_call_extraargs(state):
         local function f5() return f4() end
         assert(f5() == 2, "a tail call lost its own extraargs")
         assert(f4() == 2)
+    """)
+
+
+def check_vararg_overflow(state):
+    """A stack overflow while a vararg function copies its fixed parameters runs the
+    message handler with that function on the stack. Lua 5.4.9 and 5.5.1 had already
+    set its number of varargs, so debug.getlocal and debug.setlocal reached slots
+    below its frame (upstream 0accc329, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        if _VERSION == "Lua 5.3" then return end
+        local low, high = 1, 1 << 22  -- how many values the stack has room for
+        while high - low > 1 do
+            local mid = (low + high) // 2
+            if pcall(table.unpack, {}, 1, mid) then low = mid else high = mid end
+        end
+        local params = ("p,"):rep(100):gsub("p", setmetatable({}, {__index = function() return "_" end}))
+        local foo = assert(load("local function foo(" .. params .. " ...) end return foo"))()
+        local entered = 0
+        for spare = 1, 400, 3 do
+            local ok, name = xpcall(function() foo(table.unpack({}, 1, low - spare)) end, function(msg)
+                if debug.getinfo(2, "f").func ~= foo then return "elsewhere" end
+                entered = entered + 1
+                return (debug.getlocal(2, -10000)) or "none"
+            end)
+            assert(ok or name == "none" or name == "elsewhere" or name:find("stack overflow"), name)
+        end
+        assert(entered > 0, "no overflow inside foo")
     """)
 
 
@@ -3962,7 +3991,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
