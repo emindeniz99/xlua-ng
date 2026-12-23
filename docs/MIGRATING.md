@@ -116,6 +116,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `x - 0` with the integer constant 0 when `x` is `-0.0` (Lua 5.4, 5.5) | `0.0`, while `x - y` with `y = 0` gave `-0.0` | `-0.0` in both. A chunk compiled before the fix keeps the old result until it is compiled again. Fix from Lua's development branch | `fix(lua): keep the sign of -0.0 in x - 0` |
 | `file:read`, `io.read` or `io.lines` when a finalizer closes the file during the read (Lua 5.3 to 5.5) | Read from a freed `FILE`: a crash or garbage | Raises "attempt to use a closed file". Fix from Lua's development branch | `fix(lua): stop a read from a file that a finalizer closed` |
 | Lua 5.5: `coroutine.close()` of the running coroutine from a place where it cannot yield: a finalizer, a callback of `string.gsub` or `table.sort`, a function that C# calls, a `__close` handler that runs because the coroutine is being closed | Ended the coroutine and skipped the callers' cleanup; from a finalizer the garbage collector stayed off for the rest of the state | Raises "cannot close self when non-yieldable"; where the coroutine can yield, it works as before. Fix from Lua's development branch | `fix(lua): refuse to close a coroutine that cannot yield` |
+| Hexadecimal floats with a huge exponent on Windows (Lua 5.3 to 5.5) | The exponent overflowed: `0x1p4294967296` could be `1.0` | `math.huge` or `0.0`, as on the other platforms. Fix from Lua's development branch | `fix(lua): stop overflows in the exponent of hexadecimal floats` |
 
 ## Opt-in defines (no change unless defined)
 

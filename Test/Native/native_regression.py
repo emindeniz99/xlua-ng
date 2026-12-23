@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -2171,6 +2171,28 @@ def check_undump_string_size(state):
                 if _VERSION ~= "Lua 5.3" then assert(err:find("integer overflow", 1, true), err) end
             end
         end
+    """)
+
+
+def check_hex_float_exponent(state):
+    """Hexadecimal floats with a huge exponent: Lua's own conversion, which the PUC
+    versions use on Windows (LUA_USE_C89), overflowed an int, so 0x1p4294967296 was 1.0
+    there (upstream 84f4a376, 750892d8 and c7a98059, build/LUA_PATCHES.md)."""
+    if is_luajit(state):
+        return
+    run(state, """
+        local huge = math.huge
+        for text, want in pairs({
+            ["0x1p4294967296"] = huge, ["-0x1p4294967296"] = -huge, ["0x1p-4294967296"] = 0,
+            ["0x1p99999999999999999999999999999999999999"] = huge, ["0x1p-99999999999999999999999999999999999999"] = 0,
+            ["0x10000000000000000000000000000000000p2147483629"] = huge, ["0x1p2147483647"] = huge,
+            ["0x0.00000000000000000000000000000000001p-2147483629"] = 0, ["0x1p-2147483648"] = 0,
+            ["0x1p1023"] = 2.0 ^ 1023, ["0x1p-1074"] = 2.0 ^ -1074, ["0x.8p1"] = 1.0, ["0x10p-4"] = 1.0, ["0xA.8p+1"] = 21.0,
+        }) do
+            assert(tonumber(text) == want, text .. ": " .. tostring(tonumber(text)))
+            assert(load("return " .. text)() == want, text)
+        end
+        assert(tonumber("0x1p") == nil and tonumber("0x1p+") == nil)
     """)
 
 
@@ -4462,7 +4484,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "undump_string_size", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
