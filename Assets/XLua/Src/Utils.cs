@@ -1060,14 +1060,19 @@ namespace XLua
 				{
 					MethodKey method_key = pending_order[i];
 					MemberInfo[] group = pending_methods[method_key].ToArray();
+					Entry entry;
 					if (method_key.Name.StartsWith("op_")) // Operators
 					{
-						entries.Add(methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group));
+						entry = methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group);
 					}
 					else
 					{
-						entries.Add(methodEntry(Kind.Method, method_key.Name, method_key.IsStatic, type, method_key.Name, group));
+						entry = methodEntry(Kind.Method, method_key.Name, method_key.IsStatic, type, method_key.Name, group);
 					}
+					// No overload Lua can call (generic methods without a class constraint):
+					// not a member, so that one of the base class is found, as in generated
+					// and emitted code.
+					if (entry.overloads == null || entry.overloads.Length > 0) entries.Add(entry);
 				}
 
 				return new ReflectionMembers { entries = entries.ToArray(), itemGetters = itemGetters.ToArray(), itemSetters = itemSetters.ToArray(),
