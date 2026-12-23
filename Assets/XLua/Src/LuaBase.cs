@@ -152,13 +152,20 @@ namespace XLua
 
         public override int GetHashCode()
         {
-            var L = State;
-            LuaAPI.lua_getref(L, luaReference);
-            var pointer = LuaAPI.lua_topointer(L, -1);
-            LuaAPI.lua_pop(L, 1);
-            // Not ToInt32(): it throws OverflowException for an address above 2^31 in a 64-bit
-            // .NET Framework process. Mono and IL2CPP give the same value for both.
-            return pointer.GetHashCode();
+#if THREAD_SAFE || HOTFIX_ENABLE
+            lock (luaEnv.luaEnvLock)
+            {
+#endif
+                var L = State;
+                LuaAPI.lua_getref(L, luaReference);
+                var pointer = LuaAPI.lua_topointer(L, -1);
+                LuaAPI.lua_pop(L, 1);
+                // Not ToInt32(): it throws OverflowException for an address above 2^31 in a 64-bit
+                // .NET Framework process. Mono and IL2CPP give the same value for both.
+                return pointer.GetHashCode();
+#if THREAD_SAFE || HOTFIX_ENABLE
+            }
+#endif
         }
 
         // Pushes the object onto L, a state of env that the caller already

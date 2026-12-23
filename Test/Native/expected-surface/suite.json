@@ -754,6 +754,13 @@
      ]
     },
     {
+     "name": "SharedEnv",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::SharedEnv()"
+     ]
+    },
+    {
      "name": "StoppedGet",
      "static": true,
      "overloads": [

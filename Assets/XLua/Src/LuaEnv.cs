@@ -1049,10 +1049,18 @@ namespace XLua
         // the traversal's values on the stack.
         void CheckNotRunning()
         {
-            if (rawL != RealStatePtr.Zero && (traversals != 0 || LuaAPI.xlua_running(rawL) != 0))
+#if THREAD_SAFE || HOTFIX_ENABLE
+            // Another thread's call ends first: only a call of this thread refuses.
+            lock (luaEnvLock)
             {
-                throw new InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs");
+#endif
+                if (rawL != RealStatePtr.Zero && (traversals != 0 || LuaAPI.xlua_running(rawL) != 0))
+                {
+                    throw new InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs");
+                }
+#if THREAD_SAFE || HOTFIX_ENABLE
             }
+#endif
         }
 
         public virtual void Dispose(bool dispose)

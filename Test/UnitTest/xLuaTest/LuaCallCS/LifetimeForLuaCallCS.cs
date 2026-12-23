@@ -196,5 +196,70 @@ namespace Coverage
                 expect(Top(env) == 0, "stack " + Top(env));
             }
         }
+
+        // THREAD_SAFE and HOTFIX_ENABLE: GetHashCode used the stack without the lock, and
+        // Dispose was refused when another thread's call was running.
+        public static void SharedEnv()
+        {
+#if THREAD_SAFE || HOTFIX_ENABLE
+            var env = new LuaEnv();
+            env.DoString("t = {} function f(a) return a + 1 end");
+            var table = env.Global.Get<LuaTable>("t");
+            var function = env.Global.Get<LuaFunction>("f");
+            int hash = table.GetHashCode();
+            string failure = null;
+            var threads = new Thread[4];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                int id = i;
+                threads[i] = new Thread(() =>
+                {
+                    try
+                    {
+                        for (int n = 0; n < 20000 && failure == null; n++)
+                        {
+                            if (id % 2 == 0)
+                            {
+                                if (table.GetHashCode() != hash) failure = "GetHashCode changed";
+                            }
+                            else if (function.Func<int, int>(n) != n + 1)
+                            {
+                                failure = "f(" + n + ")";
+                            }
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        failure = e.ToString();
+                    }
+                });
+                threads[i].Start();
+            }
+            foreach (var thread in threads)
+            {
+                thread.Join();
+            }
+            expect(failure == null, failure);
+
+            var started = new ManualResetEvent(false);
+            env.Global.Set<string, Action>("wait", () => { started.Set(); Thread.Sleep(100); });
+            var caller = new Thread(() =>
+            {
+                try
+                {
+                    env.DoString("wait() f(1)");
+                }
+                catch (Exception e)
+                {
+                    failure = e.ToString();
+                }
+            });
+            caller.Start();
+            started.WaitOne();
+            env.Dispose(); // waits for the call of the other thread
+            caller.Join();
+            expect(failure == null, failure);
+#endif
+        }
     }
 }
