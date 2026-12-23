@@ -329,10 +329,18 @@ TStatus luaE_resetthread (lua_State *L, TStatus status) {
 LUA_API int lua_closethread (lua_State *L, lua_State *from) {
   TStatus status;
   lua_lock(L);
-  L->nCcalls = (from) ? getCcalls(from) : 0;
-  status = luaE_resetthread(L, L->status);
-  if (L == from)  /* closing itself? */
-    luaD_throwbaselevel(L, status);
+  if (L != from) {  /* closing another coroutine? */
+    L->nCcalls = (from) ? getCcalls(from) : 0;
+    status = luaE_resetthread(L, L->status);
+  }
+  else {  /* closing itself */
+    /* xlua-ng: only where it can yield; elsewhere a finalizer, the parser or
+       a C function has to return (upstream 4f620271; build/LUA_PATCHES.md) */
+    if (!yieldable(L))
+      luaG_runerror(L, "cannot close self when non-yieldable");
+    status = luaE_resetthread(L, L->status);
+    luaD_throw(L, status);  /* jump back to 'resume' */
+  }
   lua_unlock(L);
   return APIstatus(status);
 }

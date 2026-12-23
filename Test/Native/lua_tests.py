@@ -128,6 +128,25 @@ ADJUST = [
      '    1,                       -- format (LUAC_COMPATIBLE_FORMAT)\n', "format byte is 1"),
     (("5.3.6",), "compatible-format", "calls.lua", '    string.packsize("T"),    -- sizeof(size_t)\n', "",
      "no sizeof(size_t) byte"),
+    # xLua's Lua 5.5.1 has upstream's later fix (4f620271, 15b2a781): a
+    # coroutine can close itself only where it can yield (build/LUA_PATCHES.md).
+    # These are upstream's own changes to the suite for it.
+    (("5.5.1",), None, "coroutine.lua",
+     "    st, msg = coroutine.close(co)\n    assert(st and msg == nil)\n  end\n\n  -- to-be-closed variables in coroutines",
+     '    st, msg = coroutine.close(co)\n    assert(not st and string.find(msg, "cannot close self"))\n  end\n\n'
+     "  -- to-be-closed variables in coroutines", "no coroutine.close of itself while it closes"),
+    (("5.5.1",), None, "coroutine.lua", """        assert(pcall(pcall, function ()
+          -- 'close' works even while non-yieldable
+          coroutine.close()   -- close itself
+          os.exit(false)   -- not reacheable
+        end))
+""", """        local st, msg = pcall(coroutine.close)
+        assert(not st and string.find(msg, "cannot close self when non%-yieldable"))
+""", "no coroutine.close of itself while it cannot yield"),
+    (("5.5.1",), None, "coroutine.lua",
+     'local st, msg = coroutine.resume(co, "yield")\n  assert(not st and string.find(msg, "attempt to yield"))',
+     'local st, msg = coroutine.resume(co, "yield")\n  assert(st and msg == nil and coroutine.status(co) == "suspended")',
+     "the coroutine yields in its close, as nothing closed it before"),
 ]
 
 
