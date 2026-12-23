@@ -689,6 +689,16 @@ result is 0, and under UBSan the unpatched Lua 5.3.6 stops with "negation of
 -9223372036854775808 cannot be represented" (`OP_SHR` and `luaO_arith`). LuaJIT
 has no `>>` and skips it.
 
+The checks from `numeric_for_nan` to `hex_float_exponent` (2026-12-23) cover
+the fixes from Lua's development branch, one check per upstream commit
+([LUA_PATCHES.md](../build/LUA_PATCHES.md#fixes-from-luas-development-branch)
+says what each one shows on the unpatched versions). They skip LuaJIT. The
+ones about memory use a state of their own (`HookedState`): its allocator
+overwrites freed blocks and can refuse the n-th allocation, so most use after
+free shows without a sanitizer. `getlocal_overflow` and `generational_shrink`
+need UBSan (`sanitize.sh`) to fail on unpatched sources, and
+`hex_float_exponent` reaches the changed code on Windows only.
+
 `python3 Test/Native/apicheck_probe.py [--luajit] PLUGIN` checks that a
 library built with `-DXLUA_APICHECK=ON` has Lua's C API checks: a child
 process misuses the API once (`lua_pushvalue(L, 100)` on an empty stack; on

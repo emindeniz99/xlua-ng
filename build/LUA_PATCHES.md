@@ -60,6 +60,22 @@ The checks are in `Test/Native/native_regression.py`.
 | `745b96db` (string size in a binary chunk) | 5.5.1, 5.3.6 | The loader (`lundump.c`) added the string header to a size read from the chunk without room for it: a heap overflow in 5.3.6, and in 5.5.1 where `size_t` has 32 bits (Android armv7, WebGL; found by reading, no 32-bit build ran). The limit leaves room for the header, and 5.5.1's limit check is exact. 5.3.6's check is xLua's own, in upstream's spirit, for both chunk formats. 5.4.9's coarser limit leaves 128 bytes of room, more than the header. Untrusted bytecode stays unsafe to load. | `undump_string_size`: ASan reports a heap buffer overflow on unpatched 5.3.6; unpatched 5.5.1 tries the allocation instead of refusing the size |
 | `84f4a376`, `750892d8`, `c7a98059` (hexadecimal float exponents) | 5.5.1, 5.4.9, 5.3.6 | `lua_strx2number` (`lobject.c`) summed the exponent in an `int`, which overflowed; `0x1p4294967296` was `1.0`. Only builds with `LUA_USE_C89` use this function, which `luaconf.h` sets on Windows. The exponent saturates. Upstream's limit of 1024 characters per numeral is not taken: it refuses numerals that work today, and the overflow it still prevents (four times the number of digits) needs a numeral of about 512 MB. | `hex_float_exponent`: runs the changed code on Windows only. On Linux, stand-alone C89 builds with UBSan of the three unpatched versions stop at `lobject.c`, and plain ones fail the check's script; the patched ones pass |
 
+Fixes that were left out, each after reading the commit:
+
+- `4c32b2d`: `os.time` raises for the one second whose result is -1. The
+  wrong error is not a memory problem, and callers can depend on the check.
+- `bd1578b`: `io.lines` reports an error when it closes its file. A change of
+  behaviour, not a crash.
+- `5dc2a1f` and the numeral length of `84f4a376`: limits on the length of
+  numerals. They refuse numerals that work today.
+- `6fed017`: string buffers use Lua's allocator (`lua_Alloc`) directly. A
+  redesign, not a fix.
+- `4848b76`: the limit of line differences, which matters only where `int` has
+  16 bits.
+- `9c85631`, `1ef81bd`, `4510575`: fixes of the rewritten table resize (see
+  `65c3845d` above).
+- Refactoring, the test library (`ltests.c`), the suite and the manual.
+
 ## LuaSocket patches
 
 The vendored LuaSocket C core (`build/luasocket`) had no patch list before
@@ -131,6 +147,9 @@ and the runner adjusts the suite for it instead of changing Lua:
 - A coroutine that closes itself (5.5.1, since 2026-12-23): `coroutine.lua`
   closes a coroutine where it cannot yield. The runner makes upstream's
   changes to that file from `4f620271` and `15b2a781`.
+
+On 2026-12-23, with the fixes from Lua's development branch, the three trees
+passed the suites again in the three modes on Linux.
 
 The suites found no defect in the patches. They do not exercise the UWP
 guards or the Android decimal-point patch, which need those platforms.
