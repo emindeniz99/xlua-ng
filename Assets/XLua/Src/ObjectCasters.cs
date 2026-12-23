@@ -735,13 +735,19 @@ namespace XLua
 
         // #t of a table converted to an array or a list. A __len metamethod runs
         // under lua_pcall and its error becomes a C# exception; raised by Lua,
-        // it crossed the caster's managed frames (xlua_plen).
+        // it crossed the caster's managed frames (xlua_plen). No list or array
+        // has more than int.MaxValue elements, and a loop over an int never
+        // ended for more; a negative length comes as a large uint.
         uint tableLength(RealStatePtr L, int idx)
         {
             uint len;
             if (LuaAPI.xlua_plen(L, idx, out len) != 0)
             {
                 translator.luaEnv.ThrowExceptionFromError(LuaAPI.lua_gettop(L) - 1);
+            }
+            if (len > int.MaxValue)
+            {
+                throw new InvalidCastException("the length of the table is negative or too large for a list or an array");
             }
             return len;
         }

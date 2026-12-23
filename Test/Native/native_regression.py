@@ -1326,6 +1326,9 @@ def check_protected_helpers(state):
     assert plen("return 'abcd'") == (0, 4, None)
     assert plen("return setmetatable({1, 2, 3}, {})") == (0, 3, None)  # a metatable without __len
     assert plen("return setmetatable({1, 2, 3}, {__len = function() return 7 end})") == (0, 3 if jit else 7, None)
+    # A length that does not fit 32 bits is not cut to one that does.
+    for n in ("4294967297", "-4294967295"):
+        assert plen("return setmetatable({1}, {__len = function() return " + n + " end})") == (0, 1 if jit else 0xFFFFFFFF, None), n
     status, _, message = plen("return setmetatable({1}, {__len = function() error('len failed') end})")
     assert (status, message) == (0, None) if jit else (status == LUA_ERRRUN and b"len failed" in message), (status, message)
     status, _, message = plen("return setmetatable({1}, {__len = function() return 'x' end})")
@@ -1345,6 +1348,14 @@ def check_protected_helpers(state):
     lib.lua_setglobal(state, b"probe")
     run(state, "probe() coroutine.wrap(function() probe() end)()")
     assert results == [(1, 1), (1, 1)], results
+    assert lib.xlua_running(state) == 0
+    # Inside a __gc that a collection from C# runs: LuaJIT runs it on a thread of its
+    # own, and LuaEnv.Dispose called there closed the state under it.
+    run(state, """if newproxy then getmetatable(newproxy(true)).__gc = function() probe() end
+        else setmetatable({}, {__gc = function() probe() end}) end""")
+    lib.xlua_gc.argtypes = [P, C.c_int, C.c_int]
+    lib.xlua_gc(state, 2, 0)  # LUA_GCCOLLECT
+    assert results[2:] == [(1, 1)], results
     assert lib.xlua_running(state) == 0
     lib.lua_settop(state, 0)
     # xlua_getloaders (LuaEnv.AddSearcher) after a script replaced package or gave
@@ -2942,7 +2953,8 @@ def check_luajit_int64_header(state):
     for _ in range(count):
         C.memset(lib.lua_newuserdata(state, 16), 0xFF, 16)
         lib.lua_settop(state, 0)
-    lib.lua_gc(state, 2, 0)  # LUA_GCCOLLECT
+    lib.xlua_gc.argtypes = [P, C.c_int, C.c_int]
+    lib.xlua_gc(state, 2, 0)  # LUA_GCCOLLECT
     for i in range(count):
         push, value = (lib.lua_pushint64, -i) if i % 2 else (lib.lua_pushuint64, 2**64 - 1 - i)
         push(state, value)

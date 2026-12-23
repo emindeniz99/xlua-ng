@@ -619,6 +619,12 @@ namespace XLua
             {
                 throw new InvalidOperationException("InstructionLimit and TimeLimit need a LuaEnv created with LuaOptions");
             }
+            // A __gc that Dispose runs: the watchdog has let go of the state, which
+            // is about to be freed, and must not get it back.
+            if (translator.closing)
+            {
+                throw new InvalidOperationException("InstructionLimit and TimeLimit cannot change while the LuaEnv is disposed");
+            }
             long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
             bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
             int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
@@ -1046,7 +1052,10 @@ namespace XLua
                     throw new InvalidOperationException("try to dispose a LuaEnv with C# callback!");
                 }
                 
-                ObjectTranslatorPool.Instance.Remove(L);
+                // The __gc functions that run while the state closes may call C#,
+                // which finds the translator in the pool: it leaves afterwards.
+                var state = LuaAPI.xlua_gl(L);
+                translator.closing = true;
 
                 if (coreState)
                 {
@@ -1062,6 +1071,7 @@ namespace XLua
                 {
                     LuaAPI.lua_close(L);
                 }
+                ObjectTranslatorPool.Instance.Remove(state, translator);
                 translator = null;
 
                 rawL = IntPtr.Zero;

@@ -353,6 +353,8 @@ namespace Coverage
         public static int HiddenExtension(this Filtered o) { return 7; }
         public static int HiddenExtension(this FilteredReflected o) { return 7; }
         public static string Method(this PrivateExtended o, string s) { return "ext:" + s; }
+        public static string Describe(this ParityKind k) { return "kind " + k; }
+        public static string Describe(this ParityKind k, int n) { return "kind " + k + n; }
     }
 
     // xlua.get_generic_method, and generic methods whose type parameters
@@ -1032,12 +1034,11 @@ namespace Coverage
                 expectEqual(before, top(env), "stack after the string");
 
                 // GetInPath and SetInPath: an ASCII path as a C string from the shared buffer, any other through
-                // the string marshaler as before; both stop at a NUL.
+                // the string marshaler as before.
                 env.DoString("paths = { a = { b = 'ab' }, [string.char(195, 169)] = { x = 'accent' } }");
                 LuaTable paths = env.Global.Get<LuaTable>("paths");
                 expectEqual("ab", paths.GetInPath<string>("a.b"), "an ASCII path");
                 expectEqual("accent", paths.GetInPath<string>("\u00e9.x"), "a path that is not ASCII");
-                expect(paths.GetInPath<LuaTable>("a\0.b") != null, "a path stops at a NUL");
                 expectEqual(null, paths.GetInPath<string>(new string('z', 300)), "a path longer than the buffer");
                 paths.SetInPath("a.c", "ac");
                 paths.SetInPath("\u00e9.y", "accent y");
@@ -2864,6 +2865,130 @@ namespace Coverage
             var f1 = f.Cast<Func<LuaTable, LuaTable>>();
             check("Func<T, R>", () => f1(dead));
             return string.Join("; ", wrong.ToArray());
+        }
+    }
+
+    // LuaFunction.Call with types for fewer or more results than the function
+    // returns (CaseCallReturnTypes).
+    public static class CallReturnTypes
+    {
+        public static string Check(LuaFunction f)
+        {
+            return Text(f, typeof(int)) + ";" + Text(f, typeof(int), typeof(string)) + ";" + Text(f, typeof(int), typeof(string), typeof(int), typeof(int))
+                + ";" + Text(f) + ";" + Text(f, typeof(void)) + ";" + Text(f, typeof(void), typeof(int));
+        }
+
+        static string Text(LuaFunction f, params Type[] types)
+        {
+            object[] results = f.Call(new object[0], types);
+            return string.Join(",", Array.ConvertAll(results, r => r.GetType().Name + " " + r));
+        }
+    }
+
+    // A custom loader that adds another one while it runs, as a loader that
+    // mounts a package does (CaseLoaderAddsLoader).
+    public static class LoaderAddsLoader
+    {
+        public static string Run()
+        {
+            using (var env = new LuaEnv())
+            {
+                bool added = false;
+                env.AddLoader((ref string path) =>
+                {
+                    if (!added)
+                    {
+                        added = true;
+                        env.AddLoader((ref string p) => p == "added_module" ? System.Text.Encoding.UTF8.GetBytes("return 'found'") : null);
+                    }
+                    return null;
+                });
+                return (string)env.DoString("return require 'added_module'")[0];
+            }
+        }
+    }
+
+    // A table whose # is not its number of elements (CaseTableLengths).
+    public static class TableLengths
+    {
+        public static string OfList(List<int> l) { return string.Join(",", l.ConvertAll(i => i.ToString()).ToArray()); }
+        public static string OfArray(string[] a) { return string.Join(",", Array.ConvertAll(a, s => s ?? "null")); }
+    }
+
+    // A __gc that runs when LuaEnv.Dispose closes the state and calls C#
+    // (CaseGcAtDisposeCallsCSharp).
+    public static class GcAtDispose
+    {
+        public class Handle
+        {
+            public string Name;
+            public void Close() { log.Add("close " + Name); }
+        }
+
+        static List<string> log;
+        static LuaEnv current;
+
+        public static Handle Open(string name) { return new Handle { Name = name }; }
+        public static void Log(string s) { log.Add(s); }
+        public static int Read(string name) { return current.Global.Get<int>(name); }
+
+        public static string Check()
+        {
+            log = new List<string>();
+            // The states are often made at the address of the one before.
+            for (int i = 0; i < 3; i++)
+            {
+                current = new LuaEnv();
+                // LuaJIT, as Lua 5.1, runs __gc for userdata only (newproxy).
+                // b is made after the finalizer: Lua finalizes it first.
+                current.DoString(@"
+                    local G = CS.Coverage.GcAtDispose
+                    answer = 42
+                    local a, b = G.Open('a')
+                    local function gc()
+                        a:Close()
+                        b:Close()
+                        G.Open('c'):Close()
+                        b:Close()
+                        G.Log('answer ' .. G.Read('answer'))
+                    end
+                    if newproxy then
+                        keep = newproxy(true)
+                        getmetatable(keep).__gc = gc
+                    else
+                        keep = setmetatable({}, {__gc = gc})
+                    end
+                    b = G.Open('b')");
+                current.Dispose();
+            }
+            current = null;
+            return string.Join(";", log.ToArray());
+        }
+    }
+
+    // A path with a NUL character (CaseNulInPath): the message of each call's
+    // exception, and what is left on the Lua stack.
+    public static class NulInPath
+    {
+        public static string Check(LuaTable t)
+        {
+            var results = new List<string>();
+            IntPtr L = XLua.Binding.BindingApi.State(t);
+            foreach (var use in new Action[]
+            {
+                () => t.GetInPath<int>("a\0b"),
+                () => t.GetInPath<int>("\u0131\0b"),
+                () => t.SetInPath("a\0b", 2),
+                () => t.SetInPath("\u0131\0b", 2),
+            })
+            {
+                int top = XLua.LuaDLL.Bridge.lua_gettop(L);
+                try { use(); results.Add("no error"); }
+                catch (LuaException e) { results.Add(e.Message); }
+                int left = XLua.LuaDLL.Bridge.lua_gettop(L) - top;
+                if (left != 0) results.Add("left " + left);
+            }
+            return string.Join(";", results.ToArray());
         }
     }
 }

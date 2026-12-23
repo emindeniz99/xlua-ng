@@ -206,7 +206,9 @@ namespace XLua
                 if (udata != -1)
                 {
                     ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
-                    if ( translator != null )
+                    // While the state closes, a __gc of a script may still use the
+                    // objects that Lua finalized before it.
+                    if ( translator != null && !translator.closing )
                     {
                         translator.collectObject(udata);
                     }
@@ -904,8 +906,10 @@ namespace XLua
 
                 LuaEnv self = ObjectTranslatorPool.Instance.Find(L).luaEnv;
 
-                foreach (var loader in self.customLoaders)
+                // By index: a loader may add another one, which is then asked too.
+                for (int i = 0; i < self.customLoaders.Count; i++)
                 {
+                    var loader = self.customLoaders[i];
                     string real_file_path = filename;
                     byte[] bytes = loader(ref real_file_path);
                     if (bytes != null)

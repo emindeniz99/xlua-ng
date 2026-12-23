@@ -608,6 +608,7 @@ public static class Config
 [assembly: BlackList(typeof(Game.Player), ""Secret"")]
 [assembly: BlackList(typeof(Game.Player), ""Foo"", typeof(long))]
 [assembly: DoNotGen(typeof(Game.Player), ""Lazy"", ""Later"")]
+[assembly: DoNotGen(typeof(Game.Small), ""Slow"")]
 [assembly: ReflectionUse(typeof(Game.OtherExt))]
 [assembly: LuaCallCSharp(typeof(Game.Box<int>))]
 namespace Game
@@ -653,6 +654,9 @@ namespace Game
         public static int Ext(this Player p, int x) { return x; }
         public static int Lazy(this Player p, int x) { return x; }
         public static int Down<T>(this T p) where T : Base { return 0; }
+        public static string Show(this Small s, int n = 1) { return s.ToString() + n; }
+        public static string Show(this Big b) { return b.ToString(); }
+        public static int Slow(this Small s) { return (int)s; }
     }
     public static class OtherExt
     {
@@ -748,6 +752,14 @@ namespace Game
         Same(new[] { "A", "C" }, Strings(small.GetProperty("fields")), "obsolete enum value left out");
         Assert.Equal(3, small.GetProperty("fieldCount").GetInt32(), "field count");
         Assert.Equal(true, ManifestType(run, "Game.Big").GetProperty("registerEnumType").GetBoolean(), "more than 20 values");
+        // The enum wrappers left out extension methods, which every other binding mode has.
+        Same(new[] { "Game.PlayerExt::Show(Game.Small,System.Int32)", "Game.PlayerExt::Show(Game.Small,System.Int32) -1" },
+            Overloads(small, "Show", false), "extension method of an enum");
+        Same(new[] { "Game.PlayerExt::Show(Game.Big)" }, Overloads(ManifestType(run, "Game.Big"), "Show", false), "extension method of an enum with more than 20 values");
+        Same(new[] { "METHOD_IDX Slow Method" }, Strings(small.GetProperty("lazy")), "a DoNotGen extension method of an enum in the manifest");
+        var smallSource = run.Result.GeneratedSources.Single(x => x.HintName.StartsWith("W_Game_Small_")).SourceText.ToString();
+        Assert.True(smallSource.Contains(".RegisterFunc(L, global::XLua.Utils.METHOD_IDX, \"Show\", _m_Show)"), "Show is registered");
+        Assert.True(smallSource.Contains(".RegisterLazyFunc(L, global::XLua.Utils.METHOD_IDX, \"Slow\""), "a DoNotGen extension method of an enum is lazy");
         ManifestType(run, "Game.IShape");
         Same(new[] { "Game.PlayerExt::Down`1(T)" }, Overloads(ManifestType(run, "Game.Derived"), "Down", false), "a generic extension method for a type its constraint accepts");
         ManifestType(run, "Game.Holder");
@@ -761,7 +773,7 @@ namespace Game
         // The map: extension methods of ReflectionUse classes, and of
         // [LuaCallCSharp] classes for types without a wrapper.
         Same(new[] { "Game.Base <- Game.OtherExt::Twice(Game.Base,System.Int32)", "Game.Base <- Game.PlayerExt::Down`1(T)",
-            "Game.Player <- Game.PlayerExt::Lazy(Game.Player,System.Int32)" },
+            "Game.Player <- Game.PlayerExt::Lazy(Game.Player,System.Int32)", "Game.Small <- Game.PlayerExt::Slow(Game.Small)" },
             Strings(ManifestType(run, null).GetProperty("extensionMethods")), "extension method map");
 
         var bindings = run.Source(Emitter.BindingsFile);

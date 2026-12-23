@@ -803,6 +803,13 @@
      ]
     },
     {
+     "name": "LimitsWhileClosing",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsApi::LimitsWhileClosing()"
+     ]
+    },
+    {
      "name": "MemoryLimit",
      "static": true,
      "overloads": [
@@ -857,6 +864,13 @@
      "static": true,
      "overloads": [
       "Coverage.LuaOptionsHelper::InterruptAndReturn(System.Int32)"
+     ]
+    },
+    {
+     "name": "RunAtClose",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsHelper::RunAtClose()"
      ]
     },
     {
@@ -1621,7 +1635,17 @@
     "B"
    ],
    "fieldCount": 2,
-   "registerEnumType": false
+   "registerEnumType": false,
+   "methods": [
+    {
+     "name": "Describe",
+     "static": false,
+     "overloads": [
+      "Coverage.MemberExtensions::Describe(Coverage.ParityKind)",
+      "Coverage.MemberExtensions::Describe(Coverage.ParityKind,System.Int32)"
+     ]
+    }
+   ]
   },
   {
    "type": "Coverage.ParityListedGetter",

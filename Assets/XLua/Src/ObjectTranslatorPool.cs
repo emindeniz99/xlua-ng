@@ -77,7 +77,9 @@ namespace XLua
 #else
                 var ptr = LuaAPI.xlua_gl(L);
                 var copy = new Dictionary<RealStatePtr, WeakReference>(translators);
-                copy.Add(ptr, new WeakReference(translator));
+                // Not Add: another thread may still remove an env that was closed
+                // at this address (Remove).
+                copy[ptr] = new WeakReference(translator);
                 System.Threading.Interlocked.Exchange(ref translators, copy);
                 System.Threading.Interlocked.Exchange(ref last, new Found(ptr, translator));
 #endif
@@ -124,15 +126,18 @@ namespace XLua
         }
 
 #endif
-        public void Remove (RealStatePtr L)
+        // After LuaEnv.Dispose closed the state: ptr is what xlua_gl gave for it
+        // before. A new env of another thread may already have the same address;
+        // its entry stays.
+        internal void Remove (RealStatePtr ptr, ObjectTranslator translator)
         {
             lock (this)
             {
 #if SINGLE_ENV
-                lastTranslator = default(ObjectTranslator);
+                if (lastTranslator == translator) lastTranslator = default(ObjectTranslator);
 #else
-                var ptr = LuaAPI.xlua_gl(L);
-                if (!translators.ContainsKey (ptr))
+                WeakReference weak;
+                if (!translators.TryGetValue(ptr, out weak) || weak.Target != translator)
                     return;
 
                 var found = last;

@@ -1668,8 +1668,14 @@ the finalizer deadlock under `HOTFIX_ENABLE` (#1127) and the WebGL GC queue
   dimensions, and `CS.System.Array.Copy` from an `object[]` that holds `o`
   [C]. The same calls in plain C# do too [C], so this is Mono's bug, and
   xlua-ng does not check the arguments of .NET's methods. Arguments, fields,
-  properties, `params`, `ref`, lists, dictionaries and values C# reads back
-  from Lua, typed `T?`, did not end it in the calls tried [C].
+  properties, `ref`, lists, dictionaries and values C# reads back from Lua,
+  typed `T?`, did not end it in the calls tried [C].
+  **Correction (2026-12-23):** this list also named `params`, which was wrong.
+  An object of another class for a `params T?[]` parameter did end the process
+  through the reflection wrapper of a type without generated code
+  (`ObjectTranslator.GetParams` gave it to `Array.SetValue`). Fixed in
+  `f87abe9a`, with the same `RequireElement`; the test is
+  `CaseReflectedNullableParams`.
 
 ## Owner decisions of 2026-10-28: items 8, 10, 11 and 12
 

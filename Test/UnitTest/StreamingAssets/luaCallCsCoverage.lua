@@ -743,6 +743,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsTimeLimit(self)
     CS.Coverage.LuaOptionsApi.TimeLimit()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsLimitsWhileClosing(self)
+    CS.Coverage.LuaOptionsApi.LimitsWhileClosing()
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsInterrupt(self)
     CS.Coverage.LuaOptionsApi.Interrupt()
 end
@@ -1862,4 +1866,64 @@ end
 -- on the Lua stack.
 function CMyTestCaseLuaCallCSCoverage.CaseFailedPushLeavesStack(self)
     ASSERT_EQ(CS.Coverage.FailedPush.Check({}, {}, function() return 1 end), "")
+end
+
+-- LuaFunction.Call(args, returnTypes): results after the last type are left
+-- out, as a delegate leaves them out. It was an IndexOutOfRangeException.
+function CMyTestCaseLuaCallCSCoverage.CaseCallReturnTypes(self)
+    ASSERT_EQ(CS.Coverage.CallReturnTypes.Check(function() return 1, "two", 3 end),
+        "Int32 1;Int32 1,String two;Int32 1,String two,Int32 3;;;Int32 1")
+end
+
+-- A custom loader that adds a loader: the search goes on with the new one. It
+-- was "Collection was modified".
+function CMyTestCaseLuaCallCSCoverage.CaseLoaderAddsLoader(self)
+    ASSERT_EQ(CS.Coverage.LoaderAddsLoader.Run(), "found")
+end
+
+-- A table converted to a list or an array: __len gives the number of elements,
+-- and one that no list or array can have raises. A list looped forever.
+function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
+    local T = CS.Coverage.TableLengths
+    local function sized(t, n)
+        return setmetatable(t, {__len = function() return n end})
+    end
+    ASSERT_EQ(T.OfList({1, 2, 3}), "1,2,3")
+    ASSERT_EQ(T.OfArray({"a", "b"}), "a,b")
+    if jit then return end -- LuaJIT ignores the __len of a table
+    ASSERT_EQ(T.OfList(sized({1, 2, 3, 4}, 2)), "1,2")
+    ASSERT_EQ(T.OfArray(sized({"a", nil, "c"}, 4)), "a,null,c,null")
+    ASSERT_EQ(T.OfList(sized({1, 2}, 0)), "")
+    for _, n in ipairs({2147483648, 4294967295, 4294967297, -1, -4294967295, math.maxinteger, math.mininteger}) do
+        for _, f in ipairs({"OfList", "OfArray"}) do
+            local ok, e = pcall(T[f], sized({}, n))
+            ASSERT_EQ(ok, false)
+            ASSERT_TRUE(string.find(e, "the length of the table is negative or too large", 1, true) ~= nil)
+        end
+    end
+end
+
+-- A __gc that runs in LuaEnv.Dispose can call C# and use C# objects.
+function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
+    local once = "close a;close b;close c;close b;answer 42"
+    ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
+end
+
+-- An extension method of a [LuaCallCSharp] enum.
+function CMyTestCaseLuaCallCSCoverage.CaseEnumExtension(self)
+    local K = CS.Coverage.ParityKind
+    ASSERT_EQ(K.A:Describe(), "kind A")
+    ASSERT_EQ(K.B:Describe(), "kind B")
+    ASSERT_EQ(K.B:Describe(3), "kind B3")
+    ASSERT_EQ(K.__CastFrom("A"):Describe(), "kind A")
+end
+
+-- GetInPath and SetInPath with a NUL in the path raise; they read and wrote the
+-- key before it.
+function CMyTestCaseLuaCallCSCoverage.CaseNulInPath(self)
+    local e = "a path of GetInPath or SetInPath cannot have a NUL character"
+    local t = {a = 1}
+    ASSERT_EQ(CS.Coverage.NulInPath.Check(t), table.concat({e, e, e, e}, ";"))
+    ASSERT_EQ(t.a, 1)
+    ASSERT_EQ(next(t, "a"), nil)
 end
