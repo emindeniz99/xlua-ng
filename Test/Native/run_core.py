@@ -148,7 +148,8 @@ if a.runtime in ("mono", "both"):
     exe = csc("mono", refs)
     run("mono", [a.mono, "--debug", str(exe)], exe.parent)
 if a.runtime in ("dotnet", "both"):
-    packs = sorted((sdk / "packs/Microsoft.NETCore.App.Ref").glob("*/ref/net*"))
+    packs = sorted((sdk / "packs/Microsoft.NETCore.App.Ref").glob("*/ref/net*"),
+                   key=lambda path: [int(n) for n in re.findall(r"\d+", path.parents[1].name)])
     if not packs:
         sys.exit("no Microsoft.NETCore.App.Ref pack in " + str(sdk))
     version = packs[-1].parents[1].name
@@ -156,7 +157,9 @@ if a.runtime in ("dotnet", "both"):
     major = int(packs[-1].name[3:].split(".")[0])
     dll = csc("dotnet", sorted(packs[-1].glob("*.dll")),
               ["NETCOREAPP", "NET"] + ["NET%d_0_OR_GREATER" % v for v in range(5, major + 1)])
-    framework = sorted((sdk / "shared/Microsoft.NETCore.App").iterdir())[-1].name
+    # By number, not as text: "8.0.32" sorts after "10.0.13".
+    framework = max((d.name for d in (sdk / "shared/Microsoft.NETCore.App").iterdir()),
+                    key=lambda name: [int(n) for n in re.findall(r"\d+", name)])
     (dll.parent / "CoreTests.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
         "tfm": packs[-1].name, "framework": {"name": "Microsoft.NETCore.App", "version": framework}}}, indent=2))
     run("dotnet", [dotnet, str(dll)], dll.parent)
