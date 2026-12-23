@@ -363,7 +363,8 @@ typedef struct xlua_core_t {
 	size_t peak;          /* highest 'used' */
 	size_t limit;         /* bytes; 0 = unlimited */
 	size_t reserve;       /* extra room while the error handler builds a traceback */
-	int unprotected;      /* > 0 while C# runs above the innermost protected entry */
+	int unprotected;      /* > 0 while C# runs above the innermost protected entry; for LuaEnv also outside every
+	                       * entry (luaopen_xlua) */
 	int overdraft;        /* a grant over the limit happened under a managed frame */
 	unsigned int seed;    /* the hash seed, when has_seed is set */
 	int has_seed;

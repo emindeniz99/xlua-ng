@@ -768,6 +768,13 @@
      ]
     },
     {
+     "name": "MemoryLimitOutsideCalls",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::MemoryLimitOutsideCalls()"
+     ]
+    },
+    {
      "name": "NestedTables",
      "static": true,
      "overloads": [

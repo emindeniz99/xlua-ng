@@ -205,6 +205,38 @@ namespace Coverage
             expect(failed > 0, "no stop");
         }
 
+        // What C# pushes outside a call may go over the memory limit: refusing it raised a Lua
+        // error with no protected call around it, which reset the stack under C#.
+        public static void MemoryLimitOutsideCalls()
+        {
+            using (var env = new LuaEnv(new LuaOptions()))
+            {
+                if (env.DoString("return jit")[0] != null)
+                {
+                    return; // no memory limit
+                }
+                env.DoString("t = {1, 2, 3}");
+                var table = env.Global.Get<LuaTable>("t");
+                int calls = 0;
+                table.ForEach<int, int>((key, value) =>
+                {
+                    calls++;
+                    env.MemoryLimit = 1;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var e = throws<LuaException>(() => { for (int k = 0; k < 100; k++) table.Set("key" + k, new string('v', 100)); }, "Set over the limit");
+                        expect(e.Message == "not enough memory", e.Message);
+                    }
+                    env.NewTable().Dispose();
+                    throws<LuaException>(() => env.DoString("return {}"), "a call over the limit");
+                    env.MemoryLimit = 0;
+                });
+                expect(calls == 3, calls + " calls of the action");
+                expect(Top(env) == 0, "stack " + Top(env));
+                expect(Convert.ToInt32(env.DoString("return #t")[0]) == 3, "the table");
+            }
+        }
+
         // LuaTable.Get and ContainsKey run __index, a call like any other: a stop
         // threw a plain Exception.
         public static void StoppedGet()

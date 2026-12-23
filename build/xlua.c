@@ -2100,6 +2100,11 @@ LUA_API void luaopen_xlua(lua_State *L) {
 	luaL_openlibs(L);
 	if (xlua_core_of(L) != NULL) {
 		xlua_core_open_coroutines(L);  /* core states: the budget follows coroutine switches */
+		/* C# also pushes and allocates outside every call, where a refused allocation
+		 * has no protected call to raise in: it reached Lua's panic function, which
+		 * reset the stack under C# that was using it (a ForEach action, a nested
+		 * push). The allocator grants these too (xlua_core_alloc). */
+		xlua_core_of(L)->unprotected = 1;
 	}
 #if defined(XLUA_LUASOCKET) || defined(XLUA_MIME)
 	preload_native_modules(L);

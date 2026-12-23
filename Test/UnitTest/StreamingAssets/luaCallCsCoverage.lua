@@ -780,6 +780,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseLifetimeInterruptedRegistration(self)
     CS.Coverage.Lifetime.InterruptedRegistration()
 end
 
+function CMyTestCaseLuaCallCSCoverage.CaseLifetimeMemoryLimitOutsideCalls(self)
+    CS.Coverage.Lifetime.MemoryLimitOutsideCalls()
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLifetimeStoppedGet(self)
     CS.Coverage.Lifetime.StoppedGet()
 end

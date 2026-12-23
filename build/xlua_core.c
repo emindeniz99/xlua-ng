@@ -45,10 +45,10 @@ LUA_API int xlua_core_version(void) {
  * type tag, not a size, in osize when ptr is NULL. A growth over the limit is
  * refused, and Lua then runs an emergency collection and asks again; if that
  * fails too it raises "not enough memory", which pcall can catch. While C#
- * runs above the innermost protected entry, a refusal would raise through
- * managed frames, so the request is granted and remembered as an overdraft
- * instead; the C# function trampoline raises the memory error once C# has
- * returned. A shrink is passed to realloc as Lua's own allocator does
+ * runs above the innermost protected entry (or, for LuaEnv, outside every
+ * entry), a refusal would raise through managed frames, so the request is
+ * granted and remembered as an overdraft instead; the C# function trampoline
+ * raises the memory error once C# has returned. A shrink is passed to realloc as Lua's own allocator does
  * (luaL_newstate); a failure leaves the block and the count unchanged. */
 void *xlua_core_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
 	xlua_core_t *xc = (xlua_core_t *)ud;
@@ -456,8 +456,7 @@ LUA_API int xlua_core_get_stats(lua_State *L, xlua_core_stats *out) {
 	return 1;
 }
 
-/* Keep the managed GC operation numbers and KB step units across runtimes. */
-LUA_API int xlua_gc(lua_State *L, int what, int data) {
+static int managed_gc(lua_State *L, int what, int data) {
 #if LUA_VERSION_NUM >= 505
     switch (what) {
         case 5: /* managed LUA_GCSTEP: Lua 5.5 takes size_t bytes */
@@ -479,6 +478,25 @@ LUA_API int xlua_gc(lua_State *L, int what, int data) {
 #else
     return lua_gc(L, what, data);
 #endif
+}
+
+/* Keep the managed GC operation numbers and KB step units across runtimes. The
+ * finalizers that a collection from C# runs keep the memory limit: Lua calls
+ * each in a protected call of its own, where a refusal can raise. */
+LUA_API int xlua_gc(lua_State *L, int what, int data) {
+	xlua_core_t *xc = xlua_core_of(L);
+	int unprotected, overdraft, ret;
+	if (xc == NULL) {
+		return managed_gc(L, what, data);
+	}
+	unprotected = xc->unprotected;
+	overdraft = xc->overdraft;
+	xc->unprotected = 0;
+	xc->overdraft = 0;
+	ret = managed_gc(L, what, data);
+	xc->unprotected = unprotected;
+	xc->overdraft = overdraft;
+	return ret;
 }
 
 /* The rest is for the C# bridge (xlua.c), which the core preset does not
