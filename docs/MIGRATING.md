@@ -1411,7 +1411,12 @@ pushers (M4):
   `[assembly: GCOptimize]`, such as xLua's UnityEngine defaults) is pushed
   without boxing in the assemblies that use it too, through their own copy of
   the helpers. A `[GCOptimize]` struct that cannot be packed (a field that is
-  not a primitive, `decimal` or packable struct) gets warning `XLSG010`.
+  not a primitive, `decimal` or packable struct) gets warning `XLSG010`. So does
+  a type that generated C# cannot fill: one with a readonly field or a fixed
+  buffer, an `[AdditionalProperties]` property without a public get and set
+  accessor, or a class without a public constructor that takes no arguments.
+  It is pushed boxed and a Lua table converts to it through reflection; the
+  generated code did not compile before.
 - **Members left out because C# cannot call them** (the generated code did not
   compile, or the generator stopped with `CS8785` and bound nothing): operators
   that both operand types declare, overrides of a member marked

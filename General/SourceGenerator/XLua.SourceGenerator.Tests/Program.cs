@@ -1927,6 +1927,34 @@ namespace Game
         }
     }
 
+    // [GCOptimize] types whose members the generated code cannot assign are
+    // pushed boxed and read through reflection (XLSG010), and those that need
+    // no code get none.
+    public static void GCOptimizeOfTypesThatCannotBeFilled()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+[assembly: GCOptimize(typeof((int, float)))]
+[assembly: GCOptimize(typeof(decimal))]
+[assembly: GCOptimize(typeof(int?))]
+namespace Game
+{
+    [GCOptimize] public struct ReadOnly { public readonly int X; public int Y; }
+    [GCOptimize] public unsafe struct Fixed { public fixed int X[4]; public int Y; }
+    [GCOptimize] public struct GetOnly { public int X; [AdditionalProperties] public int P { get { return 1; } } }
+    [GCOptimize] public struct PrivateSet { public int X; [AdditionalProperties] public int P { get; private set; } }
+    [GCOptimize] public class NoConstructor { public int X; public NoConstructor(int x) { } }
+    [GCOptimize] public abstract class Abstract { public int X; }
+    [GCOptimize] public ref struct Window { public int X; }
+    [GCOptimize] public struct Good { public int X; }
+    [LuaCallCSharp] public class Player { public (int, float) Pair(ReadOnly r, Fixed f, GetOnly g, PrivateSet p, NoConstructor n, Good d) { return default; } }
+}");
+        Assert.Compiles(run);
+        var structs = ManifestType(run, null).GetProperty("structs").EnumerateArray().Select(s => s.GetProperty("type").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Same(new[] { "Game.Good", "System.ValueTuple`2[System.Int32,System.Single]" }, structs, "types with generated code");
+        foreach (var name in new[] { "ReadOnly", "Fixed", "GetOnly", "PrivateSet", "NoConstructor", "Abstract", "Window" })
+            Assert.True(run.Result.Diagnostics.Any(d => d.Id == "XLSG010" && d.GetMessage().Contains("'Game." + name + "'")), name + " is reported:\n" + string.Join("\n", run.Result.Diagnostics));
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,

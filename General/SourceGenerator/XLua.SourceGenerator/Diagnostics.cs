@@ -81,7 +81,7 @@ namespace XLua.SourceGenerator
 
         public static readonly DiagnosticDescriptor NotPackable = Make("XLSG010",
             "GCOptimize struct not packable",
-            "GCOptimize struct '{0}' has a public field that is not a primitive, decimal or packable struct; Lua tables convert to it field by field, but it is pushed boxed, as with the legacy generator",
+            "GCOptimize type '{0}' {1}",
             DiagnosticSeverity.Warning);
 
         // Since core LuaScript M6 the Lua C API types that generated code names

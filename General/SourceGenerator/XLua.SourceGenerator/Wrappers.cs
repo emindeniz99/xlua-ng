@@ -79,7 +79,7 @@ namespace XLua.SourceGenerator
         public string StructRegistration = ""; // b.Struct, b.Caster and b.ArrayAccessor statements
         public string StructManifest = "[]";   // JSON: the GCOptimize types and their layout
         public string PackManifest = "[]";     // JSON: the types with Pack/UnPack
-        public string NotPackable = "";        // GCOptimize structs read from tables only (XLSG010), one per line
+        public string NotPackable = "";        // "type|reason" lines: GCOptimize types that are not packed (XLSG010)
         public string UnboundStructs = "";     // "type|C# name|fields" lines: GCOptimize structs Lua cannot read without reflection (XLSG014)
         public string ExposedStructs = "";     // "type|C# name|fields|member|assembly" lines: the same for a referenced assembly's struct that a bound member passes (XLSG014)
         public string LinkXml = "";            // the link.xml fragment (LinkXml.cs), or ""
