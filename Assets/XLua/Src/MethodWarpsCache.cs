@@ -111,7 +111,7 @@ namespace XLua
                         if (defalutValue != null && defalutValue.GetType() != defaultType)
                         {
                             defalutValue = defalutValue.GetType() == typeof(Missing) ? (paramInfos[i].ParameterType.IsValueType() ? Activator.CreateInstance(paramInfos[i].ParameterType) : Missing.Value)
-                                : Convert.ChangeType(defalutValue, defaultType);
+                                : defaultType.IsEnum() ? Enum.ToObject(defaultType, defalutValue) : Convert.ChangeType(defalutValue, defaultType);
                         }
                         s.hasDefaultValue = true;
                     }
