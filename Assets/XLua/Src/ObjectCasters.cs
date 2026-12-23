@@ -889,6 +889,29 @@ namespace XLua
             return new InvalidCastException(typeName + " expected, got " + got);
         }
 
+        // Raises StructExpected when val, converted from the value at idx, is not
+        // one an array of et takes as an element, before Array.SetValue sees it:
+        // - null for a struct S, which SetValue would store as the zero struct,
+        //   or for a Nullable<S> given anything but nil (owner decisions of
+        //   2026-12-22 and 2026-12-23, after Q62);
+        // - an object of another class for a struct S (Q36) or any Nullable<T>.
+        //   Mono ends the process there (an assertion in SetValueImpl) instead
+        //   of raising an exception.
+        internal static void RequireElement(RealStatePtr L, int idx, Type et, object val)
+        {
+            if (val != null && val.GetType() == et || !et.IsValueType())
+            {
+                return;
+            }
+            Type underlying = Nullable.GetUnderlyingType(et);
+            Type type = underlying ?? et;
+            if (val == null ? IsStrictStruct(type) && (underlying == null || !LuaAPI.lua_isnil(L, idx))
+                : val.GetType() != type && (underlying != null || IsStrictStruct(type)))
+            {
+                throw StructExpected(L, idx, type);
+            }
+        }
+
         // GetCaster's caster of a strict struct, which returns null for a value
         // that is not one: StructExpected instead. nil and nothing are refused
         // before the caster, since a GCOptimize type's caster (its generated
@@ -1339,14 +1362,10 @@ namespace XLua
                                 || !InternalGlobals.genTryArraySetPtr(type, L, translator, ary, i, n + 1))
                             {
                                 object val = elementCaster(L, n + 1, null);
-                                if (val == null && IsStrictStruct(et))
-                                {
-                                    // A hole in the table or a value of another
-                                    // kind: raise, as the generated setters do,
-                                    // for an argument and for a value C# reads
-                                    // (StaticLuaCallbacks.ArrayNewIndexer).
-                                    throw StructExpected(L, n + 1, et);
-                                }
+                                // A hole in the table or a value of another
+                                // kind: raise, as the generated setters do,
+                                // for an argument and for a value C# reads.
+                                RequireElement(L, n + 1, et, val);
                                 ary.SetValue(val, i);
                             }
                         }
