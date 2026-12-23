@@ -2883,4 +2883,27 @@ namespace Coverage
             return string.Join(",", Array.ConvertAll(results, r => r.GetType().Name + " " + r));
         }
     }
+
+    // A custom loader that adds another one while it runs, as a loader that
+    // mounts a package does (CaseLoaderAddsLoader).
+    public static class LoaderAddsLoader
+    {
+        public static string Run()
+        {
+            using (var env = new LuaEnv())
+            {
+                bool added = false;
+                env.AddLoader((ref string path) =>
+                {
+                    if (!added)
+                    {
+                        added = true;
+                        env.AddLoader((ref string p) => p == "added_module" ? System.Text.Encoding.UTF8.GetBytes("return 'found'") : null);
+                    }
+                    return null;
+                });
+                return (string)env.DoString("return require 'added_module'")[0];
+            }
+        }
+    }
 }

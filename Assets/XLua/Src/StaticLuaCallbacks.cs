@@ -904,8 +904,10 @@ namespace XLua
 
                 LuaEnv self = ObjectTranslatorPool.Instance.Find(L).luaEnv;
 
-                foreach (var loader in self.customLoaders)
+                // By index: a loader may add another one, which is then asked too.
+                for (int i = 0; i < self.customLoaders.Count; i++)
                 {
+                    var loader = self.customLoaders[i];
                     string real_file_path = filename;
                     byte[] bytes = loader(ref real_file_path);
                     if (bytes != null)

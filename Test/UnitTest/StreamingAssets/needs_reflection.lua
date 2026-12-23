@@ -105,6 +105,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseInterfaceBridgeMembers"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseInterfaceBridgeOutRef"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseListedArrayType"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseLoaderAddsLoader"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseLuaEnvAlias"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsBasics"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseLuaTableApi"] = true,

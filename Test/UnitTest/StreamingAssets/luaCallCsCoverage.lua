@@ -1870,3 +1870,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseCallReturnTypes(self)
     ASSERT_EQ(CS.Coverage.CallReturnTypes.Check(function() return 1, "two", 3 end),
         "Int32 1;Int32 1,String two;Int32 1,String two,Int32 3;;;Int32 1")
 end
+
+-- A custom loader that adds a loader: the search goes on with the new one. It
+-- was "Collection was modified".
+function CMyTestCaseLuaCallCSCoverage.CaseLoaderAddsLoader(self)
+    ASSERT_EQ(CS.Coverage.LoaderAddsLoader.Run(), "found")
+end
