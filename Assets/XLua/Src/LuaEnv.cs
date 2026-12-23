@@ -1105,6 +1105,27 @@ namespace XLua
             ThrowExceptionFromError(L, oldTop);
         }
 
+        // For a call that failed with the error err: when a limit or Interrupt stopped
+        // it (LuaOptions), the native state names which, and its exception is thrown.
+        internal void ThrowIfStopped(object err)
+        {
+            if (coreState)
+            {
+                LuaDLL.xlua_core_stats stats;
+                LuaAPI.xlua_core_get_stats(rawL, out stats);
+                string message = err == null ? "Unknown Lua Error" : err.ToString();
+                switch (stats.stop_reason)
+                {
+                    case XLUA_LIMIT_INSTR:
+                        throw new LuaInstructionLimitException(message, stats.instruction_limit);
+                    case XLUA_LIMIT_TIME:
+                        throw new LuaTimeLimitException(message, TimeSpan.FromTicks(stats.time_limit_ns / 100));
+                    case XLUA_INTERRUPTED:
+                        throw new LuaInterruptedException(message);
+                }
+            }
+        }
+
         // For an error on the stack of L, which is not the main thread when the
         // C# function that found it runs in a coroutine.
         internal void ThrowExceptionFromError(RealStatePtr L, int oldTop)
@@ -1116,22 +1137,7 @@ namespace XLua
                 object err = translator.GetObject(L, -1);
                 LuaAPI.lua_settop(L, oldTop);
 
-                // A call that a limit stopped (LuaOptions): the native state names the limit.
-                if (coreState)
-                {
-                    LuaDLL.xlua_core_stats stats;
-                    LuaAPI.xlua_core_get_stats(L, out stats);
-                    string message = err == null ? "Unknown Lua Error" : err.ToString();
-                    switch (stats.stop_reason)
-                    {
-                        case XLUA_LIMIT_INSTR:
-                            throw new LuaInstructionLimitException(message, stats.instruction_limit);
-                        case XLUA_LIMIT_TIME:
-                            throw new LuaTimeLimitException(message, TimeSpan.FromTicks(stats.time_limit_ns / 100));
-                        case XLUA_INTERRUPTED:
-                            throw new LuaInterruptedException(message);
-                    }
-                }
+                ThrowIfStopped(err);
 
                 // A pre-wrapped exception - just rethrow it (stack trace of InnerException will be preserved)
                 Exception ex = err as Exception;

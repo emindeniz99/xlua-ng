@@ -167,5 +167,34 @@ namespace Coverage
             }
             expect(failed > 0, "no stop");
         }
+
+        // LuaTable.Get and ContainsKey run __index, a call like any other: a stop
+        // threw a plain Exception.
+        public static void StoppedGet()
+        {
+            using (var env = new LuaEnv(new LuaOptions()))
+            {
+                env.DoString(@"t = setmetatable({}, {__index = function(t, k) if k == 'error' then error('index failed') end while true do end end})");
+                var table = env.Global.Get<LuaTable>("t");
+                try
+                {
+                    env.InstructionLimit = 10000;
+                }
+                catch (NotSupportedException)
+                {
+                    return; // Lua 5.3 and LuaJIT
+                }
+                throws<LuaInstructionLimitException>(() => table.Get<string, object>("x"), "Get");
+                throws<LuaInstructionLimitException>(() => table.Get<string, int>("x"), "Get of a number");
+                throws<LuaInstructionLimitException>(() => table.ContainsKey(1), "ContainsKey");
+                env.InstructionLimit = 0;
+                env.TimeLimit = TimeSpan.FromMilliseconds(20);
+                throws<LuaTimeLimitException>(() => table.Get<string, object>("x"), "Get under a time limit");
+                env.TimeLimit = TimeSpan.Zero;
+                var e = throws<Exception>(() => table.Get<string, object>("error"), "an error of __index");
+                expect(!(e is LuaException) && e.Message.Contains("get field [error] error:") && e.Message.Contains("index failed"), e.Message);
+                expect(Top(env) == 0, "stack " + Top(env));
+            }
+        }
     }
 }

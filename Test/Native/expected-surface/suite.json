@@ -752,6 +752,13 @@
      "overloads": [
       "Coverage.Lifetime::NewItem()"
      ]
+    },
+    {
+     "name": "StoppedGet",
+     "static": true,
+     "overloads": [
+      "Coverage.Lifetime::StoppedGet()"
+     ]
     }
    ],
    "getters": [],

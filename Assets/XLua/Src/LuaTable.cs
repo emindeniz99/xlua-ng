@@ -168,6 +168,15 @@ namespace XLua
             return LuaAPI.xlua_getref_getvalue(L, luaReference, conv, out oldTop, out value, out valid);
         }
 
+        // Get and ContainsKey when an __index function failed, with its error on the top.
+        void ThrowGetError<TKey>(RealStatePtr L, int oldTop, TKey key)
+        {
+            string err = LuaAPI.lua_tostring(L, -1);
+            LuaAPI.lua_settop(L, oldTop);
+            luaEnv.ThrowIfStopped(err);
+            throw new Exception("get field [" + key + "] error:" + err);
+        }
+
         // no boxing version get
         public void Get<TKey, TValue>(TKey key, out TValue value)
         {
@@ -189,9 +198,7 @@ namespace XLua
                     type = FetchValue(L, translator, key, scalar.conv, out oldTop, out raw, out valid);
                     if (type < 0)
                     {
-                        string err = LuaAPI.lua_tostring(L, -1);
-                        LuaAPI.lua_settop(L, oldTop);
-                        throw new Exception("get field [" + key + "] error:" + err);
+                        ThrowGetError(L, oldTop, key);
                     }
                     if ((LuaTypes)type == LuaTypes.LUA_TNIL && ValueOf<TValue>.NilRefused)
                     {
@@ -205,9 +212,7 @@ namespace XLua
 
                 if (type < 0)
                 {
-                    string err = LuaAPI.lua_tostring(L, -1);
-                    LuaAPI.lua_settop(L, oldTop);
-                    throw new Exception("get field [" + key + "] error:" + err);
+                    ThrowGetError(L, oldTop, key);
                 }
 
                 LuaTypes lua_type = (LuaTypes)type;
@@ -252,9 +257,7 @@ namespace XLua
 
                 if (type < 0)
                 {
-                    string err = LuaAPI.lua_tostring(L, -1);
-                    LuaAPI.lua_settop(L, oldTop);
-                    throw new Exception("get field [" + key + "] error:" + err);
+                    ThrowGetError(L, oldTop, key);
                 }
 
                 bool ret = (LuaTypes)type != LuaTypes.LUA_TNIL;
