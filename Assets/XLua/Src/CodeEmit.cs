@@ -1668,12 +1668,18 @@ namespace XLua
                     indexerOf[accessor] = prop;
                 }
             }
+            // With the overloads that the base classes add to the names declared here
+            // (Utils.InheritedOverloads), as the reflection wrappers bind them.
+            var inheritedMethods = (Utils.InheritedOverloads(toBeWrap, new HashSet<string>(toBeWrap.GetMethods(instanceFlag | BindingFlags.Static)
+                    .Where(m => !m.IsSpecialName && !isMethodInBlackList(m)).Select(m => m.Name))) ?? new List<MethodInfo>())
+                .Where(m => !isMethodInBlackList(m)).ToList();
             var instanceMethods = toBeWrap.GetMethods(instanceFlag)
                 .Where(m =>
                 {
                     PropertyInfo indexer;
                     return indexerOf.TryGetValue(m, out indexer) ? !isIndexerAccessorInBlackList(indexer, m) : !isMethodInBlackList(m);
                 })
+                .Concat(inheritedMethods.Where(m => !m.IsStatic && toBeWrap.GetMethods(instanceFlag).Any(d => d.Name == m.Name && !d.IsSpecialName && !isMethodInBlackList(d))))
                 .Concat(extensionMethods)
                 .Where(m => Utils.IsSupportedMethod(m))
                 .Where(m => !m.IsSpecialName
@@ -1807,6 +1813,7 @@ namespace XLua
 
             var staticMethods = toBeWrap.GetMethods(staticFlag)
                 .Where(m => !isMethodInBlackList(m))
+                .Concat(inheritedMethods.Where(m => m.IsStatic && toBeWrap.GetMethods(staticFlag).Any(d => d.Name == m.Name && !d.IsSpecialName && !isMethodInBlackList(d))))
                 .Where(m => Utils.IsSupportedMethod(m))
                 .Where(m => !m.IsSpecialName).GroupBy(m => m.Name);
 
