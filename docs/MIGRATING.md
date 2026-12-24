@@ -966,6 +966,11 @@ alike:
   upgrade left them in any `Resources` folder, and says whether each one is
   unchanged from a shipped version; see
   [LuaCATS.md](../Assets/XLua/Doc/LuaCATS.md#validate-setup).
+  Since 2026-12-24 it leaves a list alone whose types all have the attribute
+  too, names `.lua` files in Resources folders (Unity loads only `.lua.txt`
+  or `.lua.bytes` from there), says what is wrong with a missing or wrong
+  native library in the words of `new LuaEnv()`, and reports a list whose code
+  throws where it used to stop with that exception.
 - **LuaCATS** definitions are generated for LuaLS; see
   [LuaCATS.md](../Assets/XLua/Doc/LuaCATS.md).
 - **XLua/Project Layout** is new: Use Assembly-CSharp (no asmdefs) and Use

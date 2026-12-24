@@ -319,7 +319,8 @@ namespace CSObjectWrapEditor
                 object[] found;
                 try
                 {
-                    found = assembly.GetCustomAttributes(attribute, false);
+                    // By name, as SetupValidator: XLuaGenerate may read assemblies built against another XLua.
+                    found = assembly.GetCustomAttributes(false).Where(a => a.GetType().FullName == attribute.FullName).ToArray();
                 }
                 catch (Exception)
                 {

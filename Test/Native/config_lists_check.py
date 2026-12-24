@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""What the Editor says about configuration lists that were not converted to attributes.
+"""What the Editor says about configuration lists that were not converted to attributes, and Validate Setup in the Editor.
 
-    python3 Test/Native/config_lists_check.py --output DIR
+    python3 Test/Native/config_lists_check.py --output DIR [--plugin PATH/libxlua.so]
 
 Tencent's xLua read lists ([CSharpCallLua] static List<Type>), the source generator
 reads attributes. The Editor hides the difference, and the first Lua callback fails in
@@ -9,9 +9,11 @@ the player. SourceGenChecks.cs therefore names such lists after each domain relo
 before a build, and stops an IL2CPP build for a [CSharpCallLua] list. This compiles it
 with the files it uses as the Editor does, against the declarations in
 ConfigListsCheck.cs, and runs it on Mono for small games that the source generator has
-seen. It needs the .NET SDK, Mono and no native library.
+seen. It needs the .NET SDK and Mono; with --plugin it also runs XLua > Validate Setup
+(luacats_check.py has its cases outside the Editor).
 """
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,6 +26,7 @@ import build_source_generator  # noqa: E402
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("--output", type=Path, required=True)
 p.add_argument("--mono", default="mono")
+p.add_argument("--plugin", type=Path, help="the native library, of any Lua version: also check Validate Setup")
 a = p.parse_args()
 out = a.output.resolve()
 shutil.rmtree(out / "run", ignore_errors=True)
@@ -55,7 +58,7 @@ def sources(folder):
 xlua = out / "run/XLua.dll"
 compile_cs(xlua, sources("Assets/XLua/Core") + sources("Assets/XLua/Src"), [], ["XLUA_GENERAL"])
 editor = out / "run/XLua.Editor.exe"
-compile_cs(editor, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChecks.cs", "ConfigMigration.cs", "Generator.cs", "LuaCATSGenerator.cs"]]
+compile_cs(editor, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChecks.cs", "ConfigMigration.cs", "SetupValidator.cs", "Generator.cs", "LuaCATSGenerator.cs"]]
            + [REPO / "Test/Native/ConfigListsCheck.cs"], [xlua], DEFINES)
 
 TYPES = """using System; using System.Collections.Generic; using XLua;
@@ -76,6 +79,9 @@ GAMES = {
     "other types": "public static class Cfg { [LuaCallCSharp] static Type One = typeof(Old.Hero); [CSharpCallLua] static readonly Type[] Array = { typeof(Old.Sum) }; [GCOptimize] static object Any = new[] { typeof(Old.Pair) };"
                    " static List<Type> Mine = new List<Type> { typeof(Old.Hidden) }; static string Name = \"a\"; static int Count { get { return 1; } } }",
     "throws": "public static class Cfg { [CSharpCallLua] static List<Type> L { get { throw new InvalidOperationException(\"no such assembly\"); } } }",
+    "throws at LuaCallCSharp": "public static class Cfg { [LuaCallCSharp] static List<Type> L { get { throw new InvalidOperationException(\"no such assembly\"); } } }",
+    "throws at DoNotGen": "public static class Cfg { [DoNotGen] static Dictionary<Type, List<string>> L { get { throw new InvalidOperationException(\"no such assembly\"); } } }",
+    "throws at BlackList": "public static class Cfg { [BlackList] static List<List<string>> L { get { throw new InvalidOperationException(\"no such assembly\"); } } }",
 }
 NAMES = "Cfg.CallLua ([CSharpCallLua], 4 types: Old.Sum, Old.IPanel, System.Action`1[System.Int32], ...)"
 WRAPS = "Cfg.CallCs ([LuaCallCSharp], 2 types: Old.Hero, System.Collections.Generic.List`1[System.Int32])"
@@ -114,6 +120,16 @@ for name, code in GAMES.items():
     (folder / "Cfg.cs").write_text(usings + "\n" + config, encoding="utf-8")
     compile_cs(folder / "Game.dll", [folder / "Game.cs", folder / "Cfg.cs"], [xlua], ["UNITY_EDITOR"], generate=True)
 failed = 0
+
+
+def report(name, ok, text):
+    global failed
+    print("%s %s" % ("ok  " if ok else "FAIL", name), flush=True)
+    if not ok:
+        failed += 1
+        print(text[-3000:])
+
+
 for game, arguments, start, parts in CASES:
     r = subprocess.run([str(mono), str(editor), str(out / "run" / game.replace(" ", "-") / "Game.dll")] + arguments.split(),
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=out / "run")
@@ -121,10 +137,39 @@ for game, arguments, start, parts in CASES:
     expected = 0 if not start else 3 if "twice" in arguments and parts else 1   # two warnings and what is remembered, or one line
     ok = r.returncode == 0 and lines[-1:] == ["DONE"] and len(lines) == expected + 1
     ok = ok and (not start or lines[0].startswith(start) and all(x in lines[0] for x in parts)) and (expected != 3 or lines[1:3] == [lines[0], "REMEMBERED: False"])
-    print("%s %s, %s" % ("ok  " if ok else "FAIL", game, arguments), flush=True)
-    if not ok:
-        failed += 1
-        print(r.stdout[-3000:])
+    report("%s, %s" % (game, arguments), ok, r.stdout)
+
+# Validate Setup: the game, Lua files in the project, whether there is a native library, and the text of each problem.
+LUA = ["Assets/Resources/shop.lua", "Assets/Resources/Lua/a.lua", "Assets/Game/Resources/b.lua", "Assets/Game/Resources/c.lua"]
+FINE = ["Assets/Resources/main.lua.txt", "Assets/Lua/shop.lua", "Assets/Imported/Resources/shop.lua", "Assets/Skipped~/Resources/shop.lua"]
+VALIDATE = [
+    ("attributes", FINE, True, []),
+    ("attributes", FINE + LUA[:1], True, ["require does not find Assets/Resources/shop.lua. Rename them to .lua.txt"]),
+    ("attributes", LUA, True, ["require does not find Assets/Game/Resources/b.lua, Assets/Game/Resources/c.lua, Assets/Resources/Lua/a.lua and 1 more."]),
+    ("both", [], True, ["Configuration list: " + NAMES + " is not read", "Configuration list: " + WRAPS + " is not read"]),
+    ("both forms", [], True, []),
+    ("nothing to convert", [], True, []),
+    ("throws", [], True, ["cannot be read: InvalidOperationException: no such assembly). new LuaEnv() reads it too"]),
+    ("throws at LuaCallCSharp", [], True, ["cannot be read: InvalidOperationException: no such assembly). The rest"]),
+    ("throws at BlackList", [], True, ["Configuration list: Cfg.L ([BlackList]) is not read", "new LuaEnv() fails in this project (InvalidOperationException: no such assembly)"]),
+    ("throws at DoNotGen", [], True, ["Configuration list: Cfg.L ([DoNotGen]) is not read", "reading the lists failed (InvalidOperationException: no such assembly)"]),
+    ("attributes", LUA[:1], False, ["Native plugin: cannot load the native library xlua: it is missing", "Assets/Resources/shop.lua"]),
+] if a.plugin else []
+for number, (game, files, native, wanted) in enumerate(VALIDATE):
+    project = out / "run" / ("project%d" % number)
+    (project / "Assets").mkdir(parents=True)
+    for f in files:
+        (project / f).parent.mkdir(parents=True, exist_ok=True)
+        (project / f).write_text("return {}\n")
+    if native:
+        shutil.copy2(a.plugin, project / a.plugin.name)
+    r = subprocess.run([str(mono), str(editor), str(out / "run" / game.replace(" ", "-") / "Game.dll"), "validate"], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, timeout=120, cwd=project, env=dict(os.environ, LD_LIBRARY_PATH=str(project), DYLD_LIBRARY_PATH=str(project)))
+    lines = r.stdout.splitlines()
+    end = "LOG: xLua setup: " + ("%d problem(s) found." % len(wanted) if wanted else "no problems found.")
+    ok = r.returncode == 0 and lines[-2:] == [end, "DONE"] and len(lines) == len(wanted) + 2 and all(any(w in line for line in lines) for w in wanted)
+    report("Validate Setup: %s, %s, %s" % (game, ", ".join(files) or "no Lua files", "library" if native else "no library"), ok, r.stdout)
+total = len(CASES) + len(VALIDATE)
 if failed:
-    sys.exit("XLUA_CONFIG_LISTS_FAIL: %d of %d" % (failed, len(CASES)))
-print("XLUA_CONFIG_LISTS_PASS: %d cases" % len(CASES))
+    sys.exit("XLUA_CONFIG_LISTS_FAIL: %d of %d" % (failed, total))
+print("XLUA_CONFIG_LISTS_PASS: %d cases" % total)

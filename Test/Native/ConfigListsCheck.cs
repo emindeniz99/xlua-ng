@@ -65,9 +65,13 @@ namespace UnityEditor
         public static void Refresh() { }
         public static string[] FindAssets(string filter) { return Generator && filter.StartsWith("XLua.SourceGenerator") ? new[] { "guid" } : new string[0]; }
         public static string GUIDToAssetPath(string guid) { return guid; }
-        public static UnityEngine.Object LoadMainAssetAtPath(string path) { return null; }
-        public static string[] GetLabels(UnityEngine.Object asset) { return new string[0]; }
+        public static UnityEngine.Object LoadMainAssetAtPath(string path) { return new UnityEngine.Object(); }
+        // Unity's own type for a file that it has no importer for; this project has one for .lua in Imported/.
+        public static Type GetMainAssetTypeAtPath(string path) { return path.Contains("Imported/") ? typeof(UnityEngine.Object) : typeof(DefaultAsset); }
+        public static string[] GetLabels(UnityEngine.Object asset) { return new[] { "RoslynAnalyzer" }; }
     }
+
+    public class DefaultAsset : UnityEngine.Object { }
 }
 
 namespace UnityEditor.PackageManager
@@ -128,7 +132,7 @@ namespace UnityEditor.UnityLinker
 
 static class ConfigListsCheck
 {
-    // Game.dll, then what to do: "reload", "il2cpp" or "mono", and "nogenerator". "remembered": as if the game had no list
+    // Game.dll, then what to do: "reload", "il2cpp", "mono" or "validate" (the menu item), and "nogenerator". "remembered": as if the game had no list
     // at an earlier reload; "twice": two reloads, and whether the game is remembered after them.
     static void Main(string[] args)
     {
@@ -136,7 +140,11 @@ static class ConfigListsCheck
         if (args.Contains("remembered")) UnityEditor.SessionState.SetString(XLua.SourceGenChecks.WithoutLists, "x," + game);
         UnityEditor.AssetDatabase.Generator = !args.Contains("nogenerator");
         var checks = typeof(XLua.SourceGenChecks);
-        if (args.Contains("reload"))
+        if (args.Contains("validate"))
+        {
+            CSObjectWrapEditor.SetupValidator.ValidateFromMenu();
+        }
+        else if (args.Contains("reload"))
         {
             foreach (var method in checks.GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Where(m => m.IsDefined(typeof(UnityEditor.InitializeOnLoadMethodAttribute), false)))
                 method.Invoke(null, null);
