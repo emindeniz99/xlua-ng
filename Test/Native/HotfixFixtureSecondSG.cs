@@ -139,6 +139,7 @@ namespace HotfixFixture.SecondSG
         int field = 7;
         public int TakeRefStruct(RemoteRefStruct s) { return s.V; }
         public ref int RefReturn() { return ref field; }
+        public int VarArgs(__arglist) { return 9; }
         public int Init { get; init; }
         public int Good(int a) { return a; }
     }

@@ -199,7 +199,7 @@ When hotfix types are in more than one assembly (for example `Assembly-CSharp` a
 * writes one map per assembly, `Resources/hotfix_id_map_<assembly>.lua.txt` in the `GenPath` folder, each with timestamped backups;
 * then writes `Resources/hotfix_id_map.lua.txt` there as the union of those maps. It holds their contents, so `require 'hotfix_id_map'` and `auto_id_map()` need no other file at run time. Ship this file, as with a single assembly.
 
-A method cannot be patched when its signature has a pointer, a function pointer or a ref struct such as `Span<T>`, or when it returns by reference: no bridge can carry these. The injector leaves such a method as written, names it in its log (`hotfix skips ...`) and injects the rest. `XLuaHotfixInject` exits with a non-zero code when an injection fails, and the Editor logs the failure as an error.
+A method cannot be patched when its signature has a pointer, a function pointer or a ref struct such as `Span<T>`, when it takes `__arglist`, or when it returns by reference: no bridge can carry these. The injector leaves such a method as written, names it in its log (`hotfix skips ...`) and injects the rest. `XLuaHotfixInject` exits with a non-zero code when an injection fails, and the Editor logs the failure as an error.
 
 `[Hotfix]` on a type and `[assembly: Hotfix(typeof(T), flags)]` work in every assembly (before 2026-10-18 the injector saw a `[Hotfix]` attribute only inside the xLua assembly). `Inline` types and generic methods are injected in every assembly too; outside the xLua assembly they used to be skipped without a warning.
 
