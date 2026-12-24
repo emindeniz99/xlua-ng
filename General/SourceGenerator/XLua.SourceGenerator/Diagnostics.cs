@@ -4,7 +4,7 @@
 // came with the XLua.Core assembly (core LuaScript M6), XLSG013 with the
 // GEN_CODE_MINIMIZE mode (since 2026-10-19 also the minimal preset's), XLSG014
 // with the owner's decision of 2026-10-28 on [GCOptimize] in strict minimal,
-// XLSG015 with docs/research/2026-12-24-lua-garbage.md.
+// XLSG015 and XLSG016 with docs/research/2026-12-24-lua-garbage.md.
 using Microsoft.CodeAnalysis;
 
 namespace XLua.SourceGenerator
@@ -129,6 +129,12 @@ namespace XLua.SourceGenerator
             "LuaCallCSharp struct passed as an object",
             "Struct '{0}' goes to Lua as an object: each result of this type allocates in C#, and is an object that Lua's collector finds in one step, which makes long frames when there are many. It can be copied instead: mark it [GCOptimize], or add [assembly: XLua.GCOptimize(typeof({0}))] for a type you cannot change",
             DiagnosticSeverity.Warning);
+
+        // Information: how often Lua calls it, the generator cannot see.
+        public static readonly DiagnosticDescriptor SlowDelegate = Make("XLSG016",
+            "Delegate that Lua calls by reflection",
+            "Lua can get a '{0}' from '{1}', and calls it by reflection, which allocates and takes about three times as long: [CSharpCallLua] is for the other direction. Mark the delegate [LuaCallCSharp] too, or add [assembly: XLua.LuaCallCSharp(typeof({0}))], when scripts call it often",
+            DiagnosticSeverity.Info);
 
         public static readonly DiagnosticDescriptor ConfigurationList = Make("XLSG011",
             "Configuration list, not read by the source generator",

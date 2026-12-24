@@ -3686,7 +3686,8 @@ namespace Coverage
             }
         }
 
-        // A target that is gone, as a destroyed Unity object raises.
+        // A target that is gone. The method of a destroyed Unity object runs, too,
+        // until it touches the engine, which throws MissingReferenceException.
         sealed class Disposable
         {
             public void Use(int n) { throw new ObjectDisposedException("the target " + n); }

@@ -685,6 +685,7 @@ it has no wrapper, so `CS.Game.Shop` resolves after renaming.
 | XLSG013 | warning | The `GEN_CODE_MINIMIZE` mode of the assembly differs from xLua's ([GCM mode as implemented](#gcm-mode-as-implemented-2026-10-18)) |
 | XLSG014 | warning | Strict minimal (`XLUA_NO_REFLECTION`, or `XLUA_PRESET_MINIMAL` without `XLUA_REFLECTION`): a `[GCOptimize]` struct this assembly configures has no bindings, so Lua cannot read its fields; add `[LuaCallCSharp]` (owner decision 2026-10-28, [presets.md](presets.md#reflection-fallback-and-codeemit-as-implemented)). Since owner decision Q41 (2026-10-28) also a struct a referenced assembly configures, such as xLua's `Vector3`, that a member this assembly binds passes; the message names that member. Since owner decision Q58 (2026-10-28) also where a `[CSharpCallLua]` delegate or interface of this assembly passes such a struct (a parameter or result, a property or indexer type, also as `Nullable<T>` or an array element): the warning for a referenced struct names the delegate or interface member when no bound member passes it, and the warning for the assembly's own struct names the first such delegate or interface member |
 | XLSG015 | warning | A `[LuaCallCSharp]` struct without `[GCOptimize]` that could have it: Lua gets it boxed, an object for both collectors. Not for a struct that cannot be packed, one a referenced assembly binds, or xLua's own assembly ([measurement](../research/2026-12-24-frame-garbage.md)) |
+| XLSG016 | info | Lua gets a `[CSharpCallLua]` delegate from a member that this assembly binds, and calls it by reflection, since it is not `[LuaCallCSharp]` |
 
 The spike showed warnings and errors from a 4.3.1 generator in Unity's
 console with file and line in all five editors.
@@ -1649,7 +1650,7 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   sees all assemblies at once, so it needs no such rule.
 - **xLua's defaults:** `SysGenConfig`'s lists (UnityEngine vectors, `Color`,
   `Quaternion`, `Ray`, `Bounds`, `Ray2D` and three `AdditionalProperties`
-  entries) are repeated as assembly attributes, as M1 planned. In the asmdef
+  entries; since 2026-12-24 also `Rect`, the `Int` types, `Plane`, `Matrix4x4` and `Color32`) are repeated as assembly attributes, as M1 planned. In the asmdef
   layout the generator then writes their pushers into `XLua.dll` too
   (`asmdef_compile_check.py --source-gen` checks `Push_UnityEngine_Vector3_`
   there, against 2021.3, 6000.3 and 6000.6).
