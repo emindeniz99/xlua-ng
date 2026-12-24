@@ -169,6 +169,12 @@ namespace XLua
             }
             catch (Exception e)
             {
+                // This catch serves every wrapper. A NullReferenceException that a method's
+                // wrapper ("_m_<name>") threw itself comes from its object.
+                if (e is NullReferenceException && e.StackTrace != null && e.StackTrace.Split('\n')[0].Contains("._m_"))
+                {
+                    return Binding.BindingApi.InstanceException(L, e);
+                }
                 return LuaAPI.luaL_error(L, "c# exception:" + e);
             }
         }

@@ -998,6 +998,11 @@ end
 -- reflection (needs_reflection.lua).
 local parityTypes = {"Parity", "ParityReflected"}
 
+-- What the error of an event without a handler ends with.
+local function addRemove(call)
+    return " Add a handler with " .. call .. "('+', handler) and remove it with " .. call .. "('-', handler)"
+end
+
 local function errorOf(f, ...)
     local ok, err = pcall(f, ...)
     ASSERT_EQ(ok, false)
@@ -1072,9 +1077,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityErrorTexts(self)
     for _, name in ipairs(parityTypes) do
         local T = CS.Coverage[name]
         local o = T(4)
-        ASSERT_EQ(errorOf(T, "x"), "invalid arguments to Coverage." .. name .. " constructor!")
-        ASSERT_EQ(errorOf(o.Over, o), "invalid arguments to Coverage." .. name .. ".Over!")
-        ASSERT_EQ(errorOf(T.StaticOverload, {}), "invalid arguments to Coverage." .. name .. ".StaticOverload!")
+        ASSERT_EQ(errorOf(T, "x"), "invalid arguments to Coverage." .. name .. " constructor! got (string)")
+        ASSERT_EQ(errorOf(o.Over, o), "invalid arguments to Coverage." .. name .. ".Over! got ()")
+        ASSERT_EQ(errorOf(T.StaticOverload, {}), "invalid arguments to Coverage." .. name .. ".StaticOverload! got (table)")
         -- No object as self: a Lua table is not made into a new object (the
         -- emitted wrappers did), and reflection raises what generated code raises.
         expectErrorText("c# exception:System.NullReferenceException", o.Add, {}, 1, 2)
@@ -1109,6 +1114,37 @@ function CMyTestCaseLuaCallCSCoverage.CaseBeginnerErrorHints(self)
         CS.Coverage.NoBridge.Five, function() end)
 end
 
+-- Typical beginner mistakes: the error says what to do.
+function CMyTestCaseLuaCallCSCoverage.CaseBeginnerErrorTexts(self)
+    local function never(f, ...)
+        local err = errorOf(f, ...)
+        ASSERT_TRUE(string.find(err, "call an instance method with ':'", 1, true) == nil)
+        return err
+    end
+    for _, name in ipairs(parityTypes) do
+        local T = CS.Coverage[name]
+        local o = T(4)
+        -- '.' instead of ':': a method with one overload, then one with several.
+        expectErrorText("c# exception:System.NullReferenceException", o.Add, 1, 2)
+        expectErrorText(" (argument 1 is a number, not a C# object: call an instance method with ':', obj:Method(...), not with '.')", o.Add, 1, 2)
+        expectErrorText("argument 1 is missing: call an instance method with ':'", o.Fire)
+        ASSERT_EQ(errorOf(o.Over), "invalid arguments to Coverage." .. name .. ".Over! got ()"
+            .. " (argument 1 is missing: call an instance method with ':', obj:Method(...), not with '.')")
+        -- Not when the object is there.
+        never(o.Add, o, 1.5, 2)
+        never(o.Add, CS.Coverage.Ref("r"), 1, 2)
+        never(o.Over, o)
+        -- ':' instead of '.'.
+        ASSERT_EQ(errorOf(function() T:StaticOverload({}) end), "invalid arguments to Coverage." .. name .. ".StaticOverload! got (the class Coverage."
+            .. name .. ", table): call a static method with '.', T.Method(...), not with ':'")
+        -- The arguments, a C# object by its class.
+        ASSERT_EQ(errorOf(T.StaticOverload, CS.Coverage.Ref("r"), nil, true, print, "s", 1),
+            "invalid arguments to Coverage." .. name .. ".StaticOverload! got (Coverage.Ref, nil, boolean, function, string, number)")
+        -- An event without '+' or '-'.
+        ASSERT_EQ(errorOf(o.Changed, o, print), "#3 need System.Action!" .. addRemove("obj:Changed"))
+    end
+end
+
 -- An event's handler is checked before anything else: nil or a number raised
 -- a Lua error through the reflection wrapper's C# frames, or named the bridge
 -- of another function.
@@ -1125,11 +1161,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityEvents(self)
         T.StaticChanged("-", f)
         ASSERT_EQ(o:Fire(), 0)
         ASSERT_EQ(n, 2)
-        ASSERT_EQ(errorOf(o.Changed, o, "+"), "#3 need System.Action!")
-        ASSERT_EQ(errorOf(o.Changed, o, "+", nil), "#3 need System.Action!")
-        ASSERT_EQ(errorOf(o.Changed, o, "+", 5), "#3 need System.Action!")
+        ASSERT_EQ(errorOf(o.Changed, o, "+"), "#3 need System.Action!" .. addRemove("obj:Changed"))
+        ASSERT_EQ(errorOf(o.Changed, o, "+", nil), "#3 need System.Action!" .. addRemove("obj:Changed"))
+        ASSERT_EQ(errorOf(o.Changed, o, "+", 5), "#3 need System.Action!" .. addRemove("obj:Changed"))
         ASSERT_EQ(errorOf(o.Changed, o, "*", f), "invalid arguments to Coverage." .. name .. ".Changed!")
-        ASSERT_EQ(errorOf(T.StaticChanged, "+", {}), "#2 need System.Action!")
+        ASSERT_EQ(errorOf(T.StaticChanged, "+", {}), "#2 need System.Action!" .. addRemove("T.StaticChanged"))
         ASSERT_EQ(errorOf(T.StaticChanged, "x", f), "invalid arguments to Coverage." .. name .. ".StaticChanged!")
         ASSERT_EQ(o:Fire(), 0)
         -- A C# exception after those errors is caught as usual.
@@ -1269,7 +1305,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityObsolete(self)
         expectErrorText("cannot set OldProp, no such field", function() o.OldProp = 1 end)
         ASSERT_EQ(o.Value, 4)
         ASSERT_EQ(o.OldEvent, nil)
-        ASSERT_EQ(errorOf(T, "x"), "invalid arguments to Coverage." .. name .. " constructor!")
+        ASSERT_EQ(errorOf(T, "x"), "invalid arguments to Coverage." .. name .. " constructor! got (string)")
         expectErrorText("attempt to perform arithmetic", function() return T(6) / T(3) end)
     end
     local R = CS.Coverage.ObsoleteOperatorReflected
@@ -1306,11 +1342,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityStructArgs(self)
         ASSERT_EQ(o:Pick(nil), "class")
         ASSERT_EQ(o:Pick(o), "class")
         ASSERT_EQ(o:Pick(S(1)), "struct")
-        ASSERT_EQ(errorOf(o.Pick, o, 5), "invalid arguments to Coverage." .. name .. ".Pick!")
+        ASSERT_EQ(errorOf(o.Pick, o, 5), "invalid arguments to Coverage." .. name .. ".Pick! got (number)")
         -- An optional struct parameter: omitted, its default; nil is no struct.
         ASSERT_EQ(o:Opt(1), "1:0")
         ASSERT_EQ(o:Opt(1, S(3)), "1:3")
-        ASSERT_EQ(errorOf(o.Opt, o, 1, nil), "invalid arguments to Coverage." .. name .. ".Opt!")
+        ASSERT_EQ(errorOf(o.Opt, o, 1, nil), "invalid arguments to Coverage." .. name .. ".Opt! got (number, nil)")
         -- Nullable<T> takes nil and nothing.
         ASSERT_EQ(o:NulStruct(nil), "null")
         ASSERT_EQ(o:NulStruct(), "null")

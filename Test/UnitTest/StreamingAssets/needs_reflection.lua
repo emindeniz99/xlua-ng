@@ -119,6 +119,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseNulInPath"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseOptionalWithoutDefault"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseOtherEnv"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseBeginnerErrorTexts"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityErrorTexts"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityEnumArgs"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseParityEvents"] = true,

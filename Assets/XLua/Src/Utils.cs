@@ -1099,6 +1099,8 @@ namespace XLua
 			else
 			{
 				wrap.invalidArguments = MethodWrap.InvalidArgumentsText(entry.wrapType, entry.wrapName);
+				wrap.call = entry.kind == ReflectionMembers.Kind.Method && !entry.isStatic ? Binding.BindingApi.InstanceCall
+					: Binding.BindingApi.StaticCall;
 			}
 			return wrap;
 		}
@@ -1356,6 +1358,7 @@ namespace XLua
 						}
 						var methodWrap = translator.methodWrapsCache._GenMethodWrap(type, memberName, methods.ToArray());
 						methodWrap.invalidArguments = MethodWrap.InvalidArgumentsText(type, memberName);
+						methodWrap.call = isStatic ? Binding.BindingApi.StaticCall : Binding.BindingApi.InstanceCall;
 						wrap = new LuaCSFunction(methodWrap.Call);
 						if (isStatic)
 						{
