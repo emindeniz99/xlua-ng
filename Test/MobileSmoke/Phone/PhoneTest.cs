@@ -59,6 +59,7 @@ public class PhoneTest : MonoBehaviour
         Line("XLUA_PHONE_START " + DateTime.UtcNow.Ticks);
 
         var checks = PhoneChecks.All();
+        checks.Add(new PhoneCheck("Vector maths", PhoneMaths.Run));
         checks.Add(new PhoneCheck("The collector this app is for", Collector));
         int passed = 0, failed = 0, notRun = 0;
         for (int i = 0; i < checks.Count; i++)

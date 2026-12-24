@@ -91,9 +91,22 @@ namespace CSObjectWrapEditor
             installed = checkGeneratorInstall(problems);
 #endif
             checkSourceGenerator(problems, typeList, bound, installed);
-            checkLuaCATS(problems, pluginOk);
+            var unconverted = Generator.UnconvertedLists(Generator.ClassesWithLists(typeList), typeList.Select(t => t.Assembly).Distinct().Where(a => !a.IsDynamic).ToList());
+            // new LuaEnv() and GetGenConfig read the lists, and fail while one of them throws.
+            bool listsOk = unconverted.All(l => l.Error == null);
+            Exception failure = pluginOk && listsOk ? tryLuaEnv() : null;
+            if (failure != null)
+            {
+                listsOk = false;
+                while (failure.InnerException != null) failure = failure.InnerException;
+                problems.Add("LuaEnv: new LuaEnv() fails in this project (" + failure.GetType().Name + ": " + failure.Message.TrimEnd('.')
+                    + "). A [BlackList] list whose code throws does that, for example. The rest of the configuration was not checked.");
+            }
+            checkLuaCATS(problems, pluginOk && listsOk);
 #if !XLUA_GENERAL
             checkAsmdefReferences(problems);
+            checkLuaResources(problems);
+            problems.AddRange(XLua.TargetPluginCheck.Problems());
 #endif
             if (hotfixEnabled)
             {
@@ -101,7 +114,7 @@ namespace CSObjectWrapEditor
                 problems.AddRange(CheckHotfixTools(toolsPath, hotfixSource, out unusable));
             }
             if (resourceRoots != null) problems.AddRange(CheckStaleModules(resourceRoots));
-            if (pluginOk) checkConfig(problems, typeList);
+            if (pluginOk) checkConfig(problems, typeList, unconverted, listsOk);
             return problems;
         }
 
@@ -400,6 +413,25 @@ namespace CSObjectWrapEditor
         }
 
 #if !XLUA_GENERAL
+        // shop.lua in a Resources folder: Unity imports .lua as no TextAsset, so
+        // Resources.Load does not find it and require says "no such resource
+        // 'shop.lua'". A project with an importer for .lua gets another type.
+        static void checkLuaResources(List<string> problems)
+        {
+            var folders = new List<string>();
+            foreach (var root in new[] { "Assets", "Packages" })
+            {
+                if (Directory.Exists(root)) findResources(root, folders);
+            }
+            var files = folders.SelectMany(f => Directory.GetFiles(f, "*.lua", SearchOption.AllDirectories)).Distinct()
+                .Where(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)).Select(f => f.Replace('\\', '/'))
+                .Where(f => AssetDatabase.GetMainAssetTypeAtPath(f) == typeof(DefaultAsset)).OrderBy(f => f, StringComparer.Ordinal).ToList();
+            if (files.Count == 0) return;
+            problems.Add("Lua files: Unity does not load files that end in .lua from a Resources folder, so require does not find "
+                + string.Join(", ", files.Take(3).ToArray()) + (files.Count > 3 ? " and " + (files.Count - 3) + " more" : "")
+                + ". Rename them to .lua.txt (require 'shop' loads shop.lua.txt), or load them with a loader of your own (Assets/XLua/Doc/Lua_Loaders.md).");
+        }
+
         [MenuItem("XLua/Validate Setup", false, 5)]
         public static void ValidateFromMenu()
         {
@@ -429,17 +461,36 @@ namespace CSObjectWrapEditor
             catch (Exception e)
             {
                 // DllNotFoundException, EntryPointNotFoundException, BadImageFormatException.
-                problems.Add("Native plugin: cannot call xlua_get_lib_version (" + e.GetType().Name + ": " + e.Message
-                    + "). Build the plugin from build/ for this platform; the configuration was not checked.");
+                problems.Add("Native plugin: " + luaEnvError(e) + " The configuration was not checked.");
                 return false;
             }
             if (actual != expected)
             {
-                problems.Add("Native plugin: bridge version " + actual + ", but the C# code expects " + expected
-                    + ". Rebuild the plugin from the build/ folder of this xLua version; the configuration was not checked.");
+                problems.Add("Native plugin: " + luaEnvError(null) + " The configuration was not checked.");
                 return false;
             }
             return true;
+        }
+
+        // What a LuaEnv says about the library that it cannot use: the cause and what to do.
+        static string luaEnvError(Exception e)
+        {
+            e = tryLuaEnv() ?? e;
+            return e == null ? "the bridge version is wrong." : e.Message;
+        }
+
+        // The error of new LuaEnv(), or null.
+        static Exception tryLuaEnv()
+        {
+            try
+            {
+                new LuaEnv().Dispose();
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e;
+            }
         }
 
         static void checkLuaCATS(List<string> problems, bool pluginOk)
@@ -609,10 +660,20 @@ namespace CSObjectWrapEditor
         // without bridges, and are the only form for an assembly that cannot
         // reference xLua (an asmdef in the Assembly-CSharp layout), so their
         // message says when to keep one. Names resolve against types.
-        static void checkConfig(List<string> problems, List<Type> types)
+        // unconverted: Generator.UnconvertedLists. A list whose types all have the
+        // attribute too, for a package that also supports Tencent's xLua, is no problem.
+        static void checkConfig(List<string> problems, List<Type> types, List<UnconvertedList> unconverted, bool listsOk)
         {
+            foreach (var list in unconverted)
+            {
+                problems.Add("Configuration list: " + list + (list.Error != null
+                    ? "." + (list.Kind == "CSharpCallLua" ? " new LuaEnv() reads it too in the Editor, and throws." : "") + " The rest of the configuration was not checked."
+                    : " is not read by the xLua source generator, which reads attributes. Convert it with XLua > Migrate Configuration to Attributes "
+                        + "(XLuaGenerate --migrate), then delete it."));
+            }
             foreach (var list in Generator.ConfigurationLists(types))
             {
+                if (list.Value == "LuaCallCSharp" || list.Value == "CSharpCallLua" || list.Value == "GCOptimize" || list.Value == "ReflectionUse") continue;
                 if (list.Value == "Hotfix")
                 {
                     problems.Add("Configuration list: " + list.Key + " ([Hotfix]) is not read by the xLua source generator, only by the "
@@ -625,7 +686,17 @@ namespace CSObjectWrapEditor
                     + (list.Value == "BlackList" ? ", only by the reflection wrappers in the Editor" : "")
                     + ". Convert it with XLua > Migrate Configuration to Attributes (XLuaGenerate --migrate), then delete it.");
             }
-            Generator.GetGenConfig(types.Where(t => !t.IsGenericTypeDefinition));
+            if (!listsOk) return;
+            try
+            {
+                Generator.GetGenConfig(types.Where(t => !t.IsGenericTypeDefinition));
+            }
+            catch (Exception e)
+            {
+                if (e is TargetInvocationException && e.InnerException != null) e = e.InnerException;
+                problems.Add("Configuration: reading the lists failed (" + e.GetType().Name + ": " + e.Message.TrimEnd('.') + "), so the BlackList entries were not checked.");
+                return;
+            }
             var byName = new Dictionary<string, Type>(StringComparer.Ordinal);
             foreach (var t in types.Concat(XLua.Utils.GetAllTypes()).Concat(Generator.LuaCallCSharp).Concat(Generator.ReflectionUse))
             {

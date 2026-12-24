@@ -75,6 +75,10 @@ other:
   FAIL at the end, and **Copy the result** copies the same text. LuaJIT has no
   limits and no LuaScript, so 6 checks say NOT RUN there.
 
+`PASS Vector maths (42 of 42 in xlua.c)` says that xLua calculates with Unity's
+vectors without a call into C#. With fewer, the line names what C# does instead: the
+results are right, but these operations are several times slower on that phone.
+
 A check that ends the app counts as FAIL: the app starts again, leaves that
 check out and runs the others.
 
@@ -101,6 +105,12 @@ Under `SPEED` the apps stand side by side, with their ratio to the first one.
 LuaJIT compiles nothing on an iPhone, as iOS does not allow it: there it is an
 interpreter. The apps have `XLUA_STRICT_ARGUMENTS`, as the quick start sets it,
 which checks the arguments of each call.
+
+## Once by hand
+
+- In Unity, open `~/xlua-ng-phone/android` and then `~/xlua-ng-phone/ios`, with that
+  platform active, and run **XLua > Validate Setup**: send what the Console says. It
+  should name no fault of the native plugin; no Unity Editor has run that check yet.
 
 ## Other options
 

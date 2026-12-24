@@ -35,14 +35,41 @@ namespace UnityEditor
 
     public static class PlayerSettings
     {
+        public static class Android { public static AndroidArchitecture targetArchitectures = AndroidArchitecture.ARM64; }
         public static ScriptingImplementation Backend;
         public static string GetScriptingDefineSymbols(Build.NamedBuildTarget target) { return ""; }
         public static string GetScriptingDefineSymbolsForGroup(BuildTargetGroup group) { return ""; }
         public static ScriptingImplementation GetScriptingBackend(Build.NamedBuildTarget target) { return Backend; }
     }
 
-    public static class BuildPipeline { public static BuildTargetGroup GetBuildTargetGroup(int target) { return BuildTargetGroup.Standalone; } }
-    public static class EditorUserBuildSettings { public static int activeBuildTarget; }
+    public static class BuildPipeline { public static BuildTargetGroup GetBuildTargetGroup(BuildTarget target) { return BuildTargetGroup.Standalone; } }
+    public static class EditorUserBuildSettings { public static BuildTarget activeBuildTarget = BuildTarget.StandaloneLinux64; }
+    public enum BuildTarget { StandaloneOSX = 2, StandaloneWindows = 5, iOS = 9, Android = 13, StandaloneWindows64 = 19, WebGL = 20, WSAPlayer = 21, StandaloneLinux64 = 24 }
+    [Flags] public enum AndroidArchitecture : uint { None = 0, ARMv7 = 1, ARM64 = 2, X86 = 4, X86_64 = 8 }
+
+    // The plugins of the project, from its file plugins.txt: "path|targets, or Any|CPU".
+    public class PluginImporter
+    {
+        string targets, cpu;
+        public string assetPath;
+        public bool isNativePlugin { get { return !assetPath.EndsWith(".Managed.dll"); } }
+        public bool GetCompatibleWithAnyPlatform() { return targets.StartsWith("Any"); }
+        public bool GetExcludeFromAnyPlatform(BuildTarget target) { return targets.Contains("-" + target); }
+        public bool GetCompatibleWithPlatform(BuildTarget target) { return targets.Split(',').Contains(target.ToString()); }
+        public string GetPlatformData(BuildTarget target, string key) { return key == "CPU" ? cpu : ""; }
+        public static PluginImporter[] GetAllImporters()
+        {
+            if (!File.Exists("plugins.txt")) return new[] { new PluginImporter { assetPath = "Assets/Plugins/x86_64/libxlua.so", targets = "StandaloneLinux64", cpu = "x86_64" } };
+            return File.ReadAllLines("plugins.txt").Select(l => l.Split('|')).Select(p => new PluginImporter { assetPath = p[0], targets = p[1], cpu = p[2] }).ToArray();
+        }
+    }
+
+    public static class SessionState
+    {
+        static readonly Dictionary<string, string> values = new Dictionary<string, string>();
+        public static string GetString(string key, string other) { return values.ContainsKey(key) ? values[key] : other; }
+        public static void SetString(string key, string value) { values[key] = value; }
+    }
 
     public static class TypeCache
     {
@@ -58,9 +85,13 @@ namespace UnityEditor
         public static void Refresh() { }
         public static string[] FindAssets(string filter) { return Generator && filter.StartsWith("XLua.SourceGenerator") ? new[] { "guid" } : new string[0]; }
         public static string GUIDToAssetPath(string guid) { return guid; }
-        public static UnityEngine.Object LoadMainAssetAtPath(string path) { return null; }
-        public static string[] GetLabels(UnityEngine.Object asset) { return new string[0]; }
+        public static UnityEngine.Object LoadMainAssetAtPath(string path) { return new UnityEngine.Object(); }
+        // Unity's own type for a file that it has no importer for; this project has one for .lua in Imported/.
+        public static Type GetMainAssetTypeAtPath(string path) { return path.Contains("Imported/") ? typeof(UnityEngine.Object) : typeof(DefaultAsset); }
+        public static string[] GetLabels(UnityEngine.Object asset) { return new[] { "RoslynAnalyzer" }; }
     }
+
+    public class DefaultAsset : UnityEngine.Object { }
 }
 
 namespace UnityEditor.PackageManager
@@ -69,7 +100,7 @@ namespace UnityEditor.PackageManager
     {
         public string resolvedPath, assetPath;
         public static PackageInfo FindForAssembly(Assembly assembly) { return null; }
-        public static PackageInfo FindForAssetPath(string path) { return null; }
+        public static PackageInfo FindForAssetPath(string path) { return path.StartsWith("Packages/com.x/") ? new PackageInfo { assetPath = "Packages/com.x", resolvedPath = "Library/PackageCache/com.x@1" } : null; }
     }
 }
 
@@ -121,17 +152,31 @@ namespace UnityEditor.UnityLinker
 
 static class ConfigListsCheck
 {
-    // Game.dll, then what to do: "reload", "il2cpp" or "mono", and "nogenerator".
+    // Game.dll, then what to do: "reload", "il2cpp", "mono" or "validate" (the menu item), and "nogenerator", "target=Android" and "armv7". "remembered": as if the game had no list
+    // at an earlier reload; "twice": two reloads, and whether the game is remembered after them.
     static void Main(string[] args)
     {
-        Assembly.LoadFrom(args[0]);
+        string game = Assembly.LoadFrom(args[0]).ManifestModule.ModuleVersionId.ToString();
+        if (args.Contains("remembered")) UnityEditor.SessionState.SetString(XLua.SourceGenChecks.WithoutLists, "x," + game);
         UnityEditor.AssetDatabase.Generator = !args.Contains("nogenerator");
         var checks = typeof(XLua.SourceGenChecks);
-        if (args.Contains("reload"))
+        if (args.Contains("validate"))
+        {
+            foreach (var target in args.Where(a => a.StartsWith("target=")))
+                UnityEditor.EditorUserBuildSettings.activeBuildTarget = (UnityEditor.BuildTarget)Enum.Parse(typeof(UnityEditor.BuildTarget), target.Substring(7));
+            if (args.Contains("armv7")) UnityEditor.PlayerSettings.Android.targetArchitectures |= UnityEditor.AndroidArchitecture.ARMv7;
+            CSObjectWrapEditor.SetupValidator.ValidateFromMenu();
+        }
+        else if (args.Contains("reload"))
         {
             foreach (var method in checks.GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Where(m => m.IsDefined(typeof(UnityEditor.InitializeOnLoadMethodAttribute), false)))
                 method.Invoke(null, null);
             UnityEditor.EditorApplication.delayCall();
+            if (args.Contains("twice"))
+            {
+                UnityEditor.EditorApplication.delayCall();
+                Console.WriteLine("REMEMBERED: " + UnityEditor.SessionState.GetString(XLua.SourceGenChecks.WithoutLists, "").Split(',').Contains(game));
+            }
         }
         else
         {

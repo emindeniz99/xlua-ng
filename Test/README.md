@@ -391,8 +391,8 @@ folder, an assembly with configuration but no generated bindings
 `SetupSample.cs`. (`--source-gen`, which turned the manifest run on before M11,
 is accepted and does nothing.)
 
-`Test/Native/config_lists_check.py --output <dir>` (needs the .NET SDK and Mono, no
-native library) runs the Editor's check for configuration lists that were not
+`Test/Native/config_lists_check.py --output <dir> [--plugin <libxlua>]` (needs the .NET
+SDK and Mono; with a plugin it also runs **XLua > Validate Setup** in small projects) runs the Editor's check for configuration lists that were not
 converted to attributes (`SourceGenChecks.cs`), after a reload and before a build,
 for small games; Unity is a few declarations in `ConfigListsCheck.cs`.
 
@@ -1444,7 +1444,14 @@ Unity's stripping and incremental collector, but without the engine
 PHONE_SCRIPTS=$PWD/Test python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA \
     --unity-version 6000.0.85f1 --plugin BUILD/libxlua.so --output DIR --stripping High --incremental 3 \
     --define XLUA_STRICT_ARGUMENTS --define XLUA_LUASCRIPT --main Test/Native/PhoneCheck/PhoneIl2cpp.cs \
-    --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
+    --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames Maths; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
+```
+
+The Editor code compiles against a real Editor's assemblies, with its own compiler and without a licence, in about 15 seconds.
+Run it after a change in `Assets/XLua/Src/Editor` or `Core/Editor`; CI has no Editor and does not:
+
+```sh
+python3 Test/UnityMatrix/editor_compile.py --unity-data DATA --unity-version 6000.0.85f1
 ```
 
 The app itself, the real programs and ARM run only on the Mac with the phones.
@@ -1461,6 +1468,12 @@ python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.
     --plugin BUILD/libxlua.so --output DIR --stripping High --define XLUA_STRICT_ARGUMENTS \
     --main Test/Native/StructMaths/Maths.cs
 ```
+
+`Test/Native/struct_maths_samples.py --plugin <libxlua> --output <dir>` checks the
+samples in `xlua.c` that decide whether C# keeps an operation: C functions stand in for
+C#'s, compiled with and without fused multiplications and additions, and as a model
+that fuses every set of products in turn. It needs GCC or Clang, and on x64 a CPU with
+FMA. Run it after any change to `maths_samples`.
 
 ## Lua's official test suites
 

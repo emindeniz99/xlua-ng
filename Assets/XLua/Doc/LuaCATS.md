@@ -151,6 +151,13 @@ console and changes nothing. Scripts and tests call
 - the `GenPath` folder holds no output of the removed Generate Code
   (`XLuaGenAutoRegister.cs`, `DelegatesGensBridge.cs` or `WrapPusher.cs`),
   which no longer compiles;
+- a plugin with `xlua` in its file name is enabled for the active build target;
+  for Android also for each CPU of the player (ARM64, ARMv7), and aligned to
+  16 KB (Unity only);
+- no configuration list is left whose types lack the attribute, and no list's
+  code throws;
+- no `.lua` file is in a `Resources` folder, where Unity loads only `.lua.txt`
+  and `.lua.bytes` (Unity only);
 - asmdefs under `Assets` whose scripts use xLua reference `XLua`, and
   `XLua.Core` too when the source generator is installed and they hold
   configuration (Unity only);

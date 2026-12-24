@@ -1861,10 +1861,12 @@ LUA_API void xlua_pushcstable_checked(lua_State *L, unsigned int size, int meta_
  * formulas, one float operation at a time in Unity's order, so the results are the
  * same to the last bit. That is not taken for granted: at the first use of each
  * operation in a state, C# and this file calculate the same samples, and an
- * operation that differs anywhere stays with C#. (Another version of Unity, a
+ * operation that differs in one of them stays with C#. (Another version of Unity, a
  * compiler that fuses a multiplication with an addition, a runtime that calculates
- * in double.) CMakeLists.txt turns the fusing off for this file. What is not the
- * plain case goes to C# as well. */
+ * in double.) CMakeLists.txt turns the fusing off for this file; il2cpp's C# is not
+ * fused on Android, as each multiplication is in a function of its own
+ * (docs/research/2026-12-24-frame-calls.md). What is not the plain case goes to C#
+ * as well. */
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
 #elif defined(_MSC_VER)
@@ -1972,18 +1974,27 @@ static void maths_calculate(const maths_shape *s, const float *a, const float *b
 	}
 }
 
-/* Ordinary numbers that round, both sides of the two epsilons, the extremes, and
- * products whose sum differs when a multiplication is fused with an addition. */
+/* Ordinary numbers that round, both sides of the two epsilons, the extremes, and the
+ * numbers for a compiler that fuses a multiplication with an addition: each operation
+ * has a sample that differs for each product it can fuse, and for each set of them.
+ * They were searched for (Test/Native/struct_maths_samples.py checks them), since most
+ * fused products round to the same float: change none without that check. */
 static const float maths_samples[][9] = {
 	{ 0.1f, 0.2f, 0.3f, 0.4f, 1.7f, -2.3f, 3.9f, 0.6f, 1.1f },
 	{ 1234.567f, -0.0012345f, 98765.43f, 3.3333333f, -7.7777f, 33333.33f, 0.70710677f, 2.7182817f, -0.3f },
-	{ 1.0000001f, 3.0000002f, -1.0000001f, 1.9999999f, 1.0000001f, -0.33333334f, 1.0000002f, 0.99999994f, 3.0f },
 	{ 0.18257418f, 0.36514837f, 0.5477226f, 0.73029673f, 12.34f, -56.78f, 90.12f, -3.456f, 0.016666668f },
 	{ 9.999999e-6f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.999999f, 7.0f },
 	{ 1.0e-5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.99999905f, 1.0e-20f },
 	{ 5.0e-6f, 5.0e-6f, 7.0e-6f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0e20f },
 	{ 8.0e-6f, 8.0e-6f, 1.0e-6f, -0.0f, 0.0f, -0.0f, 0.0f, 0.0f, 0.0f },
 	{ 3.0e38f, -3.0e38f, 1.0e-42f, 2.0e19f, 3.0e38f, 3.0e38f, 1.0e-3f, -2.0e19f, 1.0e-3f },
+	/* fused */
+	{ 3.30429111e-06f, -2.25816825e-06f, -2.97893394e-06f, 3.30961029e-06f, -3.34806714e-06f, 2.01528769e-06f, 3.14345857e-06f, 3.3081144e-06f, 3.0f },
+	{ -0.456113607f, -0.523827434f, 0.512031376f, 0.303001195f, -0.556647778f, -0.468941629f, 0.70862174f, 0.454200447f, -0.7f },
+	{ 7.7931245e-06f, -8.85311783e-06f, -5.55067072e-06f, -4.06521121e-06f, 5.09844426e-07f, -2.00083218e-06f, -2.63145284e-06f, 5.83155679e-06f, 1.9f },
+	{ 1.41020075e-06f, -1.57060424e-06f, 4.33440573e-06f, 4.19395656e-06f, 5.37688948e-06f, -4.43978115e-06f, -1.58821649e-06f, -2.20570996e-06f, 0.3f },
+	{ 1.50989151f, 1.35707462f, 1.67571771f, 1.68461192f, -0.924313724f, -1.12386703f, -1.12413621f, -0.840218127f, -5.1f },
+	{ 0.355345488f, -1.92608976f, 1.52718544f, -1.09124529f, 1.34593832f, -0.62740916f, -1.52778375f, -0.0561127588f, 0.011f },
 };
 
 static int same_float(float a, float b) {

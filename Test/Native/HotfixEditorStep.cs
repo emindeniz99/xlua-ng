@@ -32,6 +32,8 @@ namespace UnityEditor
     [AttributeUsage(AttributeTargets.Method)]
     public class MenuItem : Attribute { public MenuItem(string name, bool validate, int priority) { } }
 
+    public class DefaultAsset : UnityEngine.Object { }
+
     public static class AssetDatabase
     {
         public static void Refresh() { }
@@ -39,6 +41,7 @@ namespace UnityEditor
         public static string[] FindAssets(string filter) { return filter.StartsWith("Hotfix ") ? new[] { "Packages/com.xlua-ng.xlua/Editor/Hotfix.cs" } : new string[0]; }
         public static string GUIDToAssetPath(string guid) { return guid; }
         public static UnityEngine.Object LoadMainAssetAtPath(string path) { return null; }
+        public static Type GetMainAssetTypeAtPath(string path) { return null; }
         public static string[] GetLabels(UnityEngine.Object asset) { return new string[0]; }
     }
 }
@@ -89,6 +92,9 @@ namespace UnityEditor.Build.Reporting
 
 namespace XLua
 {
+    // TargetPluginCheck.cs looks at Unity's plugins.
+    static class TargetPluginCheck { public static List<string> Problems() { return new List<string>(); } }
+
     // SourceGenChecks.cs looks at Unity's compilation; Validate Setup asks it, the hotfix step does not.
     static class SourceGenChecks { public static Dictionary<Assembly, bool> AssembliesWithoutBindings() { return null; } }
 }
