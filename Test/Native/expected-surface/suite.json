@@ -863,6 +863,26 @@
    "fallback": []
   },
   {
+   "type": "Coverage.HoldsPicky",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "Inside",
+    "X"
+   ],
+   "setters": [
+    "Inside",
+    "X"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.Lazy",
    "kind": "class",
    "constructors": [
@@ -2391,6 +2411,26 @@
    "newindexers": [],
    "events": [],
    "lazy": []
+  },
+  {
+   "type": "Coverage.PickyProperty",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "Share",
+    "X"
+   ],
+   "setters": [
+    "Share",
+    "X"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
   },
   {
    "type": "Coverage.Probe",
@@ -8019,6 +8059,18 @@
    "groups": []
   },
   {
+   "type": "Coverage.HoldsPicky",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 12,
+   "fields": [
+    "X System.Int32",
+    "Inside Coverage.PickyProperty"
+   ],
+   "groups": []
+  },
+  {
    "type": "Coverage.LifetimeTypes.GeneratedNode",
    "kind": "table",
    "pushed": false,
@@ -8084,6 +8136,18 @@
    "flag": 0,
    "size": 4,
    "fields": [],
+   "groups": []
+  },
+  {
+   "type": "Coverage.PickyProperty",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 8,
+   "fields": [
+    "X System.Int32",
+    "Share System.Int32 property"
+   ],
    "groups": []
   },
   {
@@ -8499,10 +8563,12 @@
   "Coverage.AutoLayout root",
   "Coverage.FieldKinds root",
   "Coverage.HeldFields root",
+  "Coverage.HoldsPicky root",
   "Coverage.MultiListedPair root",
   "Coverage.MultiListedVec root",
   "Coverage.OtherHit root",
   "Coverage.PackedPoint root",
+  "Coverage.PickyProperty root",
   "Coverage.PropertyPoint root",
   "Coverage.RayHit root",
   "Coverage.SameNames root",
