@@ -275,6 +275,15 @@ static class SourceGenLauncher
         Check(pushed < n, "pushing a C# string into Lua allocated " + pushed + " managed bytes for " + n + " strings");
         Check(readBytes < strings + n, "reading a Lua string allocated " + readBytes + " managed bytes for " + n
             + " strings, which take " + strings);
+        // LuaFunction.Call with numbers and tables makes no array and no box for them.
+        var update = (LuaFunction)env.DoString("return function(self, dt) end")[0];
+        LuaTable self = env.NewTable();
+        update.Call(self, 0.1f);
+        update.Call(1, 2.0, self, true);
+        before = (long)counter.Invoke(null, null);
+        for (int i = 0; i < n; i++) { update.Call(self, 0.1f); update.Call(i, 2.0, self, true); }
+        long calls = (long)counter.Invoke(null, null) - before;
+        Check(calls < n, "LuaFunction.Call without results allocated " + calls + " managed bytes for " + 2 * n + " calls");
         Console.WriteLine("XLUA_SOURCE_GEN_STRING_ALLOC: " + pushed + " managed bytes for " + n + " pushes, " + readBytes
             + " for " + n + " reads (the strings take " + strings + ")");
     }

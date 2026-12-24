@@ -206,6 +206,8 @@ With the supported allocation-free delegate, `LuaTable`, `LuaFunction`, and arra
 
 Configure enums and eligible structs with `GCOptimize`. This does not promise that all calling APIs or the surrounding application code are allocation-free.
 
+From C#, `LuaFunction.Call` with one to four arguments allocates nothing for them; a function that returns something gives a new `object[]`, with a box for each number. For more arguments, or for results, take a delegate once with `LuaTable.Get<T>` and keep it: it is also faster. `Call` compiles about 0.5 KB of IL2CPP code for each combination of value types it is called with, and about 2 KB for the first use of a value type.
+
 ## Can I use reflection on iOS?
 
 Yes, but account for AOT compilation and stripping. C#-to-Lua delegate/interface adapters created with reflection emit require runtime code generation; generate `CSharpCallLua` bridges for AOT players instead.

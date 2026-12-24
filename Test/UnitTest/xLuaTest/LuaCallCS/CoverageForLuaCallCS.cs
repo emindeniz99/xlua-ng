@@ -3512,4 +3512,96 @@ namespace Coverage
         public static string FillReflected(TableFieldsReflected t) { return t.Own + "," + t.Twice + "," + t.Hidden + Inherited(t) + "," + TableFieldsReflected.OwnShared; }
         static string Inherited(TableFieldsBase t) { return " " + t.Inherited + "," + t.Twice + "," + t.Hidden; }
     }
+
+    // LuaFunction.Call with typed arguments against params object[].
+    [LuaCallCSharp]
+    public static class CallOverloads
+    {
+        static string wrong;
+
+        static string Text(object[] r)
+        {
+            if (r == null) return "none";
+            var parts = new List<string>();
+            foreach (object o in r) parts.Add(o == null ? "nil" : o.GetType().Name + ":" + Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture));
+            return string.Join(";", parts.ToArray());
+        }
+
+        static void Same(string name, object[] typed, object[] boxed)
+        {
+            if (Text(typed) != Text(boxed)) wrong += name + ": " + Text(typed) + " / " + Text(boxed) + "\n";
+        }
+
+        // T is a parameter of this method, so C# never takes an array for the argument list.
+        static void One<T>(LuaFunction f, T v) { Same(typeof(T).Name, f.Call(v), f.Call(new object[] { v })); }
+
+        // f returns a description of its arguments.
+        public static string Kinds(LuaFunction f, LuaTable table)
+        {
+            wrong = "";
+            One(f, true); One(f, (sbyte)-5); One(f, (byte)200); One(f, (short)-300); One(f, (ushort)60000); One(f, 7); One(f, 4000000000u);
+            One(f, long.MinValue); One(f, ulong.MaxValue); One(f, 1.5f); One(f, 0.1); One(f, double.NaN); One(f, 'x'); One(f, 12.34m);
+            One(f, new IntPtr(4660)); One(f, LongKind.Big); One(f, ParityKind.B); One(f, new ShapesPlain { N = 5 }); One(f, new ShapesPlainReflected { N = 6 });
+            One(f, (int?)3); One(f, (int?)null); One(f, (LongKind?)LongKind.One); One(f, (ShapesPlain?)null); One(f, (ShapesPlain?)new ShapesPlain { N = 8 });
+            One(f, "text"); One(f, (string)null); One(f, (object)null); One(f, (object)5); One(f, (object)"boxed"); One(f, (IComparable)6);
+            One(f, new byte[] { 65, 0, 66 }); One(f, new int[] { 1, 2 }); One(f, new string[] { "a", "b" }); One(f, (Array)new string[] { "a" }); One(f, new int[2, 2]);
+            One(f, table); One(f, f); One(f, (LuaBase)table); One(f, new ShapesCallsArgument()); One(f, (Type)typeof(int)); One(f, (Func<int, int>)Twice);
+            One(f, new DateTime(2026, 12, 24)); One(f, new KeyValuePair<int, string>(1, "a"));
+            return wrong;
+        }
+
+        static int Twice(int n) { return n * 2; }
+
+        // Which arguments each way to write the call has.
+        public static string Lists(LuaFunction f)
+        {
+            string[] strings = { "a", "b" };
+            object[] objects = { 1, "b", null };
+            int[][] jagged = { new int[] { 1 }, new int[] { 2, 3 } };
+            Type[] two = { typeof(string), typeof(string) };
+            var r = new List<string>();
+            r.Add(Text(f.Call()));
+            r.Add(Text(f.Call(null)));
+            r.Add(Text(f.Call((string)null)));
+            r.Add(Text(f.Call((string[])null)));
+            r.Add(Text(f.Call(strings)));
+            r.Add(Text(f.Call(objects)));
+            r.Add(Text(f.Call(jagged)));
+            r.Add(Text(f.Call((object)strings)));
+            r.Add(Text(f.Call(new int[] { 1, 2 })));
+            r.Add(Text(f.Call((int[])null)));
+            r.Add(Text(f.Call(strings, two)));
+            r.Add(Text(f.Call(objects, two)));
+            r.Add(Text(f.Call(null, two)));
+            r.Add(Text(f.Call(strings, null)));
+            r.Add(Text(f.Call(new int[] { 1 }, two)));
+            r.Add(Text(f.Call(strings, 1)));
+            r.Add(Text(f.Call(1, 2.5, "c")));
+            r.Add(Text(f.Call(1, (string)null, true, 4f)));
+            r.Add(Text(f.Call(1, 2, 3, 4, 5)));
+            return string.Join("|", r.ToArray());
+        }
+
+        // A C# object that is no argument for Lua: the stack stays as it was.
+        public static string Raises(LuaFunction f, LuaTable disposed)
+        {
+            disposed.Dispose();
+            int n = 0;
+            for (int i = 0; i < 300; i++)
+            {
+                try { f.Call(i, "s", disposed, 1.5); } catch (ObjectDisposedException) { n++; }
+                try { f.Call(disposed); } catch (ObjectDisposedException) { n++; }
+            }
+            return n + " " + Text(f.Call(1, 2));
+        }
+
+        // f calls Nested again, so a call runs inside the call.
+        public static string Nested(LuaFunction f, int depth)
+        {
+            object[] r = f.Call(depth, "in " + depth, depth + 0.5);
+            return r.Length + ":" + r[0] + "," + r[1] + "," + Convert.ToString(r[2], System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    public class ShapesCallsArgument { public override string ToString() { return "argument"; } }
 }
