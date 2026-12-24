@@ -32,7 +32,10 @@
 #error "xLua needs a 64-bit LuaJIT in GC64 mode: build LuaJIT and xlua.c without LUAJIT_DISABLE_GC64 (msvcbuild_mt.bat without nogc64)"
 #endif
 #elif !defined(XLUA_AMALGAMATION)
+#include "lapi.h"
+#include "lgc.h"
 #include "lstate.h"
+#include "ltable.h"
 #endif
 
 #include "xlua_core.h"
@@ -1086,6 +1089,45 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
 	lua_replace(L, base);
 }
 
+/* A member lookup's first question: pushes what the table in upvalue n holds for
+ * the name (argument 2), as lua_gettable gives it, and returns 1; or returns 0
+ * for nil, or when there is no table. PUC Lua finds a name, a short string, in
+ * the table itself: the API takes six calls, about 150 instructions, for it. */
+static int push_member(lua_State *L, int n) {
+#if !defined(USING_LUAJIT)
+	const TValue *members = &running_closure(L)->upvalue[n - 1];
+	const TValue *name = running_value(L, 2);
+	if (name != NULL && ttisshrstring(name) && ttistable(members)) {
+#if LUA_VERSION_NUM >= 505
+		if (!tagisempty(luaH_getshortstr(hvalue(members), tsvalue(name), s2v(running_top(L))))) {
+			api_incr_top(L);
+			return 1;
+		}
+#else
+		const TValue *value = luaH_getshortstr(hvalue(members), tsvalue(name));
+		if (!ttisnil(value)) {
+			setobj2s(L, running_top(L), value);
+			api_incr_top(L);
+			return 1;
+		}
+#endif
+		if (hvalue(members)->metatable == NULL) {
+			return 0;
+		}
+	}
+#endif
+	if (lua_isnil(L, lua_upvalueindex(n))) {
+		return 0;
+	}
+	lua_pushvalue(L, 2);
+	lua_gettable(L, lua_upvalueindex(n));
+	if (lua_isnil(L, -1)) {
+		lua_pop(L, 1);
+		return 0;
+	}
+	return 1;
+}
+
 //upvalue --- [1]: methods, [2]:getters, [3]:csindexer, [4]:base, [5]:indexfuncs, [6]:arrayindexer, [7]:baseindex
 //param   --- [1]: obj, [2]: key
 /* StaticLuaCallbacks.LuaGC writes XLUA_COLLECTED over the pool index of an
@@ -1096,32 +1138,27 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
 #define XLUA_COLLECTED (-2)
 
 static void check_collected(lua_State *L) {
+#if defined(USING_LUAJIT)
 	int *udata = (int *)lua_touserdata(L, 1);
 	if (udata != NULL && userdata_size(L, 1) >= sizeof(int) && *udata == XLUA_COLLECTED) {
+#else
+	const TValue *obj = running_value(L, 1);
+	if (obj != NULL && ttisfulluserdata(obj) && uvalue(obj)->len >= sizeof(int) && *(int *)getudatamem(uvalue(obj)) == XLUA_COLLECTED) {
+#endif
 		luaL_error(L, "attempt to use a C# object after Lua collected it (a __gc handler kept its userdata)");
 	}
 }
 
 LUA_API int obj_indexer(lua_State *L) {	
 	check_collected(L);
-	if (!lua_isnil(L, lua_upvalueindex(1))) {
-		lua_pushvalue(L, 2);
-		lua_gettable(L, lua_upvalueindex(1));
-		if (!lua_isnil(L, -1)) {//has method
-			return 1;
-		}
-		lua_pop(L, 1);
+	if (push_member(L, 1)) {//has method
+		return 1;
 	}
 	
-	if (!lua_isnil(L, lua_upvalueindex(2))) {
-		lua_pushvalue(L, 2);
-		lua_gettable(L, lua_upvalueindex(2));
-		if (!lua_isnil(L, -1)) {//has getter
-			lua_pushvalue(L, 1);
-			lua_call(L, 1, 1);
-			return 1;
-		}
-		lua_pop(L, 1);
+	if (push_member(L, 2)) {//has getter
+		lua_pushvalue(L, 1);
+		lua_call(L, 1, 1);
+		return 1;
 	}
 	
 	
@@ -1169,16 +1206,11 @@ LUA_API int gen_obj_indexer(lua_State *L) {
 //param   --- [1]: obj, [2]: key, [3]: value
 LUA_API int obj_newindexer(lua_State *L) {
 	check_collected(L);
-	if (!lua_isnil(L, lua_upvalueindex(1))) {
-		lua_pushvalue(L, 2);
-		lua_gettable(L, lua_upvalueindex(1));
-		if (!lua_isnil(L, -1)) {//has setter
-			lua_pushvalue(L, 1);
-			lua_pushvalue(L, 3);
-			lua_call(L, 2, 0);
-			return 0;
-		}
-		lua_pop(L, 1);
+	if (push_member(L, 1)) {//has setter
+		lua_pushvalue(L, 1);
+		lua_pushvalue(L, 3);
+		lua_call(L, 2, 0);
+		return 0;
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(2))) {
@@ -1225,14 +1257,9 @@ LUA_API int gen_obj_newindexer(lua_State *L) {
 //upvalue --- [1]:getters, [2]:feilds, [3]:base, [4]:indexfuncs, [5]:baseindex
 //param   --- [1]: obj, [2]: key
 LUA_API int cls_indexer(lua_State *L) {	
-	if (!lua_isnil(L, lua_upvalueindex(1))) {
-		lua_pushvalue(L, 2);
-		lua_gettable(L, lua_upvalueindex(1));
-		if (!lua_isnil(L, -1)) {//has getter
-			lua_call(L, 0, 1);
-			return 1;
-		}
-		lua_pop(L, 1);
+	if (push_member(L, 1)) {//has getter
+		lua_call(L, 0, 1);
+		return 1;
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(2))) {
@@ -1269,14 +1296,10 @@ LUA_API int gen_cls_indexer(lua_State *L) {
 //upvalue --- [1]:setters, [2]:base, [3]:indexfuncs, [4]:baseindex
 //param   --- [1]: obj, [2]: key, [3]: value
 LUA_API int cls_newindexer(lua_State *L) {	
-	if (!lua_isnil(L, lua_upvalueindex(1))) {
-		lua_pushvalue(L, 2);
-		lua_gettable(L, lua_upvalueindex(1));
-		if (!lua_isnil(L, -1)) {//has setter
-		    lua_pushvalue(L, 3);
-			lua_call(L, 1, 0);
-			return 0;
-		}
+	if (push_member(L, 1)) {//has setter
+		lua_pushvalue(L, 3);
+		lua_call(L, 1, 0);
+		return 0;
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(2))) {

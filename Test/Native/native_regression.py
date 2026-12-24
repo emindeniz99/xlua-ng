@@ -895,6 +895,13 @@ local indexfuncs = {[C] = function(obj, key) return "base " .. tostring(key) end
 local arrayindexer = function(obj, i) return i * 10 end
 return methods, getters, csindexer, A, indexfuncs, arrayindexer
 """, 6)
+    # Members in a table with a metatable, and under keys that are no short names.
+    make(b"oi_keys", lib.gen_obj_indexer, """
+long = ("k"):rep(100)
+local methods = {m = "method", no = false, [long] = "long name", [2.5] = "float", [true] = "boolean"}
+setmetatable(methods, {__index = function(t, k) return k == "late" and "from __index" or nil end})
+return methods, {g = function(obj) return "getter of " .. obj.name end}, nil, nil, {}, nil
+""", 6)
     make(b"oi_empty", lib.gen_obj_indexer, chain + "return nil, nil, nil, A, {}, nil", 6)
     make(b"oi_none", lib.gen_obj_indexer, "return nil, nil, nil, nil, {}, nil", 6)
     make(b"on", lib.gen_obj_newindexer, chain + """
@@ -937,6 +944,20 @@ assert(#calls == 1)
 assert(select("#", oi_empty(obj, "x")) == 0)  -- chain ends with no entry
 assert(select("#", oi_empty(obj, "x")) == 0)
 assert(select("#", oi_none(obj, 1)) == 0)
+-- PUC Lua finds a short name in the table itself, without the API: every other key and
+-- table must give what lua_gettable gives.
+for key, value in pairs({m = "method", [long] = "long name", [2.5] = "float", [true] = "boolean",
+                         late = "from __index", no = false, g = "getter of obj"}) do
+    assert(oi_keys(obj, key) == value, key)
+end
+for _, key in ipairs({"absent", long .. "k", 2, false}) do
+    assert(select("#", oi_keys(obj, key)) == 0)
+end
+assert(select("#", oi_keys(obj)) == 0 and select("#", oi_keys(obj, nil)) == 0)
+debug.setupvalue(oi_keys, 1, 7)
+raises("attempt to index a number value", oi_keys, obj, "m")
+debug.setupvalue(oi_keys, 1, nil)
+assert(select("#", oi_keys(obj, "m")) == 0 and oi_keys(obj, "g") == "getter of obj")
 
 on(obj, "s", 1)
 on(obj, "cs", 2)
@@ -960,7 +981,7 @@ cn(cls, "other", 6)
 assert(rawget(cls, "class_base_other") == 6)
 raises("no static field nope", cn_empty, cls, "nope", 1)
 raises("no static field nope", cn_empty, cls, "nope", 1)
-oi, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
+oi, oi_keys, long, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
 
@@ -2644,6 +2665,20 @@ assert(select("#", none()) == 0)
 assert(debug.setupvalue(none, 2, true) == "")
 raises("the error flag is set without an error object", none)
 assert(select("#", none()) == 0)  -- the error flag was reset
+-- The trampoline reads its upvalues without the API on PUC Lua: any other value that
+-- debug.setupvalue puts there counts as lua_toboolean and lua_tocfunction say.
+debug.setupvalue(none, 2, nil)
+assert(select("#", none()) == 0)
+debug.setupvalue(none, 2, 0)
+raises("the error flag is set without an error object", none)
+for _, value in ipairs({false, 7, "text", {}, raises}) do
+    debug.setupvalue(none, 1, value)
+    raises("upvalue 1 is not a C function", none)
+end
+debug.setupvalue(none, 1, nil)
+raises("upvalue 1 is not a C function", none)
+debug.setupvalue(none, 1, rawlen or rawequal)
+raises("bad argument #1", none)
 """)
     # The GEN_CODE_MINIMIZE dispatcher, as LuaEnv sets it: wrapper id 7 triples its argument.
     WrapperCaller = C.CFUNCTYPE(C.c_int, P, C.c_int, C.c_int)
@@ -2666,6 +2701,8 @@ assert(debug.setupvalue(wrapper, 2, true) == "")
 local ok, err = pcall(wrapper)
 assert(not ok and tostring(err):find("the error flag is set without an error object", 1, true), tostring(err))
 assert(select("#", wrapper()) == 0)
+debug.setupvalue(wrapper, 2, nil)
+assert(wrapper(5) == 15)
 local events = {}
 xlua.sethook(function(event, name, where) events[#events + 1] = {event, name, where} end)
 local chunk = load("return 1", "=main chunk")
