@@ -113,6 +113,9 @@ namespace XLua
         // Set while LuaEnv.Dispose closes the state (StaticLuaCallbacks.LuaGC).
         internal bool closing;
 
+        // See LuaDLL.Bridge.shortString.
+        internal readonly LuaDLL.Bridge.ShortString[] shortStrings = new LuaDLL.Bridge.ShortString[LuaDLL.Bridge.ShortStringSlots];
+
 #if !SINGLE_ENV
         // This translator's entry in ObjectTranslatorPool, which every C# function
         // called from Lua may publish again when environments alternate: the envs

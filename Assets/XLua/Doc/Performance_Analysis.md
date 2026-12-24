@@ -30,6 +30,36 @@ A typical report contains these columns:
 2. Source location. For Lua, this includes the file and line. Exported C# code is marked `[C#]`; C functions are marked `[C]`.
 3. Total time, average time per call, percentage of total measured time, and call count.
 
+## Little garbage in each frame
+
+What a script leaves behind in each frame, the garbage collectors have to clear away, and a collection of the C# heap stops the game.
+In a made-up game with 60 objects a script written in the usual way left 12.5 KB in C# and 18.6 KB in Lua in each frame, the same
+game written with the rules below 0.1 KB each. That was IL2CPP code on a desktop, not a phone.
+
+| Instead of | Garbage | Write | Garbage |
+|---|---|---|---|
+| `f.Call()[0]`, a result of `LuaFunction.Call` in C# | 96 bytes in C# | a delegate from `Global.Get<T>`, kept | 0 |
+| `(a.Position - b.Position).Length` | 156 bytes in Lua, 52 for each struct | a method of your class: `a:DistanceTo(b)` | 0 |
+| `local p = t.Position` | 52 bytes in Lua | `local x, y, z = t:GetPosition()`, with three `out float` | 0 |
+| a struct of your own, or a `RaycastHit`, without `[GCOptimize]` | 32 to 64 bytes in C#, 36 in Lua | `[GCOptimize]` on your struct; a method that gives the numbers you need | 0 in C# |
+| `label.text = "Score: " .. score` in each frame | 63 bytes in C#, 86 in Lua | the same when the score has changed | 0 |
+| `obj:Closed("+", function() ... end)` again and again | 619 bytes in C#, 119 in Lua | one function that you keep, for `"+"` and for `"-"` | 0 |
+| `{ x = 1, y = 2 }` for each event | 96 bytes in Lua | the values as arguments | 0 |
+
+Free are calls of C# methods, properties and events with numbers, booleans, C# objects that Lua already holds, and names that come again
+(texts of up to 32 ASCII characters); delegates and interfaces from C# to Lua with numbers; `pairs`, `ipairs`, `pcall` and
+`coroutine.resume`.
+
+Settings:
+
+- **Unity's incremental garbage collector: leave it on.** The longest frame with 33 MB of C# objects was 18 ms without it and 3.5 ms with it.
+- **Lua 5.5: leave the collector as it is.** Its default works in small steps; the longest frame was 1.5 ms with 11 MB of Lua. Generational
+  mode (`collectgarbage("generational")`) uses less memory, but does each collection in one piece: 4.4 ms.
+- **`LuaEnv.FullGc()` belongs in a loading screen.** It took 6.8 ms for 10 MB on a desktop.
+- **LuaJIT with many structs:** its collector stops once in each cycle to visit every struct, 7 to 8 ms in this game. `luaEnv.StopGc()`
+  at the start and `luaEnv.GcStep(16)` in each frame made it 3 ms. Watch the memory then: when a frame leaves more than the step clears, the heap grows.
+- `LuaEnv.Tick()` is not a collection. It lets go of what C# has dropped; call it now and then, as the examples do.
+
 ## Lua memory
 
 `collectgarbage('count')` returns the Lua heap size in kilobytes; use it to

@@ -3512,4 +3512,31 @@ namespace Coverage
         public static string FillReflected(TableFieldsReflected t) { return t.Own + "," + t.Twice + "," + t.Hidden + Inherited(t) + "," + TableFieldsReflected.OwnShared; }
         static string Inherited(TableFieldsBase t) { return " " + t.Inherited + "," + t.Twice + "," + t.Hidden; }
     }
+
+    // Short strings that C# reads from Lua again (LuaDLL.Bridge.shortString).
+    [LuaCallCSharp]
+    public static class ShortStrings
+    {
+        public static bool Same(string a, string b) { return ReferenceEquals(a, b); }
+        public static string Codes(string s)
+        {
+            var codes = new List<string>();
+            foreach (char c in s) codes.Add(((int)c).ToString());
+            return string.Join(",", codes.ToArray());
+        }
+        public static bool Is(string s, int n, string end) { return s == n + end; }
+        // Environments made and closed one after the other, whose strings have the addresses of the ones before.
+        public static string OtherEnvs()
+        {
+            string wrong = "";
+            for (int i = 0; i < 5; i++)
+                using (var env = new LuaEnv())
+                {
+                    object[] o = env.DoString("local t = {} for i = 1, 600 do t[i] = 'e" + i + "_' .. i end return (table.unpack or unpack)(t, 1, 100)");
+                    for (int k = 0; k < o.Length; k++)
+                        if ((string)o[k] != "e" + i + "_" + (k + 1)) wrong += o[k] + " ";
+                }
+            return wrong;
+        }
+    }
 }

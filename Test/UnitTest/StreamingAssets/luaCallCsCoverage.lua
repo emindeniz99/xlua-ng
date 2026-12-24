@@ -2193,3 +2193,42 @@ function CMyTestCaseLuaCallCSCoverage.CaseShapesReflected(self)
     -- A key with the name of a static field does not change the static field.
     ASSERT_EQ(C.ShapesCalls.FillReflected({Own = 1, Inherited = 2, Twice = 3, Hidden = 4, OwnShared = 3}), "1,3,0 2,3,4,1")
 end
+
+-- C# gets the same string object for a short text that it has read before, and never the text of another one.
+function CMyTestCaseLuaCallCSCoverage.CaseShortStrings(self)
+    local S = CS.Coverage.ShortStrings
+    local n32, n33 = ("n"):rep(32), ("n"):rep(33)
+    S.Same("speed", "speed") -- kept from the second time on
+    S.Same(n32, n32)
+    ASSERT_EQ(S.Same("speed", "speed"), true)
+    ASSERT_EQ(S.Same(n32, n32), true)
+    ASSERT_EQ(S.Same(n33, n33), false)
+    for _ = 1, 3 do
+        ASSERT_EQ(S.Codes("a\0b"), "97,0,98")
+        ASSERT_EQ(S.Codes("a\0c"), "97,0,99")
+        ASSERT_EQ(S.Codes("\0"), "0")
+        ASSERT_EQ(S.Codes(""), "")
+        ASSERT_EQ(S.Codes("\195\169"), "233")
+        ASSERT_EQ(S.Codes("\195\131"), "195")
+        ASSERT_EQ(S.Codes("\240\159\152\128"), "55357,56832")
+        ASSERT_EQ(S.Codes("\233"), "65533") -- not UTF-8
+        ASSERT_EQ(S.Codes("a\255"), "97,65533")
+        ASSERT_EQ(S.Codes("a\254"), "97,65533")
+    end
+    -- More strings than places, all of one length, each three times. They end alike, so only the whole text tells them apart.
+    local t = {}
+    for i = 10000, 24999 do t[i] = i .. " place" end
+    for i = 10000, 24999 do
+        for _ = 1, 3 do
+            if not S.Is(t[i], i, " place") then ASSERT_EQ(i, "another string") end
+        end
+    end
+    -- Strings that die, so that others get their addresses.
+    for i = 10000, 29999 do
+        local s = i .. " again"
+        if not (S.Is(s, i, " again") and S.Is(s, i, " again")) then ASSERT_EQ(i, "another string") end
+        if i % 500 == 0 then collectgarbage() end
+    end
+    ASSERT_EQ(S.OtherEnvs(), "")
+    ASSERT_EQ(S.Codes("a\0b"), "97,0,98")
+end
