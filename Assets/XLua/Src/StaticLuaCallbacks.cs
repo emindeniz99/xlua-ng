@@ -217,6 +217,13 @@ namespace XLua
                     if ( translator != null && !translator.closing )
                     {
                         translator.collectObject(udata);
+                        // The slot of the object goes back to the pool, and the next
+                        // object pushed takes it. A __gc handler of a script that runs
+                        // later in the same cycle can still reach this userdata and
+                        // keep it; with the old number it would then be that other
+                        // object. -2 is no slot for any reader (-1 marks a struct's
+                        // userdata), and xlua.c's indexers raise an error for it.
+                        System.Runtime.InteropServices.Marshal.WriteInt32(LuaAPI.lua_touserdata(L, 1), -2);
                     }
                 }
                 return 0;
