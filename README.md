@@ -12,6 +12,8 @@
 [![docs](https://github.com/emindeniz99/xlua-ng/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/emindeniz99/xlua-ng/actions/workflows/docs.yml)
 <!-- badges: end -->
 
+[中文快速入门与迁移](docs/QUICKSTART_ZH.md)
+
 Lua scripting for Unity, .NET and Mono, with calls in both directions between
 Lua and C#. xLua-NG is an independent, community-maintained fork of
 [Tencent/xLua](https://github.com/Tencent/xLua); it is not affiliated with or
@@ -27,7 +29,7 @@ use, a sandbox for untrusted scripts, and regression tests for its changes.
 ## What is different from xLua
 
 - **Lua 5.5.1 by default**, with Lua 5.4.9, 5.3.6 and LuaJIT 2.1 as build
-  options (upstream ships Lua 5.3.5). 64-bit integers stay lossless on Lua
+  options (upstream's default is Lua 5.3.5). 64-bit integers stay lossless on Lua
   5.3 and later.
 - **Source-generated bindings.** A Roslyn source generator writes the
   bindings while Unity compiles the scripts; there is no generation step and
@@ -74,7 +76,7 @@ Reflection.Emit.
 | | Supported | Notes |
 | --- | --- | --- |
 | Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
-| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#3-install-the-source-generator)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
+| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#3-install-the-source-generator)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Unity 6.7 LTS has not been tested. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
 | Scripting backends | IL2CPP and Mono | Players need the source generator for `[CSharpCallLua]` delegates and interfaces; only the Editor creates them without it |
 | Outside Unity | .NET and Mono applications | [General/README.md](General/README.md) |
 
@@ -102,7 +104,7 @@ A preset is a set of C# scripting defines and native build options
 
 | Preset | Select it with | What you get |
 | --- | --- | --- |
-| `legacy` (default) | nothing | Upstream's feature set and behaviour |
+| `legacy` (default) | nothing | Upstream's feature set; what behaves differently is in [MIGRATING.md](docs/MIGRATING.md#changes-in-every-build) |
 | `minimal` | the define `XLUA_PRESET_MINIMAL` and a native library built with `XLUA_PRESET=minimal` | The bridge without rarely used parts (StreamingAssets loader, `SignatureLoader`, `template`, LuaSocket, `io`, most of `os`, C module loading) and with the bridge hardening checks on |
 | `core` | the define `XLUA_CORE_ONLY` and a native library built with `XLUA_PRESET=core` | `LuaScript` only, without the C# bridge (preview) |
 
@@ -145,7 +147,9 @@ the player ([Unity WebGL](build/README.md#unity-webgl)).
 Copy `Assets/XLua` (at least `Core` and `Src`) and `Assets/Plugins` from this
 repository into your project's `Assets` folder, then copy the built
 `Plugins` folder over `Assets/Plugins`. The committed `.meta` files carry
-the plugins' import settings. For a WebGL player also copy `build/` next to
+the plugins' import settings. Unity deletes a `.meta` whose library is missing,
+so when you add a platform later, copy its `.meta` files from this repository
+again, together with the library. For a WebGL player also copy `build/` next to
 your `Assets` folder: `Assets/Plugins/WebGL/xlua_webgl.cpp` includes the C
 sources from `../../../build/`. The [examples](docs/EXAMPLES.md) and the
 [tutorial](Assets/XLua/Tutorial/) are learning material; leave them out of a
@@ -314,7 +318,9 @@ built from the Markdown in this repository ([index](docs/README.md)).
   [docs/research](docs/research/README.md), measurements in
   [SIZE.md](build/SIZE.md)
 
-English is the only maintained documentation language.
+English is the maintained documentation language; the
+[Chinese page](docs/QUICKSTART_ZH.md) is a short summary for getting started and
+migrating.
 [Tencent's original documentation](https://github.com/Tencent/xLua/tree/master/Assets/XLua/Doc)
 and [the Chinese sources before the cleanup](https://github.com/emindeniz99/xlua-ng/tree/b14ab72dd6bd34293f50c92472e0919dd0b4d677/docs/zh-CN)
 remain available for reference.
