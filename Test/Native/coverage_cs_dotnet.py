@@ -60,13 +60,14 @@ import shutil
 import signal
 import subprocess
 import sys
-import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
 # python3 -I leaves the script's folder out of sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from roslyn_fixtures import roslyn_sources  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Tools"))
+from download import download  # noqa: E402
 
 COVERLET_VERSION = "10.1.0"
 # SHA-512 of coverlet.console.10.1.0.nupkg, as listed by the nuget.org catalog (packageHash).
@@ -175,8 +176,7 @@ def fetch_coverlet(cache):
     if not (nupkg.is_file() and hashlib.sha512(nupkg.read_bytes()).hexdigest() == COVERLET_SHA512):
         cache.mkdir(parents=True, exist_ok=True)
         print("Downloading", COVERLET_URL, flush=True)
-        with urllib.request.urlopen(COVERLET_URL, timeout=60) as response:
-            data = response.read()
+        data = download(COVERLET_URL)
         digest = hashlib.sha512(data).hexdigest()
         if digest != COVERLET_SHA512:
             raise SystemExit("coverlet.console %s: SHA-512 mismatch, got %s" % (COVERLET_VERSION, digest))

@@ -9,7 +9,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro01.exe $HERE/Repro01_DoStringNullChunk.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro01.exe 200
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro01_DoStringNullChunk.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro01_DoStringNullChunk.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll 200
 //
 // Argument: the number of failed calls (default 200). With 45 the program still ends well.

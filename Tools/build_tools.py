@@ -15,8 +15,12 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
-import urllib.request
+import sys
 import zipfile
+
+# python3 -I leaves the script's folder out of sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from download import download  # noqa: E402
 
 CECIL_VERSION = "0.11.6"
 # SHA-512 of Mono.Cecil.0.11.6.nupkg, as listed by the nuget.org catalog (packageHash).
@@ -66,8 +70,7 @@ def fetch_cecil(cache):
         return nupkg
     cache.mkdir(parents=True, exist_ok=True)
     print("Downloading", CECIL_URL, flush=True)
-    with urllib.request.urlopen(CECIL_URL, timeout=60) as response:
-        data = response.read()
+    data = download(CECIL_URL)
     digest = hashlib.sha512(data).hexdigest()
     if digest != CECIL_SHA512:
         raise SystemExit("Mono.Cecil %s: SHA-512 mismatch, got %s" % (CECIL_VERSION, digest))

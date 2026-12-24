@@ -2,6 +2,7 @@
 // does Dispose succeed right after the delegate field is cleared, without a GC?
 //
 // Build and run (repository root, after Tools/build_tools.py and the Linux native build):
+//   mkdir -p ../probe-out && cp Tools/XLua.Mini.dll build/plugin_lua55/Plugins/x86_64/libxlua.so ../probe-out/
 //   mcs -r:Tools/XLua.Mini.dll -out:../probe-out/DisposeReadme.exe <this file>
 //   (cd ../probe-out && timeout 60 mono DisposeReadme.exe)
 using System;

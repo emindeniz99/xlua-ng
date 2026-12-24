@@ -11,7 +11,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro07.exe $HERE/Repro07_DisposableInterfaceBridge.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro07.exe
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro07_DisposableInterfaceBridge.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro07_DisposableInterfaceBridge.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll
 //
 // Expected: "lua Dispose called", "sum 6".

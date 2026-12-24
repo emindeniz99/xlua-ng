@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Tools"))
+from download import download as fetch  # noqa: E402
 
 VERSION = "3.19.1"
 # SHA-256 of the release archives lua-language-server-<VERSION>-<platform>.tar.gz,
@@ -43,7 +45,7 @@ def download(out):
         out.mkdir(parents=True, exist_ok=True)
         print("Downloading", url, flush=True)
         partial = archive.with_suffix(".part")
-        urllib.request.urlretrieve(url, partial)
+        partial.write_bytes(fetch(url))
         partial.replace(archive)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest != SHA256[host]:

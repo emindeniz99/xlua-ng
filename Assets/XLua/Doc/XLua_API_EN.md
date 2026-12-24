@@ -110,7 +110,7 @@ Description:
 
 This disposes the LuaEnv.
 
-> LuaEnv usage suggestion: use only one instance globally. Call Tick periodically from Update, and call Dispose when it is not required.
+> LuaEnv usage suggestion: use only one instance globally. Call Tick periodically from Update, and call Dispose when it is not required. A thread of its own can have a LuaEnv of its own: envs on different threads run at the same time without `THREAD_SAFE`, as long as they do not share Lua values (`LuaTable`, `LuaFunction`, delegates of Lua functions).
 
 #### void SetOwnerThread()
 

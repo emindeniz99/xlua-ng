@@ -453,6 +453,8 @@ def check_core_sandbox(lib):
 
 def check_core_sandbox_abi(lib):
     assert lib.xlua_core_version() == 6
+    lib.xlua_build_info.restype = C.c_char_p
+    assert b",preset=" in lib.xlua_build_info()
     # Configuration: the sandbox is required, and only the libraries this build has.
     assert open_state(lib, sandbox=0) == (None, ERRCONFIG)
     for libs in (LIBS["io"], LIBS["os"], LIBS["debug"], LIBS["package"] | LIBS["string"], 1 << 12) \

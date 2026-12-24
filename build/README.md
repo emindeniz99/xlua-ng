@@ -1,6 +1,6 @@
 # Native plugin compatibility
 
-The managed sources require native bridge version **113**. The repository
+The managed sources require native bridge version **114**. The repository
 does not ship prebuilt plugins: the upstream binaries were version 105 and
 failed the version check, so they were removed. Build the plugin from this
 directory, or download the `xlua-lua-<version>-<platform>` artifact from the
@@ -177,7 +177,11 @@ A preset only sets defaults. An option given with `-D`, already in the cache or
 set in the environment wins, so a project changes one part of a preset:
 `XLUA_PRESET=minimal XLUA_LUASOCKET=ON build/make_ios_lua55.sh`, or
 `-DXLUA_PRESET=minimal -DXLUA_EXPORTS=all` for a project that loads its own
-native Lua modules. Because cached options keep their values, a build directory
+native Lua modules. A variable that is new or changed since the last run also
+counts in a build directory that already exists (since 2026-12-24; before, the
+cached value stayed and nothing said so); left out, the option keeps its last
+value. The preset itself cannot change there, because every option's cached
+value came from it: a build directory
 stays with the preset it was first configured with: CMake stops when
 `-DXLUA_PRESET` or the environment asks for another one. The `make_*` scripts that
 support variants build a preset other than legacy in build directories of their
@@ -359,6 +363,17 @@ differed between build directories no longer does. `compare-builds.sh` was run
 locally on two `make_osx_silicon_lua55.sh` checkouts (same, exit 0), and both
 jobs passed on hosted runners on 2026-12-22 (run 51135058714). Windows (MSVC)
 is not checked.
+
+## What a library contains
+
+Each build puts its preset and options into the library. `xlua_build_info()`
+returns them, `LuaEnv` and `LuaScript` name them in their errors about a wrong
+library, and so does the text itself:
+
+```sh
+strings libxlua.so | grep ',preset='
+# Lua 5.5.1,preset=legacy,libs=all,os_full=on,loadlib=on,dofile=on,luasocket=on,mime=on,luascript=off,buffer=off,bytecode_only=off
+```
 
 ## LuaSocket and mime
 
@@ -918,7 +933,7 @@ libraries from `build/lua-5.5.1/src`, plus `xlua_core.c`, `xlua.c`,
 `i64lib.c` and `memory_leak_checker.c` from this directory. This is the same list as
 `build/CMakeLists.txt`, without LuaSocket: `XLUA_LUASOCKET` is not defined,
 so `require "socket"` fails with "module not found".
-There is no separate WebGL copy of Lua or of the bridge, so bridge version 113
+There is no separate WebGL copy of Lua or of the bridge, so bridge version 114
 and every new export come with the other platforms. WebGL supports Lua 5.5.1
 only; Lua 5.3 and 5.4 are not available there.
 

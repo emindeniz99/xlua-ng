@@ -18,6 +18,7 @@ using LuaCSFunction = XLua.LuaDLL.lua_CSFunction;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace XLua
 {
@@ -37,9 +38,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 // An argument that cannot be pushed (a disposed LuaTable, a type Lua
                 // cannot hold) raises here: take the values below it off the stack.
                 try
@@ -51,16 +51,13 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 1, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 1, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
         }
 
-        public TResult Func<T, TResult>(T a)
+        public TResult Func<T, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(T a)
         {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
@@ -68,9 +65,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 try
                 {
                     translator.PushByType(L, a);
@@ -80,23 +76,7 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 1, 1, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                TResult ret;
-                try
-                {
-                    translator.Get(L, -1, out ret);
-                }
-                catch (Exception e)
-                {
-                    throw e;
-                }
-                finally
-                {
-                    LuaAPI.lua_settop(L, oldTop);
-                }
-                return ret;
+                return EndCall<TResult>(L, 1, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -110,9 +90,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 try
                 {
                     translator.PushByType(L, a1);
@@ -123,16 +102,13 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 2, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 2, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
         }
 
-        public TResult Func<T1, T2, TResult>(T1 a1, T2 a2)
+        public TResult Func<T1, T2, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(T1 a1, T2 a2)
         {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
@@ -140,9 +116,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 try
                 {
                     translator.PushByType(L, a1);
@@ -153,23 +128,7 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 2, 1, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                TResult ret;
-                try
-                {
-                    translator.Get(L, -1, out ret);
-                }
-                catch (Exception e)
-                {
-                    throw e;
-                }
-                finally
-                {
-                    LuaAPI.lua_settop(L, oldTop);
-                }
-                return ret;
+                return EndCall<TResult>(L, 2, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -185,14 +144,13 @@ namespace XLua
                 int nArgs = 0;
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
                 if (args != null && args.Length > Utils.UncheckedPushes)
                 {
                     Utils.EnsureStack(L, args.Length + 2);
                 }
 
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 if (args != null)
                 {
                     nArgs = args.Length;
@@ -213,11 +171,10 @@ namespace XLua
                 if (error != 0)
                     luaEnv.ThrowExceptionFromError(oldTop);
 
-                LuaAPI.lua_remove(L, errFunc);
                 if (returnTypes != null)
-                    return translator.popValues(L, oldTop, returnTypes);
+                    return translator.popValues(L, errFunc, returnTypes);
                 else
-                    return translator.popValues(L, oldTop);
+                    return translator.popValues(L, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif

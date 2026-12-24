@@ -35,10 +35,11 @@ class Builder:
         self.refs = [api / n for n in ["mscorlib.dll", "System.dll", "System.Core.dll", "Facades/netstandard.dll"]]
 
     def compile(self, dest, sources, refs=(), defines=(), library=False, langversion="9", debug=False,
-                allow_warnings=False, extra=()):
+                allow_warnings=False, extra=(), timeout=None):
         """Compiles sources into dest with the generator; its files go to <dest stem>.generated next to dest.
         Fails on a compile error, an analyzer load warning and, unless allow_warnings, a generator warning
-        or error. Returns csc's output."""
+        or error. Returns csc's output. timeout: seconds for the compiler, which is killed after them
+        (subprocess.TimeoutExpired); None waits."""
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         generated = dest.parent / (dest.stem + ".generated")
@@ -53,7 +54,8 @@ class Builder:
         rsp = dest.parent / (dest.stem + ".rsp")
         rsp.write_text("\n".join('"%s"' % l if " " in l else l for l in lines) + "\n")
         result = subprocess.run([self.dotnet, str(self.csc), "@" + str(rsp)], stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, env=build_source_generator.dotnet_environment())
+                                stderr=subprocess.STDOUT, text=True, env=build_source_generator.dotnet_environment(),
+                                timeout=timeout)
         (dest.parent / (dest.stem + ".csc.log")).write_text(result.stdout)
         if result.returncode != 0 or re.search(LOAD_PROBLEMS, result.stdout) \
                 or (not allow_warnings and re.search(r"(error|warning) XLSG", result.stdout)):

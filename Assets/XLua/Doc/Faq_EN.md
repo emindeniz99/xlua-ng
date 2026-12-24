@@ -7,7 +7,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | Message | Fix |
 | --- | --- |
 | `cannot load the native library xlua: it is missing, built for another platform or CPU` | Build or download the plugin for this platform and check its import settings ([native plugins](#where-is-the-native-plugin-source-and-how-do-i-build-it)). |
-| `wrong lib version expect:113 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
+| `wrong lib version expect:114 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
 | `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-delegateinterface-must-add-to-csharpcalllua-xxx)). |
 | `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
 | `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. |
@@ -83,6 +83,8 @@ Keep what Lua uses through reflection:
 * Your own `link.xml` or `[Preserve]`.
 
 xLua cannot tell a stripped member from a misspelt one, so it gives no warning; test the reflected API in a player build.
+
+**A Lua table gives null for a class in C#** for the same reason, from Medium stripping up: xLua creates the object through reflection, and the linker removed a constructor that no C# code calls. `LuaTable.Get<T>`, `GetInPath<T>`, `Cast<T>` and `LuaFunction.Func` keep the constructor of the class you name there. For a class that a table reaches another way (the type of a field, the elements of a list, a delegate's result), put `[Preserve]` on its constructor or `[ReflectionUse]` on the class.
 
 ## What are the historical Unity 2018 compatibility issues?
 
@@ -577,6 +579,7 @@ print(obj:ToString(nil, invariant))   -- decimal, double, DateTime and other IFo
 
 A `LuaEnv` is not thread-safe. In the Editor, Development Builds and outside Unity (`XLUA_GENERAL`) it belongs to the first thread that uses it after the constructor (not to the thread that created it), and a call from any other thread throws `InvalidOperationException` ("this LuaEnv belongs to thread 1 but is used from thread 7 ...") instead of corrupting the Lua heap. Release players leave the check out. Then:
 
+- One env per thread works, without a define: each thread creates its own `LuaEnv`, uses it and disposes it, and the envs share no Lua values. Your C# objects that several of them use need their own locks. Before 2026-12-24 the strings of all threads went through one buffer, so names and texts of one env reached another, up to a crash.
 - An env created on one thread and used only on another, for example in a field initializer or static constructor that Unity runs on a loading thread, needs nothing: the first thread that uses it owns it.
 - To move an env that one thread has used to another thread, for example a loader thread that ran the scripts and hands the env to the main thread, call `env.SetOwnerThread()` on the new thread once the old one is done with it. `LuaScript.SetOwnerThread()` does the same for a script.
 - To use one env from several threads, define `THREAD_SAFE` in the scripting define symbols: every call then takes the env's lock, and the check is off. `HOTFIX_ENABLE` takes the same lock.

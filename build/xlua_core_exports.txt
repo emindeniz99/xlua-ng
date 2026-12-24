@@ -8,6 +8,7 @@ lua_gettop
 lua_settop
 lua_toboolean
 lua_type
+xlua_build_info
 xlua_core_call
 xlua_core_close
 xlua_core_get_stats

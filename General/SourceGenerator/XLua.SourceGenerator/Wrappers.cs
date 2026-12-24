@@ -25,6 +25,7 @@ namespace XLua.SourceGenerator
         public string Source;        // the wrapper file without its namespace header
         public string Manifest;      // the type's manifest entry (JSON)
         public string Dropped;       // "member: reason" lines, for XLSG004
+        public string NoOps = "";       // "method|symbols" lines of [Conditional] methods that do nothing, for XLSG004
         public string Fallbacks = "";   // "member: reason" lines of members left to reflection, for XLSG004
         public string LinkXml = "";     // "assembly|type|element|name" lines: members reached by reflection (LinkXml.cs)
         public string ObfuzLines = "";  // the same lines for the obfuz rules (ObfuzRules.cs), and enums read by name
@@ -39,7 +40,7 @@ namespace XLua.SourceGenerator
         public bool Equals(TypeModel o)
         {
             return o != null && LuaName == o.LuaName && TypeofExpr == o.TypeofExpr && ClassName == o.ClassName && Source == o.Source
-                && Manifest == o.Manifest && Dropped == o.Dropped && Fallbacks == o.Fallbacks && LinkXml == o.LinkXml
+                && Manifest == o.Manifest && Dropped == o.Dropped && NoOps == o.NoOps && Fallbacks == o.Fallbacks && LinkXml == o.LinkXml
                 && ObfuzLines == o.ObfuzLines && Pragmas == o.Pragmas && StructUses == o.StructUses;
         }
 
@@ -192,6 +193,11 @@ namespace XLua.SourceGenerator
                     notWrapped.Add(e.LuaName + "|a ref struct, which cannot cross the bridge; Lua does not see its members");
                     continue;
                 }
+                if (MemberContext.IsUIntPtr(named))
+                {
+                    notWrapped.Add(e.LuaName + "|xLua does not convert nuint; use nint or ulong");
+                    continue;
+                }
                 luaCallCSharp.Add(named);
             }
             foreach (var t in luaCallCSharp)
@@ -205,6 +211,8 @@ namespace XLua.SourceGenerator
             foreach (var r in ctx.BlackList) fingerprint.Append('|').Append(r.Type).Append(':').Append(r.Member).Append(':').Append(r.Parameters == null ? "-" : string.Join(",", r.Parameters));
             foreach (var kv in ctx.DoNotGen.OrderBy(kv => kv.Key, StringComparer.Ordinal))
                 fingerprint.Append('|').Append(kv.Key).Append('=').Append(string.Join(",", kv.Value.OrderBy(x => x, StringComparer.Ordinal)));
+            fingerprint.Append('|').Append((int)((CSharpCompilation)compilation).LanguageVersion).Append('|')
+                .Append(string.Join(",", ((compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions)?.PreprocessorSymbolNames ?? new string[0]).OrderBy(x => x, StringComparer.Ordinal)));
             // The GCOptimize types decide how wrappers push and read values (M4).
             var built = BuildStructs(compilation, entries, typed, luaCallCSharp, ctx);
             var structs = structSets.GetValue(compilation, _ => built); // the same for the same compilation
@@ -243,14 +251,14 @@ namespace XLua.SourceGenerator
                 GcmMismatch = gcmDefined != ctx.Gcm ? (gcmDefined ? "on" : "off") + "|" + (ctx.Gcm ? "with" : "without") : "",
             };
             ctx.Experimental = new Experimental();
-            ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx);
+            ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx, elsewhere);
             var callLuaUses = new List<string>();
             CallLuaBridges(set2, compilation, entries, typed, ctx, notWrapped, callLuaUses, ct);
             // XLSG014: before the struct set is trimmed to what the wrappers
             // use (a Nullable<T> or an array element is pushed boxed).
             var unbound = strictMinimal ? UnboundStructs(structs, ctx, elsewhere, callLuaUses) : new List<string>();
             var exposed = strictMinimal ? ExposedStructs(structs, ctx, elsewhere, models, callLuaUses) : new List<string>();
-            HotfixBridges(set2, compilation, entries, ctx);
+            HotfixBridges(set2, compilation, entries, ctx, notWrapped);
             set2.NotWrapped = string.Join("\n", notWrapped.OrderBy(x => x, StringComparer.Ordinal));
             var trimmed = structs.Copy();
             TrimStructs(trimmed, string.Concat(set2.Types.Select(t => t.Source)) + string.Concat(set2.Interfaces.Select(t => t.Source))
@@ -548,25 +556,24 @@ namespace XLua.SourceGenerator
             // whose whole chain is in one metadata assembly.
             var assembly = t.ContainingAssembly;
             if (assembly == null || SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)) return null;
+            // The base classes add overloads (MemberContext.InheritedOverloads).
+            var bases = new List<Guid>();
+            for (var b = t.BaseType; b != null; b = b.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(b.ContainingAssembly, assembly)) continue;
+                Guid? id = ModuleId(compilation, b.ContainingAssembly);
+                if (id == null) return null;
+                bases.Add(id.Value);
+            }
             for (var c = t; c != null; c = c.ContainingType)
             {
                 if (c.TypeArguments.Any(a => !SymbolEqualityComparer.Default.Equals(a.ContainingAssembly, assembly) && a.SpecialType == SpecialType.None)) return null;
             }
-            var reference = compilation.GetMetadataReference(assembly) as PortableExecutableReference;
-            if (reference == null) return null;
-            Guid mvid;
-            try
-            {
-                var metadata = reference.GetMetadata() as AssemblyMetadata;
-                if (metadata == null) return null;
-                mvid = metadata.GetModules()[0].GetModuleVersionId();
-            }
-            catch (Exception)
-            {
-                return null;
-            }
+            Guid? mvid = ModuleId(compilation, assembly);
+            if (mvid == null) return null;
             var sb = new StringBuilder();
-            sb.Append(mvid).Append('|').Append(Names.Clr(t)).Append('|').Append(ctx.Fingerprint).Append('|');
+            foreach (var id in bases) sb.Append(id).Append('|');
+            sb.Append(mvid.Value).Append('|').Append(Names.Clr(t)).Append('|').Append(ctx.Fingerprint).Append('|');
             // The assemblies the type's assembly references that this
             // compilation does not: their types are error types here, so the
             // same DLL gives another model in an assembly that references them
@@ -586,6 +593,21 @@ namespace XLua.SourceGenerator
                 }
             }
             return sb.ToString();
+        }
+
+        // The module version id of a referenced DLL, or null.
+        static Guid? ModuleId(Compilation compilation, IAssemblySymbol assembly)
+        {
+            var reference = assembly == null ? null : compilation.GetMetadataReference(assembly) as PortableExecutableReference;
+            if (reference == null) return null;
+            try
+            {
+                return (reference.GetMetadata() as AssemblyMetadata)?.GetModules()[0].GetModuleVersionId();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         // The types that referenced assemblies wrap, by Lua name, with the assembly's name.
@@ -630,10 +652,10 @@ namespace XLua.SourceGenerator
         // Generator.cs GenLuaRegister: the extension methods Lua finds through
         // the map (InternalGlobals.extensionMethodMap): those of ReflectionUse
         // classes, and those of [LuaCallCSharp] classes for types without a
-        // wrapper, or named in DoNotGen (the lazy member of the wrapper finds
+        // wrapper of this assembly, or named in DoNotGen (the lazy member of the wrapper finds
         // them there).
         static void ExtensionMap(WrapperSet set, Compilation compilation, EquatableArray<ConfigEntry> entries, Dictionary<string, ITypeSymbol> typed,
-            List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx)
+            List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx, Dictionary<string, string> elsewhere)
         {
             var reflectionUse = new List<INamedTypeSymbol>();
             var seen = new HashSet<string>();
@@ -656,7 +678,9 @@ namespace XLua.SourceGenerator
                 foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx))
                 {
                     var extended = m.Parameters[0].Type;
-                    if (!ctx.Wrapped.Contains(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
+                    // A wrapper from a referenced assembly does not have this
+                    // assembly's extension methods.
+                    if (!ctx.Wrapped.Contains(Names.Clr(extended)) || elsewhere.ContainsKey(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
                     {
                         methods.Add(m);
                     }
@@ -1084,6 +1108,34 @@ namespace XLua.SourceGenerator
             return cs + " gen_to_be_invoked = (" + cs + ")global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
         }
 
+        // Self, or nothing for a static function, and the arguments in one native
+        // call (BindingApi.GetSelfAndValues) when they are one to three numbers or
+        // booleans (a static function: two or three). Returns the C# that reads
+        // each argument, or null with nothing written: any other argument needs
+        // calls of its own, which take the value from the Lua stack.
+        static List<string> SelfAndValues(Writer w, INamedTypeSymbol type, bool isStatic, List<ITypeSymbol> args, Compilation c)
+        {
+            if (args.Count > 3 || args.Count < (isStatic ? 2 : 1) || (!isStatic && IsStruct(type, c))) return null;
+            int first = isStatic ? 1 : 2, convs = 0;
+            var reads = new List<string>();
+            for (int i = 0; i < args.Count; i++)
+            {
+                string name = Full(args[i], c), checker, value = "gen_value" + i;
+                int conv = IntegerArgCaster.TryGetValue(name, out checker) ? 1 : name == "System.Double" || name == "System.Single" ? 2 : name == "System.Boolean" ? 3 : 0;
+                if (conv == 0) return null;
+                convs |= conv << (4 * (i + 1));
+                reads.Add(conv == 3 ? value + " != 0"
+                    : conv == 2 ? (name == "System.Single" ? "(float)" : "") + "global::System.BitConverter.Int64BitsToDouble(" + value + ")"
+                    : "(gen_valid & " + (1 << i) + ") != 0 ? unchecked((" + Cs(args[i], c) + ")" + value + ") : " + checker + "(L, " + (first + i) + ")");
+            }
+            w.Line("long gen_value0, gen_value1, gen_value2;");
+            w.Line("int gen_valid;");
+            string outs = "L, 0x" + convs.ToString("x") + ", out gen_value0, out gen_value1, out gen_value2, out gen_valid)";
+            if (isStatic) w.Line(Api + ".GetValues(" + outs + ";");
+            else w.Line(Self(type, c).Replace("FastGetCSObj(translator, L, 1)", "GetSelfAndValues(translator, " + outs) + ";");
+            return reads;
+        }
+
         static bool JustLuaType(ITypeSymbol t, Compilation c)
         {
             return NoTranslator.Contains(Full(t, c));
@@ -1229,6 +1281,7 @@ namespace XLua.SourceGenerator
                 Source = w.ToString(),
                 Manifest = ClassManifest(info, luaName),
                 Dropped = string.Join("\n", info.Dropped),
+                NoOps = string.Join("\n", info.NoOps.Distinct()),
                 Fallbacks = string.Join("\n", info.Lazy.Where(l => l.Reason != null).Select(l => l.Name + ": " + l.Reason)),
                 LinkXml = LazyLinkLines(type, info),
                 ObfuzLines = LazyLinkLines(type, info),
@@ -1273,7 +1326,7 @@ namespace XLua.SourceGenerator
             w.Line("catch (global::System.Exception gen_e)");
             w.Line("{");
             w.Line(instance ? "    return global::XLua.Binding.BindingApi.InstanceException(L, gen_e);"
-                : "    return " + LuaAPI + ".luaL_error(L, \"c# exception:\" + gen_e);");
+                : "    return " + LuaAPI + ".luaL_error(L, \"c# exception:\" + global::XLua.Binding.BindingApi.ExceptionText(gen_e));");
             w.Line("}");
         }
 
@@ -1341,6 +1394,8 @@ namespace XLua.SourceGenerator
         // declares and the arguments convert to: with `override F(int)` next to
         // `F(long)`, x.F(1) calls F(long). Such an override is called through the
         // class that declares the method first, which ends in the same override.
+        // So is an inherited overload (MemberContext.InheritedOverloads) that a
+        // method of a nearer class would take the arguments of.
         static string Receiver(INamedTypeSymbol type, Overload o, int real, Compilation c, out bool cast)
         {
             var m = o.Method;
@@ -1350,7 +1405,7 @@ namespace XLua.SourceGenerator
             int written = ExplicitDefaults(o, real) == "" ? real : o.Parameters.Length;
             for (var t = type; t != null && !SymbolEqualityComparer.Default.Equals(t, declared.ContainingType); t = t.BaseType)
             {
-                if (m.IsOverride && t.GetMembers(m.Name).OfType<IMethodSymbol>().Any(x => x.MethodKind == MethodKind.Ordinary && !x.IsOverride
+                if (t.GetMembers(m.Name).OfType<IMethodSymbol>().Any(x => x.MethodKind == MethodKind.Ordinary && !x.IsOverride
                     && c.IsSymbolAccessibleWithin(x, c.Assembly) && (Applicable(x, o.Parameters, real, c) || Applicable(x, o.Parameters, written, c)))) cast = true;
             }
             return cast ? "((" + Names.Cs(declared.ContainingType) + ")gen_to_be_invoked)" : "gen_to_be_invoked";
@@ -1491,7 +1546,14 @@ namespace XLua.SourceGenerator
         {
             string cs = Names.Cs(type);
             return NeedsReflection(type, ((INamedTypeSymbol)type).InstanceConstructors.First(c => c.Parameters.Length == 0))
-                ? "(" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[0], null)" : "new " + cs + "()";
+                ? "(" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[0], null)" : "new " + Constructed(type) + "()";
+        }
+
+        // The type after `new`: C# does not take tuple syntax there (CS8181).
+        static string Constructed(ITypeSymbol type)
+        {
+            if (!type.IsTupleType) return Names.Cs(type);
+            return "global::System.ValueTuple<" + string.Join(", ", ((INamedTypeSymbol)type).TypeArguments.Select(Names.Cs)) + ">";
         }
 
         // var gen_ret = new T(arguments);
@@ -1501,7 +1563,7 @@ namespace XLua.SourceGenerator
             var ps = overload.Parameters;
             if (!NeedsReflection(type, overload.Method))
             {
-                w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
+                w.Line("var gen_ret = new " + Constructed(type) + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
                 return;
             }
             w.Line("var __args = new object[] { " + string.Join(", ", ps.Select((p, i) => i >= real ? DefaultLiteral(p) ?? "default(" + Names.Cs(p.Type) + ")"
@@ -2111,7 +2173,11 @@ namespace XLua.SourceGenerator
             Function(w, "_m_" + group.Key);
             Try(w);
             if (!group.IsStatic || group.Overloads.Any(o => CallNeedsTranslator(o.Method, c)) || (many && ScoresNeedTranslator(candidates, c))) FindTranslatorLine(w);
-            if (!group.IsStatic) w.Line(Self(type, c) + ";");
+            var first = group.Overloads[0];
+            bool plain = !many && first.DefaultCount == 0 && first.Method.MethodKind != MethodKind.PropertyGet && first.Method.MethodKind != MethodKind.PropertySet
+                && first.Parameters.All(p => p.RefKind == RefKind.None && !p.IsParamsArray());
+            var values = plain ? SelfAndValues(w, type, group.IsStatic, first.Parameters.Select(p => p.Type).ToList(), c) : null;
+            if (values == null && !group.IsStatic) w.Line(Self(type, c) + ";");
             if (many)
             {
                 ParamCount(w);
@@ -2121,7 +2187,8 @@ namespace XLua.SourceGenerator
             {
                 w.Line("{");
                 w.Indent++;
-                candidates[0].Body();
+                if (values == null) candidates[0].Body();
+                else MethodBody(w, type, group, first, offset, c, values);
                 w.Close();
             }
             Catch(w, !group.IsStatic);
@@ -2134,7 +2201,8 @@ namespace XLua.SourceGenerator
         }
 
         // The call of one overload whose arguments matched, and its results.
-        static void MethodBody(Writer w, INamedTypeSymbol type, MethodGroup group, Overload o, int offset, Compilation c)
+        // values: the C# of each argument when SelfAndValues read them.
+        static void MethodBody(Writer w, INamedTypeSymbol type, MethodGroup group, Overload o, int offset, Compilation c, List<string> values = null)
         {
             var m = o.Method;
             var ps = o.Parameters;
@@ -2155,7 +2223,8 @@ namespace XLua.SourceGenerator
             }
             else
             {
-                ReadArguments(w, ps, real, offset, hasParams, c);
+                if (values == null) ReadArguments(w, ps, real, offset, hasParams, c);
+                for (int i = 0; values != null && i < ps.Length; i++) w.Line(Cs(ps[i].Type, c) + " " + Local(ps[i]) + " = " + values[i] + ";");
                 string call;
                 if (o.IsExtension)
                 {
@@ -2210,7 +2279,12 @@ namespace XLua.SourceGenerator
             Function(w, "_s_set_" + s.Name);
             Try(w);
             if (!s.IsStatic || !JustLuaType(s.Type, c)) FindTranslatorLine(w);
-            if (!s.IsStatic)
+            var values = s.IsStatic ? null : SelfAndValues(w, type, false, new List<ITypeSymbol> { s.Type }, c);
+            if (values != null)
+            {
+                w.Line("gen_to_be_invoked." + Escape(s.Name) + " = " + values[0] + ";");
+            }
+            else if (!s.IsStatic)
             {
                 w.Line(Self(type, c) + ";");
                 if (isStruct)
@@ -2377,7 +2451,7 @@ namespace XLua.SourceGenerator
                     w.Line("}");
                     w.Line("catch (global::System.Exception e)");
                     w.Line("{");
-                    w.Line("    return " + LuaAPI + ".luaL_error(L, \"cast to \" + typeof(" + cs + ") + \" exception:\" + e);");
+                    w.Line("    return " + LuaAPI + ".luaL_error(L, \"cast to \" + typeof(" + cs + ") + \" exception:\" + global::XLua.Binding.BindingApi.ExceptionText(e));");
                     w.Line("}");
                 }
                 w.Close();

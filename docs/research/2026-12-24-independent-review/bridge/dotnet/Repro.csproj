@@ -1,6 +1,7 @@
 <!-- Builds one reproduction program with the xLua runtime sources for .NET.
      From the repository root:
-       dotnet build <this file> -p:XLuaRepo=$PWD -p:Repro=<path>/ReproNN_Name.cs -o $OUT/dn
+       dotnet build <this file> -p:XLuaRepo=$PWD -p:Repro=$(realpath <path>/ReproNN_Name.cs) -o $OUT/dn
+       (an absolute path: MSBuild reads a relative one from this file's folder)
        LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll
      $OUT holds libxlua.so (Lua 5.5, legacy preset). Add -p:ExtraDefines=FORCE_REFLECTION for reflection wrappers. -->
 <Project Sdk="Microsoft.NET.Sdk">

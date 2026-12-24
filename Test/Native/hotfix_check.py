@@ -371,9 +371,10 @@ def source_gen_pass():
     shutil.copy2(pristine, exe2)
     shutil.copy2(a.plugin, multi_sg / a.plugin.name)
     second_sg = multi_sg / "HotfixFixture.SecondSG.dll"
-    # C# 12 for the `ref readonly` parameters of RemoteReadonlyArgs*.
+    # C# 12 for the `ref readonly` parameters of RemoteReadonlyArgs*. Optimized, as players are compiled: the IL
+    # differs (RemoteCtorSwitch needs a switch whose cases jump straight to the constructor's ret).
     builder.compile(second_sg, [repo / "Test/Native/HotfixFixtureSecondSG.cs"], refs=[exe2], defines=DEFINES, library=True,
-                    langversion="12")
+                    langversion="12", extra=["-optimize+"])
     if not list(builder.generated(second_sg).rglob("XLua.HotfixBridges.g.cs")):
         raise SystemExit("the source generator wrote no HotfixBridges for " + second_sg.name)
     maps = []
@@ -386,6 +387,8 @@ def source_gen_pass():
         for method, why in [("TakeRefStruct", "ref struct"), ("RefReturn", "returns by reference")]:
             if not any("hotfix skips" in line and odd + "::" + method in line and why in line for line in log.splitlines()):
                 raise SystemExit("the injector did not report that it skips %s.%s (%s)" % (odd, method, why))
+    if not any("hotfix skips" in line and "RemoteOdd::VarArgs" in line and "__arglist" in line for line in log.splitlines()):
+        raise SystemExit("the injector did not report that it skips RemoteOdd.VarArgs (__arglist)")
     if '["<assembly>"] = "HotfixFixture.SecondSG"' not in maps[1].read_text() or "HotfixFixture.SecondSG.RemoteKeyed" not in maps[1].read_text():
         raise SystemExit("the id map of HotfixFixture.SecondSG.dll lacks RemoteKeyed with its assembly")
     # [assembly: Hotfix(HotfixFlag.IntKey, typeof(A), typeof(B))]: both types, with the flag.
