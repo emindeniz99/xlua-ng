@@ -180,13 +180,13 @@ the 5.3.6 leg only. The `linux / ASan + UBSan (<leg>)` jobs run
 |---|---|
 | `legacy 5.3.6, 5.4.9` | the legacy preset on these versions |
 | `legacy 5.5.1, luajit` | the same on Lua 5.5.1 and LuaJIT, then the LuaCATS definitions on LuaJIT |
-| `fuzz, core, luajit-uint` | `core-5.4.9 core-5.5.1`, `luajit-uint`, every fuzz target's committed seed corpus once, the bridge fuzzed for 60 seconds |
+| `fuzz, core, luajit-uint` | `core-5.4.9 core-5.5.1`, `luajit-uint`, every fuzz target's committed seed corpus once, `alloc_failures.sh`, the bridge fuzzed for 60 seconds |
 | `minimal` | `XLUA_PRESET=minimal`, the four default versions |
 | `LuaScript` | `XLUA_LUASCRIPT=ON` on 5.4.9 and 5.5.1 |
 
 The corpus replay (`Test/Fuzz/run.sh replay` and `run_bridge.sh replay`) covers
-the six targets on Lua 5.5.1, the bridge on the legacy preset, and the i64 and
-bridge targets on LuaJIT (owner decision Q64 of 2026-10-28), and since the same
+the seven targets on Lua 5.5.1, the bridge on the legacy preset, and the i64 and
+bridge targets (since 2026-12-24 also fast) on LuaJIT (owner decision Q64 of 2026-10-28), and since the same
 day the bridge on legacy Lua 5.3.6 and minimal Lua 5.4.9, where two of its
 reproducers came from. Since 2026-10-19 a `core + LuaScript` job (`<platform> / core +
 LuaScript / Lua <version>`, Linux and macOS, Lua 5.4.9 and 5.5.1, 45 minutes
@@ -270,8 +270,8 @@ runner agree. That job also runs on pushes to
 Its `fuzz-bridge` job runs `Test/Fuzz/run_bridge.sh` for 30 minutes on four
 configurations every Monday at 03:17 UTC and by hand, keeping its corpus in the
 Actions cache (owner decision 2026-10-28). Its `fuzz` job runs `Test/Fuzz/run.sh`'s
-five other targets in the same schedule, 5 minutes each on Lua 5.5.1 (lua, i64,
-struct, path, core) and LuaJIT (i64), and by hand on 5.3.6 and 5.4.9 too. A
+six other targets in the same schedule, 5 minutes each on Lua 5.5.1 (lua, i64,
+struct, path, fast, core) and LuaJIT (i64, fast), and by hand on 5.3.6 and 5.4.9 too. A
 manual run of either job fuzzes for the `fuzz-seconds` input (default 300, at
 most 1800). The `fuzz` job runs its targets one after another, so by hand its
 limit is 180 minutes instead of 60 (since 2026-12-22): five targets of 30
