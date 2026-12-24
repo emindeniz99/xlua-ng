@@ -290,6 +290,35 @@ testobj:TestEvent('-', lua_event_callback)
 
 On a struct, the handler is stored in the struct that the Lua value holds. A struct read from a field or property is a copy, as in C#: `holder.Inner:TestEvent('+', f)` changes only Lua's copy, so assign it back (`local inner = holder.Inner; inner:TestEvent('+', f); holder.Inner = inner`).
 
+##### Wait in a script: coroutines
+
+`util.cs_generator` turns a Lua function into an `IEnumerator`, which Unity runs like a coroutine of C#. `coroutine.yield` in it is C#'s `yield return`:
+
+```lua
+local util = require 'xlua.util'
+
+behaviour:StartCoroutine(util.cs_generator(function()   -- behaviour: any MonoBehaviour of the scene
+    for wave = 1, 3 do
+        print("wave " .. wave)
+        coroutine.yield(CS.UnityEngine.WaitForSeconds(2))
+    end
+    coroutine.yield(nil)                                -- one frame
+    print("no more waves")
+end))
+```
+
+It needs this configuration. C# calls the Lua function through `IEnumerator`, and `StartCoroutine` belongs to `MonoBehaviour`: `[LuaCallCSharp]` on your own class does not cover its base class. Without the second line all is well in the Editor, and an IL2CPP player can say `attempt to call a nil value (method 'StartCoroutine')`:
+
+```csharp
+[assembly: CSharpCallLua(typeof(System.Collections.IEnumerator))]
+[assembly: LuaCallCSharp(typeof(MonoBehaviour), typeof(WaitForSeconds))]
+```
+
+- `coroutine.yield(2)` waits one frame, not two seconds: Unity takes a number for "the next frame".
+- `StartCoroutine(function() ... end)` without `cs_generator` passes null, and Unity throws a `NullReferenceException`.
+- `attempt to yield from outside a coroutine`: the function runs in a call from C#, such as `Update`, and cannot wait there.
+- An error in the function ends the coroutine and is logged by Unity, with the line in Lua.
+
 ##### Support for 64-bit integers
 
 In Lua 5.3 and later builds, C# long and ulong use native 64-bit Lua integers. In LuaJIT builds, xLua supplies a 64-bit integer extension and maps both types to userdata.
@@ -346,6 +375,18 @@ Lua can call it in this way:
 
 ```lua
 obj:Foo({b = {a = 100}, c = 200})
+```
+
+##### A struct from a property is a copy
+
+`enemy.Position` gives Lua a copy of the `Vector3`, as in C#. A change to the copy does not reach the enemy, and there is no error (C# refuses to compile the same line). Change the copy and assign it back, or assign a new one:
+
+```lua
+enemy.Position.x = 1            -- changes a copy that nobody keeps
+
+local position = enemy.Position
+position.x = 1
+enemy.Position = position
 ```
 
 ##### Get type (equivalent to C#'s typeof)

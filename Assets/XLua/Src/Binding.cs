@@ -287,16 +287,16 @@ namespace XLua.Binding
             { "op_BitwiseOr", "|" }, { "op_ExclusiveOr", "^" }, { "op_LeftShift", "<<" }, { "op_RightShift", ">>" },
         };
 
-        // The error of a binary operator whose operands no overload takes, as
-        // the generated operator wrappers raise it; the emitted and reflection
-        // wrappers call this (not generated code). Lua calls the metamethod of
-        // either operand, so it names the one that is not of the type.
+        // The error of a binary operator whose operands no overload takes, for
+        // the wrappers of every binding mode. Lua calls the metamethod of
+        // either operand, so it names the one that is not of the type, and what it is.
         public static int InvalidOperatorArguments(ObjectTranslator translator, RealStatePtr L, Type type, string methodName)
         {
             string symbol;
             if (!operatorSymbols.TryGetValue(methodName, out symbol)) symbol = methodName;
-            return LuaAPI.luaL_error(L, "invalid arguments to " + (translator.Assignable(L, 1, type) ? "right" : "left")
-                + " hand of " + symbol + " operator, need " + type + "!");
+            bool left = translator.Assignable(L, 1, type);
+            return LuaAPI.luaL_error(L, "invalid arguments to " + (left ? "right" : "left") + " hand of " + symbol + " operator, need "
+                + type.GetFriendlyName() + "! got " + ArgumentName(translator, L, left ? 2 : 1));
         }
 
         // How a wrapper that raises InvalidArguments is called.
@@ -411,6 +411,9 @@ namespace XLua.Binding
                 LuaAPI.xlua_pushargerror(L, index, expected + " expected, got " + got);
                 string message = LuaAPI.lua_tostring(L, -1);
                 LuaAPI.lua_pop(L, 1);
+                // Lua counts the object for a call with '.': enemies.Remove(enemy) passes the enemy as the object.
+                if (first == 2 && type == LuaTypes.LUA_TNONE && message.Contains("#" + index + " "))
+                    message += ": call an instance method with ':', obj:Method(...), not with '.'";
                 throw new LuaException(message);
             }
         }
