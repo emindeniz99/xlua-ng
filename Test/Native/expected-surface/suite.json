@@ -117,6 +117,13 @@
      ]
     },
     {
+     "name": "Plus",
+     "static": false,
+     "overloads": [
+      "BridgeHardening.Probe::Plus(System.Int32)"
+     ]
+    },
+    {
      "name": "Self",
      "static": false,
      "overloads": [

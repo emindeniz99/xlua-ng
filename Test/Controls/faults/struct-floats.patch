@@ -1,0 +1,15 @@
+Fault: C# writes the last float of a vector past the end of a smaller struct in Lua's memory
+Test: managed CMyTestCaseBridgeHardening.CaseCheckStructAccessorsForeign
+
+diff --git a/Assets/XLua/Src/LuaDLLBridge.cs b/Assets/XLua/Src/LuaDLLBridge.cs
+--- a/Assets/XLua/Src/LuaDLLBridge.cs
++++ b/Assets/XLua/Src/LuaDLLBridge.cs
+@@ -1196,7 +1196,7 @@ namespace XLua.LuaDLL
+         {
+             byte* block = (byte*)buff;
+             if (block == null || offset < 0 || (((long)block + offset) & 3) != 0 || *(int*)block != -1
+-                || *(uint*)(block + 4) < (uint)offset + (uint)count * sizeof(float))
++                || *(uint*)(block + 4) < (uint)offset + (uint)(count - 1) * sizeof(float))
+             {
+                 return null;
+             }

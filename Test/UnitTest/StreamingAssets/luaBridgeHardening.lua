@@ -57,6 +57,7 @@ function CMyTestCaseBridgeHardening.CaseCheckObjectsForeignSelf(self)
         ASSERT_EQ(text, "<invalid c# object>")
         -- Method wrappers and field getters see no object (a C# exception), in every mode.
         ASSERT_EQ(pcall(o.GetValue, fake), false)
+        ASSERT_EQ(pcall(o.Plus, fake, 1), false)
         ASSERT_EQ(pcall(mt.__index, fake, "Value"), false)
     else
         -- Upstream: the forged block names o.
@@ -64,6 +65,7 @@ function CMyTestCaseBridgeHardening.CaseCheckObjectsForeignSelf(self)
     end
     -- Real objects are unaffected.
     ASSERT_EQ(o:GetValue(), 5)
+    ASSERT_EQ(o:Plus(2), 7)
     ASSERT_EQ(o.Value, 5)
     ASSERT_EQ(P.Make(6):GetValue(), 6)
     ASSERT_TRUE(string.find(tostring(o), "Probe5", 1, true) == 1)
@@ -90,6 +92,8 @@ function CMyTestCaseBridgeHardening.CaseCheckStructAccessorsForeign(self)
         -- structclone already checked the tag.
         ASSERT_EQ(pcall(xlua.structclone, fake), false)
     end
+    -- C#'s own copies of floats keep inside the struct, too.
+    ASSERT_EQ(CS.BridgeHardening.Natives.StructFloats()(), "")
     -- A decimal is a struct userdata with the tag in every binding mode.
     local d = CS.System.Convert.ToDecimal(1)
     set(d, 7)
