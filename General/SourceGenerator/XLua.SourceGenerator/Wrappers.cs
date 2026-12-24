@@ -556,25 +556,24 @@ namespace XLua.SourceGenerator
             // whose whole chain is in one metadata assembly.
             var assembly = t.ContainingAssembly;
             if (assembly == null || SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)) return null;
+            // The base classes add overloads (MemberContext.InheritedOverloads).
+            var bases = new List<Guid>();
+            for (var b = t.BaseType; b != null; b = b.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(b.ContainingAssembly, assembly)) continue;
+                Guid? id = ModuleId(compilation, b.ContainingAssembly);
+                if (id == null) return null;
+                bases.Add(id.Value);
+            }
             for (var c = t; c != null; c = c.ContainingType)
             {
                 if (c.TypeArguments.Any(a => !SymbolEqualityComparer.Default.Equals(a.ContainingAssembly, assembly) && a.SpecialType == SpecialType.None)) return null;
             }
-            var reference = compilation.GetMetadataReference(assembly) as PortableExecutableReference;
-            if (reference == null) return null;
-            Guid mvid;
-            try
-            {
-                var metadata = reference.GetMetadata() as AssemblyMetadata;
-                if (metadata == null) return null;
-                mvid = metadata.GetModules()[0].GetModuleVersionId();
-            }
-            catch (Exception)
-            {
-                return null;
-            }
+            Guid? mvid = ModuleId(compilation, assembly);
+            if (mvid == null) return null;
             var sb = new StringBuilder();
-            sb.Append(mvid).Append('|').Append(Names.Clr(t)).Append('|').Append(ctx.Fingerprint).Append('|');
+            foreach (var id in bases) sb.Append(id).Append('|');
+            sb.Append(mvid.Value).Append('|').Append(Names.Clr(t)).Append('|').Append(ctx.Fingerprint).Append('|');
             // The assemblies the type's assembly references that this
             // compilation does not: their types are error types here, so the
             // same DLL gives another model in an assembly that references them
@@ -594,6 +593,21 @@ namespace XLua.SourceGenerator
                 }
             }
             return sb.ToString();
+        }
+
+        // The module version id of a referenced DLL, or null.
+        static Guid? ModuleId(Compilation compilation, IAssemblySymbol assembly)
+        {
+            var reference = assembly == null ? null : compilation.GetMetadataReference(assembly) as PortableExecutableReference;
+            if (reference == null) return null;
+            try
+            {
+                return (reference.GetMetadata() as AssemblyMetadata)?.GetModules()[0].GetModuleVersionId();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         // The types that referenced assemblies wrap, by Lua name, with the assembly's name.
@@ -1284,7 +1298,7 @@ namespace XLua.SourceGenerator
             w.Line("catch (global::System.Exception gen_e)");
             w.Line("{");
             w.Line(instance ? "    return global::XLua.Binding.BindingApi.InstanceException(L, gen_e);"
-                : "    return " + LuaAPI + ".luaL_error(L, \"c# exception:\" + gen_e);");
+                : "    return " + LuaAPI + ".luaL_error(L, \"c# exception:\" + global::XLua.Binding.BindingApi.ExceptionText(gen_e));");
             w.Line("}");
         }
 
@@ -1352,6 +1366,8 @@ namespace XLua.SourceGenerator
         // declares and the arguments convert to: with `override F(int)` next to
         // `F(long)`, x.F(1) calls F(long). Such an override is called through the
         // class that declares the method first, which ends in the same override.
+        // So is an inherited overload (MemberContext.InheritedOverloads) that a
+        // method of a nearer class would take the arguments of.
         static string Receiver(INamedTypeSymbol type, Overload o, int real, Compilation c, out bool cast)
         {
             var m = o.Method;
@@ -1361,7 +1377,7 @@ namespace XLua.SourceGenerator
             int written = ExplicitDefaults(o, real) == "" ? real : o.Parameters.Length;
             for (var t = type; t != null && !SymbolEqualityComparer.Default.Equals(t, declared.ContainingType); t = t.BaseType)
             {
-                if (m.IsOverride && t.GetMembers(m.Name).OfType<IMethodSymbol>().Any(x => x.MethodKind == MethodKind.Ordinary && !x.IsOverride
+                if (t.GetMembers(m.Name).OfType<IMethodSymbol>().Any(x => x.MethodKind == MethodKind.Ordinary && !x.IsOverride
                     && c.IsSymbolAccessibleWithin(x, c.Assembly) && (Applicable(x, o.Parameters, real, c) || Applicable(x, o.Parameters, written, c)))) cast = true;
             }
             return cast ? "((" + Names.Cs(declared.ContainingType) + ")gen_to_be_invoked)" : "gen_to_be_invoked";
@@ -2395,7 +2411,7 @@ namespace XLua.SourceGenerator
                     w.Line("}");
                     w.Line("catch (global::System.Exception e)");
                     w.Line("{");
-                    w.Line("    return " + LuaAPI + ".luaL_error(L, \"cast to \" + typeof(" + cs + ") + \" exception:\" + e);");
+                    w.Line("    return " + LuaAPI + ".luaL_error(L, \"cast to \" + typeof(" + cs + ") + \" exception:\" + global::XLua.Binding.BindingApi.ExceptionText(e));");
                     w.Line("}");
                 }
                 w.Close();

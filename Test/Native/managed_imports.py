@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 REPO = Path(__file__).resolve().parents[2]
-PATTERN = r'\[DllImport\((.*?)\)\]\s*(?://[^\n]*\s*)*(?:\[[^\]]+\]\s*)*(?:public|internal) static extern [^;]+?\s+(\w+)\s*\('
+PATTERN = r'\[DllImport\((.*?)\)\]\s*(?://[^\n]*\s*)*(?:\[[^\]]+\]\s*)*(?:public|internal) (?:new )?static extern [^;]+?\s+(\w+)\s*\('
 
 
 def _condition(expression, defined, other):

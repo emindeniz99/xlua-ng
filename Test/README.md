@@ -1324,7 +1324,9 @@ python3 Test/Native/source_gen_edges.py --plugin BUILD/libxlua.so --output DIR
 ```
 
 Each member gives Lua the value that C# has, or a diagnostic says why not; the
-script checks both, and that the generated code has no warnings. Before the
+script checks both, and that the generated code has no warnings. It also runs
+the cases of `Test/Native/BridgeRegression` about inherited overloads and
+exceptions whose text throws with generated wrappers. Before the
 fixes of 2026-12-24 the generated builds did not compile and the build without
 the generator ended in the first `LuaEnv`. It needs the .NET SDK and runs on
 .NET only; `build_source_generator.py --test` covers the same rules with C# 9

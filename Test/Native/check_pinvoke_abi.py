@@ -42,7 +42,7 @@ C_TYPES = {
     "ObjectRelationshipReport": "ptr", "xlua_core_resolver": "ptr", "xlua_core_dispatch": "ptr",
 }
 CS_IMPORT = re.compile(r'\[DllImport\(([^)]*)\)\]\s*(?://[^\n]*\s*)*(?:\[[^\]]+\]\s*)*'
-                       r'(?:public|internal|private)?\s*static extern ([\w\[\]]+)\s+(\w+)\s*\(([^)]*)\)')
+                       r'(?:public|internal|private)?\s*(?:new\s+)?static extern ([\w\[\]]+)\s+(\w+)\s*\(([^)]*)\)')
 # A result type ends in a space or '*' ("const char *(lua_pushstring) (...)", "int xlua_gc(...)"),
 # so a call such as "lua_pop(L, 1);" is not read as a declaration.
 C_FUNCTION = re.compile(r'(?:LUA_API|LUALIB_API|LUAMOD_API|LUASOCKET_API|^)[ \t]*(\w[\w \t]*?[ \t*])'
