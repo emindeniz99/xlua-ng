@@ -106,6 +106,8 @@ With the source generator, Lua reads and writes the number and `bool` fields of 
 
 A `LuaCallCSharp` struct that could have `GCOptimize` and does not gets warning `XLSG015`: each result of the type is an object that Lua's collector finds in one step, and hundreds of them in a frame make a long one. If Lua rarely gets the struct, silence it with the line `-nowarn:XLSG015` in `Assets/csc.rsp`, or in a `csc.rsp` next to the asmdef.
 
+xLua's own list has `Vector2`, `Vector3`, `Vector4`, `Color`, `Quaternion`, `Ray`, `Ray2D`, `Bounds`, `Rect`, `Vector2Int`, `Vector3Int` and `Color32`. A game whose scripts use another one, such as `Plane`, `Matrix4x4`, `RectInt` or `BoundsInt`, adds it with `[assembly: XLua.GCOptimize(typeof(UnityEngine.Plane))]`; each type adds about 12 to 17 KB of code to the player (x64, before compression).
+
 xLua configures no type of Unity's physics, as a project can turn that module off. A game that casts rays wants `[assembly: XLua.GCOptimize(typeof(UnityEngine.RaycastHit))]` and the same for `LuaCallCSharp`.
 
 ### XLua.AdditionalProperties
