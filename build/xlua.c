@@ -2035,19 +2035,18 @@ static void push_floats(lua_State *L, const float *values, int size, int idx) {
 }
 
 /* The same for the result of an operation. xlua.setmetatable may have given the type
- * another metatable since the operation's first use: the old one knows the type's
- * id ([1]), under which the registry has the present one. Leaves both below it. */
-static void push_result(lua_State *L, const float *values, int size, int idx) {
-	lua_rawgeti(L, idx, 1);
-	lua_rawgeti(L, LUA_REGISTRYINDEX, (int)lua_tointeger(L, -1));
+ * another metatable since the operation's first use, whose one is at idx: the registry
+ * has the present one under the type's id, at idx_id. Leaves it below the struct. */
+static void push_result(lua_State *L, const float *values, int size, int idx, int idx_id) {
+	lua_rawgeti(L, LUA_REGISTRYINDEX, (int)lua_tointeger(L, idx_id));
 	push_floats(L, values, size, lua_istable(L, -1) ? lua_gettop(L) : idx);
 }
 
 /* Upvalue 1 is the C# function, 2 the operation. 3 and 4 belong to the first form
  * of the operation, 5 and 6 to the second: the metatables of the two operands
  * (without operands, the one of the result), nil before the samples were tried, or
- * false when C# calculates otherwise. */
-#define MATHS_UPVALUES 6
+ * false when C# calculates otherwise. 7 and 8 are the ids of the types of 4 and 6. */
+#define MATHS_UPVALUES 8
 
 /* Tries the samples with the metatables of the operands at a and b. */
 XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, int b) {
@@ -2121,6 +2120,12 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 		}
 		lua_pop(L, 1);
 	}
+	if (lua_istable(L, -1)) {
+		lua_rawgeti(L, -1, 1); /* a float from C# */
+		lua_pushinteger(L, lua_tointeger(L, -1));
+		lua_replace(L, lua_upvalueindex(7 + s->second));
+		lua_pop(L, 1);
+	}
 	lua_replace(L, lua_upvalueindex(state + 1));
 	lua_replace(L, lua_upvalueindex(state));
 }
@@ -2184,7 +2189,7 @@ static int struct_maths(lua_State *L) {
 	}
 	maths_calculate(&s, a, b, number, out);
 	if (s.result > 0) {
-		push_result(L, out, s.result, lua_upvalueindex(state + 1));
+		push_result(L, out, s.result, lua_upvalueindex(state + 1), lua_upvalueindex(7 + s.second));
 	} else if (s.result == 0) {
 		lua_pushnumber(L, (lua_Number)out[0]);
 	} else {
