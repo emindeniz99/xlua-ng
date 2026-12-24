@@ -5,7 +5,8 @@
     python3 Tools/make_upm_package.py --output DIR --plugin arm64/libxlua.dylib=PATH \\
         --source-gen GEN_BUILD_DIR --tarball OUT.tgz
     python3 Tools/make_upm_package.py --release --output DIR --plugins ANDROID_BUILD/plugin_lua55 \\
-        --plugins IOS_BUILD/plugin_lua55 ... --source-gen GEN_BUILD_DIR --tarball OUT.tgz
+        --plugins IOS_BUILD/plugin_lua55 ... --source-gen GEN_BUILD_DIR --hotfix-tools TOOLS_DIR \\
+        --tarball OUT.tgz
 
 Layout (docs/design/source-generator.md, "M6 as implemented"):
 
@@ -14,7 +15,7 @@ Layout (docs/design/source-generator.md, "M6 as implemented"):
     README.md               what the package holds and how to install it
     CHANGELOG.md            the repository's CHANGELOG.md
     LICENSE.md              the repository's LICENSE.TXT
-    Third Party Notices.md  Lua, LuaSocket and lua-snapshot, which the plugins and build~ contain
+    Third Party Notices.md  Lua, LuaSocket and lua-snapshot, which the plugins and build~ contain, and Mono.Cecil of Tools~
     Runtime/                Assets/XLua/Src without Editor, with XLua.asmdef
     Runtime/Analyzers/      the source generator with its RoslynAnalyzer .meta (--source-gen)
     Editor/                 Assets/XLua/Src/Editor, with XLua.Editor.asmdef
@@ -22,6 +23,7 @@ Layout (docs/design/source-generator.md, "M6 as implemented"):
                             (the plugin variant selector); compiled also with XLUA_CORE_ONLY (core-luascript.md 2.2.1)
     Plugins/                the native plugins given, with the .meta files of Assets/Plugins
     Plugins/WebGL/          xlua_webgl.cpp, its includes pointed at build~/ (the C sources it compiles)
+    Tools~/                 the hotfix injector with Mono.Cecil (--hotfix-tools); the Editor runs it as a program of its own
     Documentation~/         Assets/XLua/Doc; links out of that folder point at the repository on GitHub
     Samples~/Examples, Samples~/Tutorial   Assets/XLua/Examples (with their XLuaConfig.cs) and Tutorial
 
@@ -31,7 +33,7 @@ reflection, and [CSharpCallLua] delegates fail in IL2CPP players. Tests build
 such packages on purpose; a release package needs --source-gen.
 
 --release checks that the package is one that may be released: the source
-generator, the samples, the WebGL sources and every plugin of RELEASE_PLUGINS
+generator, the hotfix injector, the samples, the WebGL sources and every plugin of RELEASE_PLUGINS
 (the Lua 5.5.1 libraries of every platform and the variants the plugin
 selector takes) must be in it, and CHANGELOG.md must have a section for the
 version. publish.yml builds the release package with it
@@ -324,6 +326,23 @@ def add_source_generator(pkg, build_dir):
                     str(build_dir.resolve()), "--install", str(pkg.root / "Runtime/Analyzers")], check=True)
 
 
+def add_hotfix_tools(pkg, folder):
+    """The hotfix injector with Mono.Cecil as Tools~, where Hotfix.cs finds it when the project has none
+    (SetupValidator.FindHotfixTools). Only the files that its manifest lists; it must be built from this Hotfix.cs."""
+    manifest = folder / "XLuaHotfixInject.manifest"
+    if not manifest.is_file():
+        sys.exit("--hotfix-tools: %s is missing; run Tools/build_tools.py --output %s" % (manifest, folder))
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    source = (ASSETS / "XLua/Src/Editor/Hotfix.cs").read_bytes()
+    source = source[3:] if source.startswith(b"\xef\xbb\xbf") else source
+    if "hotfix-source-sha256=" + hashlib.sha256(source.replace(b"\r", b"")).hexdigest() not in lines:
+        sys.exit("--hotfix-tools: %s was built from another Hotfix.cs; run Tools/build_tools.py again" % folder)
+    dest = pkg.root / "Tools~"
+    dest.mkdir()
+    for name in [manifest.name] + [line[len("file="):] for line in lines if line.startswith("file=")]:
+        shutil.copyfile(folder / name, dest / name)
+
+
 def asmdef_source(rel):
     """Assets/XLua/<rel>, or Assets/XLua/Asmdef~/<rel> in a tree switched to Assembly-CSharp."""
     placed, parked = ASSETS / "XLua" / rel, ASSETS / "XLua/Asmdef~" / rel
@@ -378,8 +397,8 @@ def changelog(version, commit, release):
     return text.rstrip("\n") + "\n\nThis package was built from xlua-ng commit %s.\n" % commit
 
 
-def third_party_notices():
-    """The notices of the third-party code that the native plugins and build~ contain."""
+def third_party_notices(hotfix_tools):
+    """The notices of the third-party code that the native plugins, build~ and Tools~ contain."""
     lua_h = (repo / "build/lua-5.5.1/src/lua.h").read_text(encoding="utf-8")
     m = re.search(r"/\*{10,}\n(\* Copyright \(C\) [^\n]*Lua\.org.*?)\*{10,}/", lua_h, re.S)
     if not m:
@@ -421,6 +440,22 @@ def third_party_notices():
         "```text", snapshot.strip(), "```",
         "",
     ]
+    if hotfix_tools:
+        # xLua's LICENSE.TXT has Cecil's copyright lines and the terms of the MIT License once for all.
+        licences = (repo / "LICENSE.TXT").read_text(encoding="utf-8", errors="replace").replace("\r", "")
+        m = re.search(r"^\d+\. (Mono\.Cecil [\d.]+) [^\n]*\n(Copyright.*?)\n\n", licences, re.M | re.S)
+        terms = re.search(r"^Terms of the MIT License:\n-+\n+(.*DEALINGS IN THE SOFTWARE\.)", licences, re.M | re.S)
+        if not m or not terms:
+            sys.exit("no Mono.Cecil licence in LICENSE.TXT; update make_upm_package.py")
+        parts += [
+            "## " + m.group(1),
+            "",
+            "Component: the assemblies `Mono.Cecil*.dll` in `Tools~`, which the hotfix injector uses in the Editor; not in "
+            "players. License type: MIT. Source: https://github.com/jbevain/cecil",
+            "",
+            "```text", m.group(2), "", terms.group(1), "```",
+            "",
+        ]
     return "\n".join(parts)
 
 
@@ -450,7 +485,7 @@ in Lua, such as `p:Hit('x')`, then raises an error instead of passing 0.
 
 The native plugins are Lua 5.5.1 builds. The guides are in `Documentation~`;
 the examples and tutorials are samples you import from the Package Manager
-window. Third-party licences are in `Third Party Notices.md`.
+window. `Tools~`, in released packages, holds the injector for hotfix builds. Third-party licences are in `Third Party Notices.md`.
 """
 
 
@@ -544,15 +579,17 @@ def main():
     p.add_argument("--source-gen", type=Path, metavar="BUILD_DIR",
                    help="build the source generator into BUILD_DIR (Tools/build_source_generator.py) "
                         "and put it in Runtime/Analyzers")
+    p.add_argument("--hotfix-tools", type=Path, metavar="DIR",
+                   help="put the hotfix injector that Tools/build_tools.py --output DIR built into Tools~")
     p.add_argument("--no-samples", action="store_true", help="leave out Samples~ (Examples and Tutorial)")
     p.add_argument("--no-webgl", action="store_true", help="leave out the WebGL plugin source and build~")
     p.add_argument("--tarball", type=Path, metavar="FILE.tgz", help="also write the package as a .tgz")
     p.add_argument("--release", action="store_true",
-                   help="fail unless the package may be released: --source-gen, samples, WebGL, every plugin of "
+                   help="fail unless the package may be released: --source-gen, --hotfix-tools, samples, WebGL, every plugin of "
                         "RELEASE_PLUGINS and a CHANGELOG.md section for the version")
     a = p.parse_args()
-    if a.release and (not a.source_gen or a.no_samples or a.no_webgl):
-        p.error("--release needs --source-gen, and takes no --no-samples or --no-webgl")
+    if a.release and (not a.source_gen or not a.hotfix_tools or a.no_samples or a.no_webgl):
+        p.error("--release needs --source-gen and --hotfix-tools, and takes no --no-samples or --no-webgl")
     if not re.match(r"^[a-z0-9][a-z0-9._-]*$", a.name):
         p.error("--name must be lower case: letters, digits, dots, hyphens and underscores")
     if not re.match(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$", a.version):
@@ -594,6 +631,8 @@ def assemble(a, root, plugin_files):
                  core=True)
     if a.source_gen:
         add_source_generator(pkg, a.source_gen)
+    if a.hotfix_tools:
+        add_hotfix_tools(pkg, a.hotfix_tools)
     added = add_plugins(pkg, a.plugins, plugin_files)
     if a.release:
         missing = [rel for rel in RELEASE_PLUGINS if rel not in added]
@@ -618,7 +657,7 @@ def assemble(a, root, plugin_files):
                                          site=SITE, repository=REPOSITORY))
     pkg.write("CHANGELOG.md", changelog(a.version, commit, a.release))
     pkg.write("LICENSE.md", (repo / "LICENSE.TXT").read_text(encoding="utf-8", errors="replace"))
-    pkg.write("Third Party Notices.md", third_party_notices())
+    pkg.write("Third Party Notices.md", third_party_notices(a.hotfix_tools))
     link_to_release(root, a.version)
     pkg.ensure_folder_metas()
     problems, count = lint(root)
@@ -628,8 +667,9 @@ def assemble(a, root, plugin_files):
         tarball(root, a.tarball.resolve())
     for note in pkg.notes:
         print("note: " + note)
-    print("XLUA_UPM_PACKAGE: %s %s at %s (%d assets with .meta, plugins: %s, webgl sources: %d, source generator: %s%s)" % (
+    print("XLUA_UPM_PACKAGE: %s %s at %s (%d assets with .meta, plugins: %s, webgl sources: %d, source generator: %s, hotfix tools: %s%s)" % (
         a.name, a.version, root, count, ", ".join(added) or "none", webgl, "yes" if a.source_gen else "no",
+        "yes" if a.hotfix_tools else "no",
         ", tarball " + str(a.tarball.resolve()) if a.tarball else ""))
 
 

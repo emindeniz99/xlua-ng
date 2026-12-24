@@ -69,7 +69,7 @@ namespace CSObjectWrapEditor
             const bool hotfix = false;
 #endif
             // Resources.Load finds files in Resources folders of the project and of embedded packages.
-            return Validate(XLua.Utils.GetAllTypes(), hotfix, "./Tools/", FindHotfixSource(), new[] { "Assets", "Packages" });
+            return Validate(XLua.Utils.GetAllTypes(), hotfix, FindHotfixTools(), FindHotfixSource(), new[] { "Assets", "Packages" });
         }
 
         // types: where the configuration is read from. hotfixEnabled: whether
@@ -499,7 +499,9 @@ namespace CSObjectWrapEditor
         public static List<string> CheckHotfixTools(string toolsPath, string hotfixSource, out bool unusable)
         {
             var problems = new List<string>();
-            const string rebuild = " Run python3 Tools/build_tools.py from the project root.";
+            const string rebuild = " Extract xlua-tools_<tag>.tgz of your xLua release into the project folder, or run python3 "
+                + "Tools/build_tools.py from the project root. A released UPM package has the injector in Tools~/, and it is used when "
+                + "the project's Tools/ has none.";
             unusable = false;
             string injector = Path.Combine(toolsPath, "XLuaHotfixInject.exe");
             if (!File.Exists(injector))
@@ -557,6 +559,28 @@ namespace CSObjectWrapEditor
             }
         }
 
+        // The folder with the hotfix injector: the project's Tools/ when it has one,
+        // so that a project can use a build of its own, else Tools~/ of the UPM
+        // package that xLua is in. Unity does not import a folder whose name ends
+        // in ~, so the package's Mono.Cecil never meets the one of the project.
+        // The project's Tools/ also when neither has it, for the message.
+        public static string FindHotfixTools()
+        {
+            const string own = "./Tools/";
+#if !XLUA_GENERAL
+            if (!File.Exists(own + "XLuaHotfixInject.exe"))
+            {
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(SetupValidator).Assembly);
+                if (package != null)
+                {
+                    string shipped = package.resolvedPath.Replace('\\', '/') + "/Tools~/";
+                    if (File.Exists(shipped + "XLuaHotfixInject.exe")) return shipped;
+                }
+            }
+#endif
+            return own;
+        }
+
         // The project's copy of xLua's Hotfix.cs (null outside Unity or when not found).
         public static string FindHotfixSource()
         {
@@ -564,7 +588,10 @@ namespace CSObjectWrapEditor
             foreach (var guid in AssetDatabase.FindAssets("Hotfix t:MonoScript"))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (path.EndsWith("/Editor/Hotfix.cs", StringComparison.Ordinal)) return path;
+                if (!path.EndsWith("/Editor/Hotfix.cs", StringComparison.Ordinal)) continue;
+                // Packages/<name>/ is not a folder on disk for a package in the cache or outside the project.
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
+                return package == null ? path : package.resolvedPath.Replace('\\', '/') + path.Substring(package.assetPath.Length);
             }
 #endif
             return null;
