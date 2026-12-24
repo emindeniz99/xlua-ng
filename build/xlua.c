@@ -897,7 +897,8 @@ static void raw_field(field_table *t, field_name *name, TValue *value) {
 #else
 	const TValue *o = luaH_getshortstr(t, name);
 	value->value_ = o->value_;
-	value->tt_ = o->tt_;
+	/* Lua 5.4 has a kind of nil for an absent key, which no script may see: it is not equal to nil */
+	value->tt_ = ttisnil(o) ? LUA_TNIL : o->tt_;
 #endif
 }
 

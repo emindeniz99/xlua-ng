@@ -2175,6 +2175,23 @@ number, word = 5, "a string"
     run(state, "plain, class, object, middle, computed, through, bare, cycle, short, holder, number, word, calls = nil")
 
 
+def check_ref_absent_nil(state):
+    """The nil that xlua_ref_getfield pushes for an absent field is the nil of scripts. Lua 5.4
+    keeps another kind of nil for an absent key, which is not equal to it."""
+    U16, value, valid = C.POINTER(C.c_uint16), C.c_int64(), C.c_int()
+    lib.luaL_ref.argtypes = [P, C.c_int]
+    lib.xlua_ref_getfield.argtypes = [P, C.c_int, U16, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_int64), C.POINTER(C.c_int)]
+    lib.lua_rawequal.argtypes = [P, C.c_int, C.c_int]
+    for code in ("return {}", "return {other = 1}", "return setmetatable({}, {__index = {}})"):
+        push_results(state, code, 1)
+        ref = lib.luaL_ref(state, REGISTRY)
+        key = (C.c_uint16 * 6)(*b"absent")
+        assert lib.xlua_ref_getfield(state, ref, key, 6, 0, 0, C.byref(value), C.byref(valid)) == 0
+        lib.lua_pushnil(state)
+        assert lib.lua_rawequal(state, -1, -2) == 1, code
+        lib.lua_settop(state, 0)
+
+
 def check_ref_path_weak(state):
     """A path of xlua_ref_getfield and xlua_ref_setfield through a table that only a weak table
     holds: making the next name can start an emergency collection, which freed that table
@@ -5948,7 +5965,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_path_weak", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_absent_nil", "ref_path_weak", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
