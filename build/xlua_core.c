@@ -677,7 +677,9 @@ static void cstack_check(lua_State *L, void *resumed) {
 }
 
 void xlua_set_cstack_check(void) {
-	xlua_cstack_check = cstack_check;
+	if (xlua_cstack_check == NULL) {  /* another thread may read it */
+		xlua_cstack_check = cstack_check;
+	}
 }
 #endif
 
