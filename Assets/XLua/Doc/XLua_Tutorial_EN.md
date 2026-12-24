@@ -307,7 +307,7 @@ behaviour:StartCoroutine(util.cs_generator(function()   -- behaviour: any MonoBe
 end))
 ```
 
-It needs this configuration. C# calls the Lua function through `IEnumerator`, and `StartCoroutine` belongs to `MonoBehaviour`: `[LuaCallCSharp]` on your own class does not cover its base class. Without the second line all is well in the Editor, and an IL2CPP player can say `attempt to call a nil value (method 'StartCoroutine')`:
+It needs this configuration. C# calls the Lua function through `IEnumerator`, and `StartCoroutine` belongs to `MonoBehaviour`: `[LuaCallCSharp]` on your own class does not cover its base class, which Lua then reaches through reflection, much slower in a player:
 
 ```csharp
 [assembly: CSharpCallLua(typeof(System.Collections.IEnumerator))]

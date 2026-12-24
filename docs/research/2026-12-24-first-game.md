@@ -31,7 +31,7 @@ timed.
 
 | | Minutes | What happened | Repaired |
 |---|---|---|---|
-| 1 | 60 | `game:StartCoroutine(...)` works in the Editor, and a stripped IL2CPP player says `attempt to call a nil value (method 'StartCoroutine')`: `[LuaCallCSharp]` on the game's class does not cover its base class | Tutorial, FAQ |
+| 1 | 60 | A method of a base class works in the Editor, and a stripped IL2CPP player says `attempt to call a nil value`: `[LuaCallCSharp]` on the game's class does not cover its base class | The generator lists the inherited members for `link.xml` ([below](#the-first-one-corrected-and-repaired)) |
 | 2 | 45 | `enemy.Position.x = 1` does nothing and says nothing: the property gives a copy | Tutorial, FAQ |
 | 3 | 40 | No page said how a script waits. `util.cs_generator` stood only in the hotfix guide and in example 6; the configuration of `IEnumerator` only in the examples' configuration file. `coroutine.yield(2)` waits one frame, not two seconds, and `StartCoroutine(function() ... end)` passes null | New section in the tutorial |
 | 4 | 40 | No page said how to load a script again. The obvious way leaves the old functions in C#'s delegates, in event handlers and in each `local shop`, and nothing says so | New section in Loading Lua sources |
@@ -45,6 +45,30 @@ timed.
 Left as it is: after an error in `Start`, `Update` throws a
 `NullReferenceException` in each frame, and the first error scrolls away. That is
 the game's own code, as in any Unity project.
+
+## The first one, corrected and repaired
+
+The game met this with `StartCoroutine` of the class that stood in for
+`MonoBehaviour`. With Unity's real one (6000.0.85f1) `StartCoroutine`, `Invoke` and
+`GetInstanceID` survive every stripping level that was tried, but `GetComponent`,
+`CompareTag` and `SendMessage`, which belong to `Component`, are nil at Minimal, Low
+and High [C]: a class with `[LuaCallCSharp]` that derives from `MonoBehaviour`, and
+no C# that calls them.
+
+The source generator now lists the public members that a configured class inherits
+from classes without configuration. Measured with IL2CPP on Linux x64, Low
+stripping, seven engine types and two behaviours configured:
+
+| `link.xml` keeps | Code (text) | Metadata | `GetComponent` in Lua |
+|---|---|---|---|
+| nothing of the base classes | 18,543,141 | 3,069,292 | nil |
+| their public members, without generic methods (chosen) | +42,340 | +15,036 | works |
+| the same with generic methods | +76,332 | not noted | works |
+| the base classes whole | +78,644 | +20,160 | works |
+
+The cost comes once for a project, not for each behaviour. Sizes are not
+compressed. No warning at compile time: every `MonoBehaviour` would have one, and
+Unity does not show an analyzer's infos.
 
 ## What was already good
 
