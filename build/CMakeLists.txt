@@ -816,7 +816,9 @@ if (XLUA_COVERAGE)
         message(FATAL_ERROR "XLUA_COVERAGE requires Clang (source-based coverage)")
     endif ()
     # Only xLua's own files are instrumented; the vendored runtimes are not measured.
-    set_property(SOURCE ${XLUA_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -fprofile-instr-generate -fcoverage-mapping)
+    # Atomic counters: the suite runs a LuaEnv on each of four threads, and a lost
+    # count can show a branch that ran as one that did not.
+    set_property(SOURCE ${XLUA_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -fprofile-instr-generate -fcoverage-mapping -fprofile-update=atomic)
     target_link_options (xlua PRIVATE -fprofile-instr-generate)
 endif ()
 
