@@ -92,6 +92,9 @@ namespace UnityEditor.Build.Reporting
 
 namespace XLua
 {
+    // TargetPluginCheck.cs looks at Unity's plugins.
+    static class TargetPluginCheck { public static List<string> Problems() { return new List<string>(); } }
+
     // SourceGenChecks.cs looks at Unity's compilation; Validate Setup asks it, the hotfix step does not.
     static class SourceGenChecks { public static Dictionary<Assembly, bool> AssembliesWithoutBindings() { return null; } }
 }

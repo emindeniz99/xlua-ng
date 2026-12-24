@@ -102,6 +102,12 @@ LuaJIT compiles nothing on an iPhone, as iOS does not allow it: there it is an
 interpreter. The apps have `XLUA_STRICT_ARGUMENTS`, as the quick start sets it,
 which checks the arguments of each call.
 
+## Once by hand
+
+- In Unity, open `~/xlua-ng-phone/android` and then `~/xlua-ng-phone/ios`, with that
+  platform active, and run **XLua > Validate Setup**: send what the Console says. It
+  should name no fault of the native plugin; no Unity Editor has run that check yet.
+
 ## Other options
 
 - Without `cmake`: `--run ID`, a run of `native-build.yml`, takes its libraries.

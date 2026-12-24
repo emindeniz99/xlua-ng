@@ -58,7 +58,7 @@ def sources(folder):
 xlua = out / "run/XLua.dll"
 compile_cs(xlua, sources("Assets/XLua/Core") + sources("Assets/XLua/Src"), [], ["XLUA_GENERAL"])
 editor = out / "run/XLua.Editor.exe"
-compile_cs(editor, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChecks.cs", "ConfigMigration.cs", "SetupValidator.cs", "Generator.cs", "LuaCATSGenerator.cs"]]
+compile_cs(editor, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChecks.cs", "ConfigMigration.cs", "SetupValidator.cs", "TargetPluginCheck.cs", "Generator.cs", "LuaCATSGenerator.cs"]]
            + [REPO / "Test/Native/ConfigListsCheck.cs"], [xlua], DEFINES)
 
 TYPES = """using System; using System.Collections.Generic; using XLua;
@@ -155,20 +155,58 @@ VALIDATE = [
     ("throws at DoNotGen", [], True, ["Configuration list: Cfg.L ([DoNotGen]) is not read", "reading the lists failed (InvalidOperationException: no such assembly)"]),
     ("attributes", LUA[:1], False, ["Native plugin: cannot load the native library xlua: it is missing", "Assets/Resources/shop.lua"]),
 ] if a.plugin else []
-for number, (game, files, native, wanted) in enumerate(VALIDATE):
+# The library of the build target: its plugins as path|targets|CPU, the arguments, and the text of each problem.
+PHONE = "Assets/Plugins/Android/libs/%s/libxlua.so|Android|%s"
+ARM64, ARMV7 = PHONE % ("arm64-v8a", "ARM64"), PHONE % ("armeabi-v7a", "ARMv7")
+DESKTOP = "Assets/Plugins/x86_64/libxlua.so|StandaloneLinux64|x86_64"
+NONE = "I found no xlua library among the plugins of %s, the active build target; a player without it throws DllNotFoundException. "
+TARGETS = [
+    ("desktop", [DESKTOP], "", []),
+    ("Android, 16 KB", [DESKTOP, ARM64 + "|16384"], "target=Android", []),
+    ("Android, both CPUs", [ARM64 + "|16384", ARMV7 + "|32-bit"], "target=Android armv7", []),
+    ("Android, 4 KB", [ARM64 + "|4096"], "target=Android", ["16 KB, which Google Play asks for: Assets/Plugins/Android/libs/arm64-v8a/libxlua.so. Build it again with build/make_android_lua55.sh"]),
+    ("Android, 4 KB in a package", ["Packages/com.x/libxlua.so|Android|ARM64|4096"], "target=Android", ["Google Play asks for: Packages/com.x/libxlua.so."]),
+    ("Android, a damaged file", [ARM64], "target=Android", []),
+    ("Android, desktop only", [DESKTOP, "Assets/Plugins/Android/libother.so|Android|ARM64"], "target=Android",
+     [NONE % "Android" + "These are in the project, but their import settings leave out Android: Assets/Plugins/x86_64/libxlua.so. If one"]),
+    ("Android, a managed DLL", ["Assets/XLua.Managed.dll|Any|"], "target=Android", [NONE % "Android" + "Otherwise build it with build/make_android_lua55.sh or take it"]),
+    ("Android, no ARM64", [ARMV7], "target=Android", ["has ARM64, but no xlua library is set to that CPU: Assets/Plugins/Android/libs/armeabi-v7a/libxlua.so (ARMv7)."]),
+    ("Android, no ARMv7", [ARM64], "target=Android armv7", ["has ARMv7, but no xlua library"]),
+    ("Android, an .aar", ["Assets/Plugins/MyXLua.aar|Android|"], "target=Android armv7", []),
+    ("Android, a preset's variant", ["Assets/Plugins/Android/xlua-variants/minimal/libs/arm64-v8a/libxlua.so|Android|ARM64"], "target=Android", []),
+    ("iOS", ["Assets/Plugins/iOS/libxlua.a|iOS|"], "target=iOS", []),
+    ("iOS, nothing", ["Assets/Plugins/iOS/HotfixFlags.cpp|iOS|"], "target=iOS", [NONE % "iOS" + "Otherwise build it with build/make_ios_lua55.sh"]),
+    ("iOS, any platform", ["Assets/xLua.xcframework|Any|"], "target=iOS", []),
+    ("iOS, any platform but iOS", ["Assets/libxlua.a|Any,-iOS|"], "target=iOS", ["leave out iOS: Assets/libxlua.a."]),
+    ("WebGL", ["Assets/Plugins/WebGL/xlua_webgl.cpp|WebGL|"], "target=WebGL", []),
+] if a.plugin else []
+VALIDATE = [(game, files, native, wanted, None, "") for game, files, native, wanted in VALIDATE]
+VALIDATE += [("attributes", [], True, wanted, (name, plugins), arguments) for name, plugins, arguments, wanted in TARGETS]
+(out / "run/empty.c").write_text("int xlua_nothing;\n")
+for number, (game, files, native, wanted, plugins, arguments) in enumerate(VALIDATE):
     project = out / "run" / ("project%d" % number)
     (project / "Assets").mkdir(parents=True)
     for f in files:
         (project / f).parent.mkdir(parents=True, exist_ok=True)
         (project / f).write_text("return {}\n")
+    for f, targets, cpu, *page in [line.split("|") for line in (plugins[1] if plugins else [])]:
+        file = project / f.replace("Packages/com.x/", "Library/PackageCache/com.x@1/")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"\x7fELF\2\1 cut off")
+        if page:   # a library of this machine; the check reads only its program headers
+            subprocess.run([os.environ.get("CC", "cc"), "-shared", "-Wl,-z,max-page-size=" + page[0].replace("32-bit", "4096"), "-o", str(file), str(out / "run/empty.c")], check=True)
+        if page == ["32-bit"]:
+            file.write_bytes(b"\x7fELF\1" + file.read_bytes()[5:])
+    if plugins:
+        (project / "plugins.txt").write_text("".join("|".join(line.split("|")[:3]) + "\n" for line in plugins[1]))
     if native:
         shutil.copy2(a.plugin, project / a.plugin.name)
-    r = subprocess.run([str(mono), str(editor), str(out / "run" / game.replace(" ", "-") / "Game.dll"), "validate"], stdout=subprocess.PIPE,
+    r = subprocess.run([str(mono), str(editor), str(out / "run" / game.replace(" ", "-") / "Game.dll"), "validate"] + arguments.split(), stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, text=True, timeout=120, cwd=project, env=dict(os.environ, LD_LIBRARY_PATH=str(project), DYLD_LIBRARY_PATH=str(project)))
     lines = r.stdout.splitlines()
     end = "LOG: xLua setup: " + ("%d problem(s) found." % len(wanted) if wanted else "no problems found.")
     ok = r.returncode == 0 and lines[-2:] == [end, "DONE"] and len(lines) == len(wanted) + 2 and all(any(w in line for line in lines) for w in wanted)
-    report("Validate Setup: %s, %s, %s" % (game, ", ".join(files) or "no Lua files", "library" if native else "no library"), ok, r.stdout)
+    report("Validate Setup: " + (plugins[0] if plugins else "%s, %s, %s" % (game, ", ".join(files) or "no Lua files", "library" if native else "no library")), ok, r.stdout)
 total = len(CASES) + len(VALIDATE)
 if failed:
     sys.exit("XLUA_CONFIG_LISTS_FAIL: %d of %d" % (failed, total))
