@@ -81,7 +81,7 @@ if name == "xcodebuild":
     if "xcodebuild" in bad:
         end(bad["xcodebuild"], 65)
     app = Path(value("-derivedDataPath")) / "Build/Products/Release-iphoneos/xLua High.app"
-    app.mkdir(parents=True)
+    app.mkdir(parents=True, exist_ok=True)
     (app / "build").write_text((Path(value("-project")).parent / "build").read_text())
     end("** BUILD SUCCEEDED **")
 if name == "security":
@@ -195,7 +195,7 @@ class PhoneTests(unittest.TestCase):
             kept.write_text(engine)
         (self.work / p / "phone.json").write_text(json.dumps(dict({
             "unity": "6000.3.27f2", "editor": str(self.editor / "PlaybackEngines"), "luascript": {"lua55": True, "luajit": False},
-            "source": phone.source(), "libraries": "built here"}, **changes)))
+            "source": phone.source(), "libraries": "built here", "luajit_tried": True}, **changes)))
 
     def report(self, platform):
         return (self.work / ("xlua-ng-phone-%s.txt" % platform)).read_text()
@@ -224,6 +224,12 @@ class PhoneTests(unittest.TestCase):
         text = self.phone(*args, code=2, **bad)
         self.assertIn(expected, text)
         self.assertEqual(1, text.count("PROBLEM: "), text)
+
+    def not_in_the_report(self, platform, there, *private):
+        text = self.report(platform)
+        self.assertIn(there, text)
+        for word in private:
+            self.assertNotIn(word, text)
 
     def test_ios_builds_installs_and_reports_each_app(self):
         text = self.phone("ios")
@@ -291,6 +297,37 @@ class PhoneTests(unittest.TestCase):
         text = self.phone("android")
         self.assertIn("Left out: LuaJIT", text)
         self.assertEqual(2, text.count("XLUA_PHONE_RESULT PASS"), text)
+        # Asked for by name, it is no success that nothing ran.
+        self.assertIn("Left out: LuaJIT", self.phone("android", "--app", "luajit", code=1))
+
+    def test_luajit_after_a_run_that_did_not_build_it(self):
+        """--app on builds no LuaJIT, so a later run that wants it prepares again."""
+        self.project("android", luascript={"lua55": True}, luajit_tried=False)
+        self.assertIn("XLUA_PHONE_RESULT PASS", self.phone("android", "--app", "on"))
+        self.problem("cmake is missing", "android", "--app", "luajit", "--unity", str(self.editor), path=str(self.bin))
+
+    def test_another_phone_runs_the_apps_again(self):
+        self.phone("ios", "--app", "on")
+        self.assertIn("Already done", self.phone("ios", "--app", "on"))
+        text = self.phone("ios", "--app", "on", devices=[iphone(udid="UDID-2", name="Second phone")])
+        self.assertIn("Built already.", text)
+        self.assertIn("XLUA_PHONE_RESULT PASS", text)
+        # What the first phone said is not in the second one's file, also when its app does not start.
+        self.problem("3 of its apps", "ios", "--app", "on", install="0xe8008021")
+        self.assertIn("(no app has run)", self.report("ios"))
+
+    def test_a_full_disk_keeps_the_saved_state(self):
+        import resource
+        folder, app = self.root / "results", phone.APPS[0]
+        phone.save(phone.Commands(False), folder, "ios", app, {"key": "old"})
+        limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (12, limit[1]))
+        try:
+            with self.assertRaises(OSError):
+                phone.save(phone.Commands(False), folder, "ios", app, {"key": "a longer new one"})
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+        self.assertEqual({"key": "old"}, json.loads((folder / "ios-on.json").read_text()))
 
     def test_a_failed_check_ends_with_1(self):
         self.assertIn("FAIL Structs", self.phone("android", code=1, fail=True))
@@ -318,6 +355,7 @@ class PhoneTests(unittest.TestCase):
         self.problem("Developer Mode off", "ios", devices=[iphone(developerModeStatus="disabled")])
         self.problem("has iOS 16.7.10", "ios", devices=[iphone(osVersionNumber="16.7.10", tunnelState="unavailable")])
         self.problem("More than one iPhone", "ios", devices=[IPHONE, iphone(udid="UDID-2")])
+        self.not_in_the_report("ios", "More than one iPhone", "UDID-1", "UDID-2", "Test phone")
         self.problem("3 of its apps", "ios", install="error: 0xe8008021 The maximum number of installed apps using a free developer profile has been reached")
 
     def test_signing_problems(self):
@@ -327,6 +365,7 @@ class PhoneTests(unittest.TestCase):
         self.problem("error: something new", "ios", xcodebuild="note\nerror: something new\n")
         self.certificates([("Me", "ABCDE12345"), ("Firm", "FGHIJ67890")])
         self.problem("--team FGHIJ67890   Firm", "ios")
+        self.not_in_the_report("ios", "More than one signing team", "ABCDE12345", "FGHIJ67890", "Firm")
         self.phone("ios", "--team", "FGHIJ67890", "--app", "on")
         (self.fake / "certificates.pem").write_text("")
         self.problem("No signing team found", "ios")
@@ -348,6 +387,7 @@ class PhoneTests(unittest.TestCase):
         self.problem("USB debugging, on", "android", adb="")
         self.problem("tap Allow", "android", adb="SERIAL1 unauthorized usb:1")
         self.problem("offline", "android", adb="SERIAL1 offline usb:1")
+        self.not_in_the_report("android", "is offline", "SERIAL1")
         self.problem("More than one Android phone", "android", adb="SERIAL1 device model:A\nSERIAL2 device model:B")
         self.problem("no arm64-v8a", "android", abi="armeabi-v7a")
         self.problem("needs 26", "android", sdk="24")

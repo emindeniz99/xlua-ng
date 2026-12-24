@@ -69,6 +69,8 @@ other:
 - `PROBLEM:` ends the command and says what to do. The same command then goes on
   from there: what is built and what has passed is not done again. `--again`
   forgets the results.
+- Another iPhone, or another Android phone, runs the apps again, and its results
+  replace the first one's in the file: send or copy the file before.
 - On the phone, each check is a line, PASS or FAIL. The app shows a large PASS or
   FAIL at the end, and **Copy the result** copies the same text. LuaJIT has no
   limits and no LuaScript, so 6 checks say NOT RUN there.
