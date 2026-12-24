@@ -107,13 +107,23 @@ namespace HotfixFixture
     }
 
     // A packed struct whose property a hotfix replaces: Lua must see the patch, which
-    // reads the fields that xlua.c reads. (Not a packed property: packing calls its getter.)
+    // reads its fields.
     [Hotfix, GCOptimize, LuaCallCSharp]
     public struct Stats
     {
         public int Base;
         public int Level;
         public int Power { get { return Base + Level; } }
+    }
+
+    // The same for properties that Lua's copy holds: passing the struct to the patch
+    // must not call the patch again.
+    [Hotfix, GCOptimize, LuaCallCSharp]
+    public struct PackedStats
+    {
+        public int Base;
+        int level;
+        [AdditionalProperties] public int Level { get { return level; } set { level = value; } }
     }
 
     [Hotfix]
@@ -973,6 +983,21 @@ namespace HotfixFixture
             Check("patched Stats.Power", Convert.ToInt32(stats()), 1315);
             env.DoString("xlua.hotfix(CS.HotfixFixture.Stats, 'get_Power', nil)");
             Check("Stats.Power again", Convert.ToInt32(stats()), 406);
+            Func<string, object> packed = code =>
+            {
+                env.Global.Set("stats", new PackedStats { Base = 1, Level = 3 });
+                return env.DoString(code)[0];
+            };
+            string read = "local s = stats s.Base = 2 return s.Base * 100 + s.Level";
+            Check("PackedStats.Level", Convert.ToInt32(packed(read)), 203);
+            env.DoString("xlua.hotfix(CS.HotfixFixture.PackedStats, 'get_Level', function(self) return self.Base * 10 end)");
+            Check("patched PackedStats.Level", new PackedStats { Base = 4 }.Level, 40);
+            Check("patched PackedStats.Level in Lua", Convert.ToInt32(packed(read)), 220);
+            env.DoString("xlua.hotfix(CS.HotfixFixture.PackedStats, 'get_Level', nil)");
+            env.DoString("sets = 0 xlua.hotfix(CS.HotfixFixture.PackedStats, 'set_Level', function(self, v) sets = sets + v end)");
+            Check("patched PackedStats.Level set", Convert.ToInt32(packed("sets = 0 stats.Level = 7 return sets * 100 + stats.Level")), 700);
+            env.DoString("xlua.hotfix(CS.HotfixFixture.PackedStats, 'set_Level', nil)");
+            Check("PackedStats.Level again", Convert.ToInt32(packed(read)), 203);
             Check("patched Box<int>.Get", new Box<int>(9).Get(), 9);
             Check("patched Box<int>.Describe", new Box<int>(9).Describe(), "int box 9");
             Check("unpatched Box<string>.Describe", new Box<string>("s").Describe(), "box");

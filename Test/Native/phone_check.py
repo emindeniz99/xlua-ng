@@ -7,7 +7,8 @@ Compiles xLua as Unity does (its two assemblies, .NET Standard 2.1, C# 9, the
 source generator) with Test/MobileSmoke/Phone on a stub of UnityEngine, and runs
 the app on .NET and, with --mono, on Mono (without LuaScript): every check must pass, the summary, the
 screen and the copied text must agree, and after a run that ended in the middle
-of a check the next one must count it as failed and run the others. The plugin must have LuaScript
+of a check the next one must count it as failed and run the others. A step of the
+bench or of the game that fails must be reported and leave no LuaEnv open. The plugin must have LuaScript
 (-DXLUA_LUASCRIPT=ON), as the phone's has.
 
 --unity-engine compiles the same files against real UnityEngine*.dll, with the
@@ -176,6 +177,21 @@ for name, command, framework, defines in hosts:
         if not crashed:
             print("%s: %s" % (name, lines_of(text, "XLUA_PHONE_RESULT")[0]), flush=True)
             print("\n".join("  " + l for l in lines_of(text, "BENCH ") + lines_of(text, "FRAMES ") + [l for l in lines_of(text, "PASS ") if "(" in l]), flush=True)
+    # A step that fails, in the bench and in the first game: its message is in the file, and its LuaEnv closes, which runs __gc.
+    says = "\nlocal function gc() print('closed %s') end\nif newproxy then kept = newproxy(true) getmetatable(kept).__gc = gc " \
+           "else kept = setmetatable({}, { __gc = gc }) end\n"
+    planted = {"games": says % "the bench" + "function games.game_parse() error('planted') end\nreturn games",
+               "normal": says % "the game" + "local n, step = 0, frame\nfunction frame(dt) n = n + 1 if n == 62 then error('planted') end step(dt) end\n"}
+    for script, more in planted.items():
+        resource = work / ("Resources/phone-%s.txt" % script)
+        whole = resource.read_text(encoding="utf-8").rstrip()
+        resource.write_text((whole[:-len("return games")] if script == "games" else whole) + more, encoding="utf-8")
+    shutil.rmtree(result.parent)
+    code, output = run(command + [app], work, env)
+    text = result.read_text(encoding="utf-8")
+    if code != 0 or [len(lines_of(text, k)) for k in ["FAIL bench: ", "FAIL frames as usual: ", "FRAMES "]] != [1, 1, 1] or text.count("planted") != 2 \
+            or "closed the bench" not in output or "closed the game" not in output:
+        sys.exit("%s: a step that fails is not reported, or leaves its LuaEnv open:\n%s" % (name, output[-6000:]))
 
 player = compile_app(out / "il2cpp-2021", net + [out / "stubs/NET/UnityEngine.dll"], ["UNITY_IOS", "ENABLE_IL2CPP"] + SCRIPT, [],
                      ["-target:library"])

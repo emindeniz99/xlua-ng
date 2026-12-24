@@ -151,6 +151,8 @@ static class Game
                 local ok, text = pcall(f)
                 check(name .. ' raises', not ok and (tostring(text):find('invalid arguments') or tostring(text):find('Vector3 expected, got')) ~= nil, text)
             end
+            local ok, same = pcall(function() return v == V2(1, 2) end) -- Lua 5.1 does not call __eq for operands with two of them
+            check('compared with a Vector2', ok == (jit ~= nil) and (not ok or same == false), same)
             check('a copy', (function() local a = v + V(0, 0, 0) a.x = 9 return v.x == 1 and a.x == 9 end)())
             return table.concat(lines, '\n')")[0].ToString().Split('\n'))
         {

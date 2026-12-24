@@ -479,6 +479,22 @@ function step(...) return coroutine.resume(co, ...) end", "co");
             Throws<LuaInstructionLimitException>(() => lua.Load("return swallow()", "swallow"), "a limit is terminal for the call");
             Check(caught, "the host function saw the limit");
             Throws<LuaInstructionLimitException>(() => lua.Call("swallow"), "also for a host function called directly");
+            // Entering Lua again after it does not lose where the script was stopped.
+            int stops = 0;
+            lua.Register("insist", (ref LuaCall c) =>
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    try { c.Script.Call("forever"); }
+                    catch (LuaInstructionLimitException) { stops++; }
+                }
+            });
+            try { lua.Load("insist()", "insist"); Check(false, "a stop that a host function catches three times"); }
+            catch (LuaInstructionLimitException e)
+            {
+                Equal(3, stops, "every call after the stop is stopped");
+                Contains(e.LuaStackTrace, "insist:1: in main chunk", "the traceback of the first stop");
+            }
             // Interrupt from inside a host function.
             lua.InstructionLimit = long.MaxValue / 4;  // Interrupt stops calls with a limit (milestone 3)
             lua.Register("stopme", (ref LuaCall c) => { c.Script.Interrupt(); });

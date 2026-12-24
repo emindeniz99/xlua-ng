@@ -2926,8 +2926,8 @@ library that has `LuaScript`). Results for 2021.3 and 2022.3:
 `--ninja --incremental 3 --gc-check` builds with Unity's incremental collector
 and `Il2cppLinux/GcCheck.cpp`, which searches the heap for references that were
 stored without a write barrier; exit code 97 and `GC_CHECK FAIL` mean that there
-is one. `GC_DROP=1000000` in the environment leaves out one of a million, as a
-control. Results:
+is one, or, with `0 searches`, that it never looked. `GC_DROP=1000000` in the
+environment leaves out one of a million, as a control. Results:
 [2026-12-24-incremental-collector.md](../docs/research/2026-12-24-incremental-collector.md).
 
 The first command keeps the suite's own types, as a game does with

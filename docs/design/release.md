@@ -88,6 +88,11 @@ The version, the package name and Unity 2021.3 are settled
    so every plugin and the package differ from that run's.
    **Not done:** opening a package with the real Windows and Linux plugins in
    Unity (step 5).
+   **By hand, with Unity's files,** which may not go to GitHub, once for 2021.3
+   and once for the newest Unity:
+   `Test/UnityMatrix/gc_check.sh <Editor/Data> <version> libxlua.so /tmp/gc`
+   ([what it proves](../research/2026-12-24-incremental-collector.md)). It runs
+   the suite, `LuaScript` and the soak as IL2CPP code and ends with 0.
 2. **Bump the version** in one commit on `main` (example: `0.1.0`):
    - `VERSION`: `0.1.0`.
    - `CHANGELOG.md`: rename `## 0.0.1-dev (unreleased)` to

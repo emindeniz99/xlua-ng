@@ -2439,6 +2439,12 @@ function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)
         ASSERT_EQ(s.A == 200 and s.B == 2.5 and s.C == -7 and s.D == 123456789 and s.At.X == 3 and s.At.Y == 4 and s.E, true)
     end
 
+    -- Registering a type calls no property of the game.
+    ASSERT_EQ(C.HoldsPicky().X, 0)
+    local picky = C.PickyProperty()
+    ASSERT_EQ(picky.X, 0)
+    ASSERT_EQ(picky.Share, -50)
+
     local held = C.HeldFields(5)
     held.Count = 9
     held.Flag = 1 -- Flags.A, which the minimal preset does not bind

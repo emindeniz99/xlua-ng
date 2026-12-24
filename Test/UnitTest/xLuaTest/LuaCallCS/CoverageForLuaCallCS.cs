@@ -3853,6 +3853,19 @@ namespace Coverage
         public int All { get { return all; } }
     }
 
+    // A property that cannot be read for every value: only the game's own calls may.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct PickyProperty
+    {
+        public int X;
+        [AdditionalProperties] public int Share { get { return 100 / (X - 2); } set { } }
+    }
+
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct HoldsPicky { public int X; public PickyProperty Inside; }
+
     [LuaCallCSharp]
     public static class FieldCalls
     {

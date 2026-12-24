@@ -39,6 +39,8 @@ public static class Game
                 Console.WriteLine("FRAMES " + frames.Result());
             }
         }
-        Console.WriteLine(failed == 0 ? "PHONE_IL2CPP_PASS" : "PHONE_IL2CPP_FAIL: " + failed);
+        // The exception gives the program, and so il2cpp_linux.py, another exit code than 0.
+        if (failed != 0) throw new Exception("PHONE_IL2CPP_FAIL: " + failed);
+        Console.WriteLine("PHONE_IL2CPP_PASS");
     }
 }

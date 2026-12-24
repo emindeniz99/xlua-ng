@@ -1691,6 +1691,8 @@ namespace Upstream
             catch (InvalidOperationException e)
             {
                 Kept = null;
+                // Nothing holds the delegate now, so this closes the env, unless that old address is still there.
+                try { env.Dispose(); } catch (InvalidOperationException) { }
                 return "Dispose refused: " + e.Message;
             }
             var kept = Kept;
