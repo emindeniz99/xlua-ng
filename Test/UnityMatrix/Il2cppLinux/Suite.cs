@@ -25,28 +25,40 @@
 #define XLUA_BRIDGE_CHECKS
 #endif
 // </xlua-preset>
+using System.IO;
 using UnityEngine;
 using XLua;
 
+// Without the engine nothing is in Resources.
+[LuaCallCSharp]
+public static class SuiteResources
+{
+    public static string Read(string module)
+    {
+        string file = Application.streamingAssetsPath + "/../xLuaTest/CSharpCallLua/Resources/" + module.Replace('.', '/') + ".lua.txt";
+        return File.Exists(file) ? File.ReadAllText(file) : null;
+    }
+}
+
 static class Game
 {
-#if !XLUA_NO_SIGNATURE_LOADER && !XLUA_PRESET_MINIMAL
+#if !XLUA_NO_SIGNATURE_LOADER
     // CaseSignatureLoaderFollowsTheDefine asks for it by name, and no C# of the suite does.
     static readonly System.Type kept = typeof(SignatureLoader);
 #endif
 
     public static void Run()
     {
-        string tests = Application.streamingAssetsPath;
         foreach (var env in new[] { LuaEnvSingleton.Instance, LuaEnvSingletonForTest.Instance })
         {
-            // Without the engine nothing is in Resources, so a searcher after xLua's own one reads the files there.
-            env.DoString("table.insert(package.searchers or package.loaders, 5, function(name)"
-                + " local f, message = loadfile('" + tests + "/../xLuaTest/CSharpCallLua/Resources/' .. name:gsub('%.', '/') .. '.lua.txt')"
-                + " return f or message end)");
+            // After xLua's own searcher for Resources.
+            env.DoString(@"table.insert(package.searchers or package.loaders, 5, function(name)
+                local text = CS.SuiteResources.Read(name)
+                return text and assert(load(text, '@' .. name)) or 'no resource ' .. name
+            end)");
             // The suite's own files, which StreamingAssets has in a player on a phone.
             using (var package = env.Global.Get<LuaTable>("package"))
-                package.Set("path", tests + "/?.lua;" + package.Get<string>("path"));
+                package.Set("path", Application.streamingAssetsPath + "/?.lua;" + package.Get<string>("path"));
         }
         LuaEnvSingleton.Instance.DoString("require 'main'");
     }

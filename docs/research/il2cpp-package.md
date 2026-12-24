@@ -65,6 +65,11 @@ With 6000.0.85f1, Lua 5.5.1, Linux x64, `batch/2026-12-24-b` at `44661ad`. [C]
 - The general suite, its own types kept: 572 of 572 in both luaunit modes. It
   has the `in` parameters in generated and in reflection wrappers, and the new
   paths for strings, structs and results of `perf/call-steps`.
+- `batch/2026-12-24-d` at `25c750a`: 576 of 576 in both modes, also with
+  `XLUA_PRESET_MINIMAL` and a minimal plugin, Lua 5.4.9. The first run with
+  the minimal preset, at `1144c4e`, had 3 failures of 572. Two cases needed reflection. The third
+  asked for `debug.sethook`, which a minimal player does not have; that case
+  tests nothing there now.
 
 ## Not checked
 
