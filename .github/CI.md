@@ -539,7 +539,9 @@ read.
 
 ## Manual run checklist
 
-Actions is enabled, but every workflow starts only by hand. The first
+This list is from the time when the repository was private and every workflow
+started only by hand; which ones start by themselves now is described above.
+The first
 `native-build.yml` run on `main`
 ([`38809281337`](https://github.com/emindeniz99/xlua-ng/actions/runs/38809281337))
 passed all 16 jobs, including MSVC and the sanitizer job.
