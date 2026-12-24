@@ -540,6 +540,50 @@ require({})
 --- status: 10
 require("spins")
 
+--- coroutine errors reach the caller
+--- expect: ok
+local co = coroutine.create(function(...) error({...}, 0) end)
+local ok, err = coroutine.resume(co, 7, 8)
+assert(ok == false and err[1] == 7 and err[2] == 8 and coroutine.status(co) == "dead")
+ok, err = coroutine.resume(co, "unused")
+assert(ok == false and err == "cannot resume dead coroutine", err)
+ok, err = pcall(coroutine.wrap(function() error("inner", 0) end), "unused")
+assert(ok == false and err:find("inner", 1, true), err)
+return "ok"
+
+--- a stop that pcall catches comes back at the next instruction
+--- env: stopped
+--- instructions: 2000
+--- status: 10
+--- expect: instruction limit
+pcall(function() while true do end end)
+reached = true
+
+--- nothing ran after the stop that pcall caught
+--- env: stopped
+--- expect: nil
+return tostring(reached)
+
+--- coroutine.close runs a __close under the limit
+--- instructions: 20000
+--- status: 10
+--- expect: instruction limit
+local co = coroutine.create(function()
+  local c <close> = setmetatable({}, {__close = function() while true do end end})
+  coroutine.yield()
+end)
+coroutine.resume(co)
+coroutine.close(co)
+
+--- a failed coroutine.wrap runs a __close under the limit
+--- instructions: 20000
+--- status: 10
+--- expect: instruction limit
+coroutine.wrap(function()
+  local c <close> = setmetatable({}, {__close = function() while true do end end})
+  error("failed")
+end)()
+
 --- a module that runs out of memory
 --- status: 4
 require("hog")
