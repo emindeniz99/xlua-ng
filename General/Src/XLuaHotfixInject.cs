@@ -92,6 +92,7 @@ namespace XLua
             catch(Exception e)
             {
                 Console.WriteLine("Exception in hotfix inject: " + e);
+                Environment.ExitCode = 1;
             }
         }
     }

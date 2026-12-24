@@ -688,7 +688,8 @@ namespace XLua
             for (int i = 0; i < hotfixBridgesDef.Count; i++)
             {
                 MethodDefinition hotfixBridgeDef = hotfixBridgesDef[i];
-                var returnType = method.ReturnType;
+                // Without modifiers: an init accessor (`void modreq(IsExternalInit)`) takes a `void` bridge.
+                var returnType = withoutModifiers(method.ReturnType);
                 if (isSameType(returnType, hotfixBridgeDef.ReturnType))
                 {
                     var parametersOfDelegate = hotfixBridgeDef.Parameters;
@@ -803,6 +804,62 @@ namespace XLua
                 if (hasGenericParameter(paramInfo.ParameterType)) return true;
             }
             return false;
+        }
+
+        // Why no hotfix bridge can carry this method, or null. The same list as the
+        // source generator's, which writes no bridge for such a method
+        // (HotfixBridges.cs, HotfixMethods): a by-reference return, and a pointer,
+        // function pointer or ref struct anywhere in the signature. A value of
+        // these types cannot be boxed or be a generic argument, so neither a
+        // bridge nor DelegateBridge.InParam<T> can take it.
+        static string whyNotInjectable(MethodDefinition method)
+        {
+            var returnType = withoutModifiers(method.ReturnType);
+            if (returnType.IsByReference) return "it returns by reference";
+            var reason = whyNotBridged(returnType);
+            if (reason != null) return "it returns " + reason;
+            foreach (var parameter in method.Parameters)
+            {
+                var parameterType = withoutModifiers(parameter.ParameterType);
+                if (parameterType.IsByReference) parameterType = withoutModifiers(((ByReferenceType)parameterType).ElementType);
+                reason = whyNotBridged(parameterType);
+                if (reason != null) return "parameter '" + parameter.Name + "' is " + reason;
+            }
+            if (!method.IsStatic && isRefStruct(method.DeclaringType)) return "its type is a ref struct";
+            return null;
+        }
+
+        static string whyNotBridged(TypeReference type)
+        {
+            type = withoutModifiers(type);
+            if (type.IsPointer) return "a pointer";
+            if (type.IsFunctionPointer) return "a function pointer";
+            if (type.IsArray) return whyNotBridged(((ArrayType)type).ElementType);
+            if (type.IsGenericInstance)
+            {
+                foreach (var argument in ((GenericInstanceType)type).GenericArguments)
+                {
+                    var reason = whyNotBridged(argument);
+                    if (reason != null) return reason;
+                }
+            }
+            return isRefStruct(type) ? "a ref struct (" + type.FullName + ")" : null;
+        }
+
+        static bool isRefStruct(TypeReference type)
+        {
+            if (type.IsGenericParameter || !type.IsValueType && !type.IsGenericInstance) return false;
+            TypeDefinition definition;
+            try
+            {
+                definition = type.Resolve();
+            }
+            catch (AssemblyResolutionException)
+            {
+                return false;
+            }
+            return definition != null && definition.IsValueType
+                && definition.CustomAttributes.Any(ca => ca.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute");
         }
 
         static bool isNoPublic(TypeReference type)
@@ -985,6 +1042,13 @@ namespace XLua
                 {
                     continue;
                 }
+                var notInjectable = whyNotInjectable(method);
+                if (notInjectable != null)
+                {
+                    // One such method must not stop the injection of the assembly.
+                    if (method.Body != null) Info("hotfix skips " + method + ": " + notInjectable + ", which no hotfix bridge can carry.");
+                    continue;
+                }
                 if (method.Name != ".cctor" && !method.IsAbstract && !method.IsPInvokeImpl && method.Body != null && !method.Name.Contains("<"))
                 {
                     //Debug.Log(method);
@@ -1014,7 +1078,7 @@ namespace XLua
                     {
                         continue;
                     }
-                    if (method.Parameters.Any(pd => pd.ParameterType.IsPointer) || method.ReturnType.IsPointer)
+                    if (method.Parameters.Any(pd => pd.ParameterType.IsPointer) || method.ReturnType.IsPointer || whyNotInjectable(method) != null)
                     {
                         continue;
                     }
@@ -1192,6 +1256,8 @@ namespace XLua
         {
 #if XLUA_GENERAL
             System.Console.WriteLine("Error:" + info);
+            // XLuaHotfixInject: a build script reads the exit code.
+            System.Environment.ExitCode = 1;
 #else
             UnityEngine.Debug.LogError(info);
 #endif
@@ -1814,7 +1880,8 @@ namespace XLua
 
                 TypeReference returnType = method.ReturnType;
 
-                bool isVoid = returnType.FullName == "System.Void";
+                // An init accessor returns `void modreq(IsExternalInit)`.
+                bool isVoid = withoutModifiers(returnType).FullName == "System.Void";
 
                 int outCout = 0;
 
@@ -2176,8 +2243,18 @@ namespace XLua
                     {
                         UnityEngine.Debug.LogWarning(line.Substring("Warning:".Length).TrimEnd());
                     }
+                    else if (line.StartsWith("Error:") || line.StartsWith("Exception in hotfix inject"))
+                    {
+                        // Not an info line: the assembly was left without hotfix support.
+                        UnityEngine.Debug.LogError(line.TrimEnd());
+                    }
                 }
                 hotfix_injection.WaitForExit();
+                if (hotfix_injection.ExitCode != 0)
+                {
+                    UnityEngine.Debug.LogError("xLua hotfix injection of " + args[0] + " failed (exit code " + hotfix_injection.ExitCode
+                        + "): the assembly has no hotfix support. See the injector's output above.");
+                }
             }
 
             // auto_id_map and patch loaders require 'hotfix_id_map'; with several

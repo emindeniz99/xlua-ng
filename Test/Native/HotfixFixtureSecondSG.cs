@@ -120,6 +120,74 @@ namespace HotfixFixture.SecondSG
     [Hotfix]
     public class GenLeaf4 : GenMid4<int> { public override string Who() { return "GenLeaf4"; } }
 
+    // Methods that no hotfix bridge can carry: a ref struct parameter and a
+    // by-reference return. The source generator writes no bridge for them, so
+    // the injector must leave them alone, say so, and inject the rest of the
+    // type and of the assembly. It used to stop the whole assembly ("can not
+    // find delegate") for the plain type, and to write calls that no runtime
+    // accepts (InParam<ref struct>) for the Inline and the generic type. An
+    // `init` accessor returns `void modreq(IsExternalInit)`: it is injected
+    // as the `void` method it is.
+    public ref struct RemoteRefStruct
+    {
+        public int V;
+    }
+
+    [Hotfix]
+    public class RemoteOdd
+    {
+        int field = 7;
+        public int TakeRefStruct(RemoteRefStruct s) { return s.V; }
+        public ref int RefReturn() { return ref field; }
+        public int Init { get; init; }
+        public int Good(int a) { return a; }
+    }
+
+    [Hotfix(HotfixFlag.Inline)]
+    public class RemoteOddInline
+    {
+        int field = 7;
+        public int TakeRefStruct(RemoteRefStruct s) { return s.V; }
+        public ref int RefReturn() { return ref field; }
+        public int Init { get; init; }
+        public int Good(int a) { return a; }
+    }
+
+    [Hotfix]
+    public class RemoteOddGeneric<T>
+    {
+        int field = 7;
+        public int TakeRefStruct(RemoteRefStruct s) { return s.V; }
+        public ref int RefReturn() { return ref field; }
+        public int Init { get; init; }
+        public int Good(int a) { return a; }
+    }
+
+    // Calls them for HotfixFixture.exe, which cannot pass a ref struct through reflection.
+    public static class RemoteOddProbe
+    {
+        public static string Plain()
+        {
+            var o = new RemoteOdd { Init = 4 };
+            o.RefReturn() += 1;
+            return o.TakeRefStruct(new RemoteRefStruct { V = 3 }) + "," + o.RefReturn() + "," + o.Init + "," + o.Good(2);
+        }
+
+        public static string Inline()
+        {
+            var o = new RemoteOddInline { Init = 4 };
+            o.RefReturn() += 1;
+            return o.TakeRefStruct(new RemoteRefStruct { V = 3 }) + "," + o.RefReturn() + "," + o.Init + "," + o.Good(2);
+        }
+
+        public static string Generic()
+        {
+            var o = new RemoteOddGeneric<string> { Init = 4 };
+            o.RefReturn() += 1;
+            return o.TakeRefStruct(new RemoteRefStruct { V = 3 }) + "," + o.RefReturn() + "," + o.Init + "," + o.Good(2);
+        }
+    }
+
     [Hotfix(HotfixFlag.Inline)]
     public class RemoteReadonlyArgsInline
     {
@@ -129,4 +197,10 @@ namespace HotfixFixture.SecondSG
         public virtual int InVirtual(in int x) { return x; }
         public virtual int RefReadonlyVirtual(ref readonly int x) { return x; }
     }
+}
+
+namespace System.Runtime.CompilerServices
+{
+    // For the `init` accessors above; the class library this is compiled against has none.
+    internal static class IsExternalInit { }
 }
