@@ -237,6 +237,20 @@ namespace HotfixFixture.SecondSG
         }
     }
 
+    // `params` called with a null array: no arguments for Lua in every mode.
+    // The Inline bridge read the array's Length and threw NullReferenceException.
+    [Hotfix]
+    public class RemoteParams
+    {
+        public int Count(params int[] a) { return a == null ? -1 : a.Length; }
+    }
+
+    [Hotfix(HotfixFlag.Inline)]
+    public class RemoteParamsInline
+    {
+        public int Count(params int[] a) { return a == null ? -1 : a.Length; }
+    }
+
     public static class RemoteCtorProbe
     {
         public static string Switch()
@@ -251,6 +265,14 @@ namespace HotfixFixture.SecondSG
             var text = "";
             for (int k = 0; k < 6; k++) text += (k == 0 ? "" : ",") + new RemoteCtorSwitchInline(k).V;
             return text;
+        }
+
+        public static string ParamsNull()
+        {
+            string inline;
+            try { inline = new RemoteParamsInline().Count(null).ToString(); }
+            catch (System.Exception e) { inline = e.GetType().Name; }
+            return new RemoteParams().Count(null) + "," + new RemoteParams().Count(1, 2) + "," + inline + "," + new RemoteParamsInline().Count(1, 2);
         }
     }
 }
