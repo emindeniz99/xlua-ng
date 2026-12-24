@@ -2909,6 +2909,14 @@ function CMyTestCaseLuaCallCS.CaseCollectionPairs(self)
 	-- Each element of a collection of objects decides for itself; the others count on.
 	ASSERT_EQ(each("mixed"), "x=1,1=7,2=b,9=y,4=nil,5=0.5")
 	ASSERT_EQ(each("objects"), "0=3,x=1,2=4")
+	-- A pair whose key is null does not end the loop: it comes whole, with its index.
+	for kind, expected in pairs({nullkey = "x=1,1=pair,2=7", nullkeys = "0=pair,y=3"}) do
+		local found = {}
+		for k, v in walk(api.MakeCollection(kind)) do
+			found[#found + 1] = tostring(k) .. "=" .. (type(v) == "userdata" and "pair" or tostring(v))
+		end
+		ASSERT_EQ(table.concat(found, ","), expected)
+	end
 	ASSERT_EQ(each("yield"), "0=5,1=6")
 	local ok, err = pcall(each, "throws")
 	ASSERT_EQ(ok, false)
