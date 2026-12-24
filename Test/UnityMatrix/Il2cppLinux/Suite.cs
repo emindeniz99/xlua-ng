@@ -25,7 +25,6 @@
 #define XLUA_BRIDGE_CHECKS
 #endif
 // </xlua-preset>
-using System.IO;
 using UnityEngine;
 using XLua;
 
@@ -38,19 +37,16 @@ static class Game
 
     public static void Run()
     {
-        // Without the engine nothing is in Resources, so a loader reads the files there.
-        string resources = Path.Combine(Application.streamingAssetsPath, "../xLuaTest/CSharpCallLua/Resources");
-        LuaEnv.CustomLoader loader = (ref string name) =>
-        {
-            string file = Path.Combine(resources, name.Replace('.', '/') + ".lua.txt");
-            return File.Exists(file) ? File.ReadAllBytes(file) : null;
-        };
+        string tests = Application.streamingAssetsPath;
         foreach (var env in new[] { LuaEnvSingleton.Instance, LuaEnvSingletonForTest.Instance })
         {
-            env.AddLoader(loader);
+            // Without the engine nothing is in Resources, so a searcher after xLua's own one reads the files there.
+            env.DoString("table.insert(package.searchers or package.loaders, 5, function(name)"
+                + " local f, message = loadfile('" + tests + "/../xLuaTest/CSharpCallLua/Resources/' .. name:gsub('%.', '/') .. '.lua.txt')"
+                + " return f or message end)");
             // The suite's own files, which StreamingAssets has in a player on a phone.
             using (var package = env.Global.Get<LuaTable>("package"))
-                package.Set("path", Application.streamingAssetsPath + "/?.lua;" + package.Get<string>("path"));
+                package.Set("path", tests + "/?.lua;" + package.Get<string>("path"));
         }
         LuaEnvSingleton.Instance.DoString("require 'main'");
     }
