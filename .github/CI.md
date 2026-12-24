@@ -11,7 +11,7 @@ Pages; set the Pages source to "GitHub Actions" first. **Renovate**
 secret (see the checklist below).
 Since the repository went public (2026-10-19), `build.yml` runs on pushes that
 touch `build/`, `native-build.yml` on pull requests, `codeql.yml` on pushes to
-`main`, pull requests and weekly, `docs.yml` on documentation pushes,
+`main`, pull requests and weekly, `docs.yml` on documentation pushes and, without deploying, on pull requests that change a page,
 `windows-host.yml` (since 2026-10-28) on pull requests that change what it
 reads (since 2026-12-18 also on such pushes to `main`), and
 `analysis.yml`'s `coverage` job
@@ -469,7 +469,7 @@ They never cancel a run on `main`. Except in `unity-matrix.yml`, manual runs and
 own (the run id), so they are neither cancelled nor queued. A shared group without cancelling is not enough: GitHub
 keeps one waiting run per group and drops the one that waited before it. `codeql.yml`, `analysis.yml`, `build.yml` and
 `meta.yml` worked that way on `main` until 2026-12-24.
-`docs.yml` (Pages) and `publish.yml` (releases) never cancel.
+`docs.yml` (Pages) never cancels on `main`, and `publish.yml` (releases) never.
 
 **Timeouts.** Every job has `timeout-minutes`. `build.yml` jobs have 30
 minutes. `publish.yml` build jobs have 45; its other jobs had timeouts already.

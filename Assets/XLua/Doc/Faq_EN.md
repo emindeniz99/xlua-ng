@@ -373,7 +373,7 @@ The rule: `Dispose` closes the environment when no C# object holds a Lua functio
 
 The message names up to five of the functions, with the type of the delegate and the place in Lua where the function is defined, or `hotfix`:
 
-```
+```text
 C# still holds 2 Lua function(s) as delegates: System.Action (ui/shop.lua:12), hotfix (patch.lua:3).
 ```
 
