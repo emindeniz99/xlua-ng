@@ -60,5 +60,5 @@ def build(seed,nd=25,ni=6):
             tb="{"+", ".join(fs)+"}"; g.n+=1
             lua.append("T([==[%d I%d %s]==],function() local x=%s CS.IC%d.Go(x) return LT(),Pr(x) end)"%(g.n,k,tb,tb,k))
     vs=shapes(1,0)[0]; vs=vs[vs.index("[LuaCallCSharp] public static class Vs"):]
-    pre="V=setmetatable({},{__index=function(t,k) return CS.Vs.O(k) end})\nlocal LG={}\nfunction LA(...) local a=table.pack(...) for i=1,a.n do a[i]=Show(a[i],0) end LG[#LG+1]='('..table.concat(a,',')..')' end\nfunction LT() local s=table.concat(LG) LG={} return s end\nfunction Pr(x) local k={} for n,v in pairs(x) do if type(v)~='function' then k[#k+1]=tostring(n)..'='..Show(v,0) end end table.sort(k) return table.concat(k,';') end\n"
+    pre="V=setmetatable({},{__index=function(t,k) return CS.Vs.O(k) end})\nlocal LG={}\nfunction LA(...) local a=table.pack(...) for i=1,a.n do a[i]=Show(a[i],0) end LG[#LG+1]='('..table.concat(a,',')..')' end\nfunction LT() local s=table.concat(LG) LG={} return s end\nlocal call=T\nfunction T(l,f) LG={} call(l,f) if #LG>0 then call(l..' log',LT) end end\nfunction Pr(x) local k={} for n,v in pairs(x) do if type(v)~='function' then k[#k+1]=tostring(n)..'='..Show(v,0) end end table.sort(k) return table.concat(k,';') end\n"
     return cs+vs,pre+"\n".join(lua)+"\n"
