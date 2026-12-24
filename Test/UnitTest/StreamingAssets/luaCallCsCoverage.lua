@@ -1969,9 +1969,20 @@ function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
     ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
 end
 
--- MemoryUsed and the limits, read by a thread while another disposes the LuaEnv.
+-- The statistics and Interrupt, used by a thread while another disposes the
+-- LuaEnv. A __gc on the thread that disposes still reads them; LuaJIT's
+-- allocator counts nothing.
 function CMyTestCaseLuaCallCSCoverage.CaseStatisticsWhileDisposing(self)
-    ASSERT_EQ(CS.Coverage.StatisticsWhileDisposing.Check(), "disposed")
+    local bytes = jit and "False" or "True"
+    ASSERT_EQ(CS.Coverage.StatisticsWhileDisposing.Check(), table.concat({
+        "MemoryUsed disposed, here " .. bytes,
+        "MemoryPeak disposed, here " .. bytes,
+        "MemoryLimit disposed, here 0",
+        "InstructionLimit disposed, here 0",
+        "TimeLimit disposed, here 0",
+        "LastInstructionCount disposed, here 0",
+        "Interrupt returned, here returned",
+    }, ";"))
 end
 
 -- An extension method of a [LuaCallCSharp] enum.
