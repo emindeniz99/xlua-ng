@@ -114,7 +114,9 @@ for runtime, framework in runtimes.items():
         else:
             cmd = [a.mono, "--debug", test]
         code, output = run(cmd, env, work)
-        ok = code == 0 and "XLUA_UNITY_PATH_OK" in output and output.count("LUA: from Lua") >= 1
+        # Play mode of an IL2CPP project names the first type without generated bindings once; this player is no development build.
+        hints = output.count("has no generated bindings")
+        ok = code == 0 and "XLUA_UNITY_PATH_OK" in output and output.count("LUA: from Lua") >= 1 and hints == (1 if "UNITY_EDITOR" in defines else 0)
         print("%s %s: %s\n%s" % (runtime, name, "ok" if ok else "FAILED", output.splitlines()[0] if ok else output), flush=True)
         if not ok:
             failed.append(work.name)

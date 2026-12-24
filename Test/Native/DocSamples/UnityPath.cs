@@ -87,6 +87,13 @@ namespace UnityPath
             Console.WriteLine("runtime " + Environment.Version + ", a Type object is a " + typeof(Type).GetType()
                 + ", System.MonoType " + (Type.GetType("System.MonoType") != null ? "exists" : "does not exist"));
             GameObject.Find("");   // loads UnityEngine, which is always loaded in Unity: xLua searches loaded assemblies
+#if UNITY_EDITOR
+            // What the engine does when play mode starts.
+            foreach (var assembly in new[] { typeof(LuaEnv).Assembly, typeof(Program).Assembly })
+                foreach (var type in assembly.GetTypes())
+                    foreach (var method in type.GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+                        if (method.IsDefined(typeof(RuntimeInitializeOnLoadMethodAttribute), false)) method.Invoke(null, null);
+#endif
             for (int i = 0; i < 2; i++)   // the second LuaEnv starts with the first one's caches
             {
                 var env = new LuaEnv();

@@ -307,3 +307,44 @@ namespace UnityEngine.AddressableAssets
         public static void Release<TObject>(AsyncOperationHandle<TObject> handle) { }
     }
 }
+
+#if UNITY_EDITOR
+// What Src/Binding.cs asks the Editor. Only here: with the attribute the source generator leaves the
+// registration to the engine, and only UnityPath.cs starts a play session as the engine does.
+namespace UnityEngine
+{
+    public enum RuntimeInitializeLoadType { AfterSceneLoad, BeforeSceneLoad, AfterAssembliesLoaded, BeforeSplashScreen, SubsystemRegistration }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    public class RuntimeInitializeOnLoadMethodAttribute : Scripting.PreserveAttribute
+    {
+        public RuntimeInitializeLoadType loadType { get; private set; }
+        public RuntimeInitializeOnLoadMethodAttribute() { }
+        public RuntimeInitializeOnLoadMethodAttribute(RuntimeInitializeLoadType loadType) { this.loadType = loadType; }
+    }
+}
+
+namespace UnityEditor
+{
+    public enum BuildTargetGroup { Unknown, Standalone }
+    public enum ScriptingImplementation { Mono2x, IL2CPP }
+
+    public static class EditorUserBuildSettings
+    {
+        public static BuildTargetGroup selectedBuildTargetGroup { get { return BuildTargetGroup.Standalone; } }
+    }
+
+    public static class PlayerSettings
+    {
+        public static ScriptingImplementation GetScriptingBackend(Build.NamedBuildTarget target) { return ScriptingImplementation.IL2CPP; }
+    }
+}
+
+namespace UnityEditor.Build
+{
+    public struct NamedBuildTarget
+    {
+        public static NamedBuildTarget FromBuildTargetGroup(BuildTargetGroup group) { return default(NamedBuildTarget); }
+    }
+}
+#endif
