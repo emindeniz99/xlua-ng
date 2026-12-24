@@ -2204,10 +2204,10 @@ end
 function CMyTestCaseLuaCallCSCoverage.CaseShortStrings(self)
     local S = CS.Coverage.ShortStrings
     local n32, n33 = ("n"):rep(32), ("n"):rep(33)
-    S.Same("speed", "speed") -- kept from the second time on
-    S.Same(n32, n32)
-    ASSERT_EQ(S.Same("speed", "speed"), true)
-    ASSERT_EQ(S.Same(n32, n32), true)
+    for _, name in ipairs({"speed", n32}) do -- one after the other: their addresses can give them one place
+        S.Same(name, name) -- kept from the second time on
+        ASSERT_EQ(S.Same(name, name), true)
+    end
     ASSERT_EQ(S.Same(n33, n33), false)
     for _ = 1, 3 do
         ASSERT_EQ(S.Codes("a\0b"), "97,0,98")
