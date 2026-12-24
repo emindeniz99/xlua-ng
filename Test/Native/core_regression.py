@@ -1514,6 +1514,11 @@ def check_core_stop_window(lib, L):
             assert kinds == [T_TABLE, T_FUNC, T_BUFFER, T_THREAD, T_INT][:len(kinds)], kinds
             for i in range(len(kinds) - (cap > 4)):
                 assert lib.xlua_core_unref(L, r[i].u.i) == 0, "released by xlua_core_call"
+        # A caller that wants the count only: no array, whatever results_cap says.
+        armed.append(1)
+        argv = (Value * 1)()
+        c = Call(kind=0, name=C.cast(C.c_char_p(b"kinds"), P), name_len=5, args=argv, nargs=0, results=None, results_cap=4)
+        assert lib.xlua_core_call(L, C.byref(c)) == INTERRUPTED and c.nresults == 0 and not armed
         assert lib.xlua_core_set_limits(L, 0, 0, 0) == 1
     finally:
         lib.xlua_core_set_test_point(None)
