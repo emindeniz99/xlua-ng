@@ -919,6 +919,11 @@ local indexfuncs = {[C] = function(cls, k, v) rawset(cls, "class_base_" .. tostr
 return setters, A, indexfuncs
 """, 3)
     make(b"cn_empty", lib.gen_cls_newindexer, chain + "return nil, A, {}", 3)
+    # StaticLuaCallbacks.LuaGC writes -2 (XLUA_COLLECTED) over the pool index of a
+    # collected object, whose slot belongs to another object from then on.
+    for index, name in [(-2, b"collected"), (7, b"alive")]:
+        C.cast(push_userdata(state, 4), C.POINTER(C.c_int))[0] = index
+        lib.lua_setglobal(state, name)
     run(state, """
 local function raises(text, f, ...)
     local ok, err = pcall(f, ...)
@@ -960,6 +965,11 @@ cn(cls, "other", 6)
 assert(rawget(cls, "class_base_other") == 6)
 raises("no static field nope", cn_empty, cls, "nope", 1)
 raises("no static field nope", cn_empty, cls, "nope", 1)
+
+raises("after Lua collected it", oi, collected, "m")
+raises("after Lua collected it", on, collected, "s", 1)
+assert(oi(alive, "m") == "method")
+collected, alive = nil
 oi, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
