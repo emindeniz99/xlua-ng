@@ -895,6 +895,18 @@ message names the fix. It runs one process per library, with a timeout
 is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
 before any C# code can report it.
 
+### A game that runs for hours
+
+```sh
+python3 Test/Soak/soak.py --plugin /absolute/path/libxlua.so --output /absolute/path/output
+```
+
+plays a made-up game for 1,000,000 frames on Mono and .NET and fails when the
+managed memory, the memory of the Lua states or what the process holds from
+`malloc` grows ([Soak/README.md](Soak/README.md)). The library needs
+`-DXLUA_LUASCRIPT=ON`. CI runs 60,000 frames (`--frames 60000 --every 3000`,
+about 8 seconds per runtime).
+
 ### Bridge regressions in their own processes
 
 ```sh

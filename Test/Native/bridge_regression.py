@@ -57,22 +57,22 @@ def checked(cmd, timeout, **kwargs):
         raise SystemExit("failed (%s): %s\n%s" % (code, " ".join(str(c) for c in cmd[:3]), out[-4000:]))
 
 
-def sources():
+def sources(program=None):
     project = REPO / "General/vs2013/XLua.Mini.csproj"
     return [(project.parent / x.attrib["Include"].replace("\\", "/")).resolve()
-            for x in ET.parse(project).iter() if x.tag.endswith("}Compile")] + sorted(CASES.glob("*.cs"))
+            for x in ET.parse(project).iter() if x.tag.endswith("}Compile")] + (program or sorted(CASES.glob("*.cs")))
 
 
 def number(text):
     return [int(n) for n in re.findall(r"\d+", text)]
 
 
-def build(a, runtime, folder):
-    """Compiles xLua and the cases into one program; returns the command that runs it."""
+def build(a, runtime, folder, files=None, name="BridgeRegression"):
+    """Compiles xLua and the cases, or files (Test/Soak), into one program; returns the command that runs it."""
     defines = ["XLUA_GENERAL"] + a.define
     if runtime == "mono":
-        program = folder / "BridgeRegression.exe"
-        checked([a.compiler, "-unsafe", "-nowarn:108,649", "-define:" + ";".join(defines), "-out:" + str(program)] + sources(),
+        program = folder / (name + ".exe")
+        checked([a.compiler, "-unsafe", "-nowarn:108,649", "-define:" + ";".join(defines), "-out:" + str(program)] + sources(files),
                 a.timeout)
         return [a.mono, "--debug", program]
     dotnet = Path(build_source_generator.dotnet_path()).resolve()
@@ -80,14 +80,14 @@ def build(a, runtime, folder):
     packs = sorted((dotnet.parent / "packs/Microsoft.NETCore.App.Ref").glob("*/ref/net*"), key=lambda f: number(f.parents[1].name))
     if not cscs or not packs:
         raise SystemExit("--runtime dotnet needs the csc.dll and the reference pack of the .NET SDK in " + str(dotnet.parent))
-    program = folder / "BridgeRegression.dll"
+    program = folder / (name + ".dll")
     version = max((d.name for d in (dotnet.parent / "shared/Microsoft.NETCore.App").iterdir()), key=number)
-    (folder / "BridgeRegression.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
+    (folder / (name + ".runtimeconfig.json")).write_text(json.dumps({"runtimeOptions": {
         "tfm": packs[-1].name, "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
     rsp = folder / "csc.rsp"
     lines = ["-nologo", "-nostdlib", "-unsafe", "-langversion:9", "-target:exe", "-nowarn:108,649",
              "-define:" + ";".join(defines + ["XLUA_BRIDGE_REGRESSION_DOTNET"]), "-out:" + str(program)] \
-        + ["-r:" + str(r) for r in sorted(packs[-1].glob("*.dll"))] + [str(s) for s in sources()]
+        + ["-r:" + str(r) for r in sorted(packs[-1].glob("*.dll"))] + [str(s) for s in sources(files)]
     rsp.write_text("\n".join('"%s"' % line for line in lines) + "\n")
     checked([dotnet, cscs[-1], "-noconfig", "@" + str(rsp)], a.timeout)
     return [dotnet, program]

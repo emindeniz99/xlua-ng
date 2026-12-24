@@ -576,6 +576,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/bridge_regression.py --plugin "$plugin" --output "$RUNNER_TEMP/bridge-regression" --runtime both
+      - name: Look for memory that grows from frame to frame in a made-up game (soak.py, a short run)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Soak/soak.py --plugin "$plugin" --output "$RUNNER_TEMP/soak" --frames 60000 --every 3000
       - name: Run xLua compiled as Unity compiles it, on .NET and Mono (unity_path_check.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10
