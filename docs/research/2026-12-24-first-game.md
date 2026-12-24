@@ -1,0 +1,71 @@
+# A new user's first game
+
+Date: 2026-12-24. A small game (a tower, two waves, a shop), written only from
+the README, the guides and docs/EXAMPLES.md, to see where they make a newcomer
+guess: [Game.cs](2026-12-24-first-game/Game.cs) (C#),
+[main.lua.txt](2026-12-24-first-game/main.lua.txt) and
+[shop.lua.txt](2026-12-24-first-game/shop.lua.txt). It has vectors, an event, a
+callback, a coroutine that waits, a module loaded again in mid-game and a hotfix
+of one method. Then 65 mistakes were made in it, one at a time.
+
+Marks: [C] confirmed by a run here, [S] secondary, [U] unconfirmed.
+
+## How it ran
+
+No Unity editor was at hand. The C# was compiled with Roslyn and the source
+generator, once with the defines of the Editor and once with those of a player,
+against the UnityEngine stand-ins of
+[DocSamples](../../Test/Native/DocSamples/UnityStubs.cs), and run on Mono with Lua
+5.5.1 and `XLUA_STRICT_ARGUMENTS`. The hotfix was injected with
+`XLuaHotfixInject`. The game without the hotfix also ran as IL2CPP code on Linux
+with High stripping and Unity's own `Vector3`; a small class took the place of
+`MonoBehaviour`. All of them end in "game won" [C].
+
+Not tried [U]: the Editor's menus and its import of a changed script, a phone, and
+installing the package.
+
+## Where time went
+
+The minutes are my estimate of what a person new to xLua would lose; nobody was
+timed.
+
+| | Minutes | What happened | Repaired |
+|---|---|---|---|
+| 1 | 60 | `game:StartCoroutine(...)` works in the Editor, and a stripped IL2CPP player says `attempt to call a nil value (method 'StartCoroutine')`: `[LuaCallCSharp]` on the game's class does not cover its base class | Tutorial, FAQ |
+| 2 | 45 | `enemy.Position.x = 1` does nothing and says nothing: the property gives a copy | Tutorial, FAQ |
+| 3 | 40 | No page said how a script waits. `util.cs_generator` stood only in the hotfix guide and in example 6; the configuration of `IEnumerator` only in the examples' configuration file. `coroutine.yield(2)` waits one frame, not two seconds, and `StartCoroutine(function() ... end)` passes null | New section in the tutorial |
+| 4 | 40 | No page said how to load a script again. The obvious way leaves the old functions in C#'s delegates, in event handlers and in each `local shop`, and nothing says so | New section in Loading Lua sources |
+| 5 | 20 | `OnDestroy` calls a last Lua function, sets the delegates to null and calls `Dispose`, which refuses: the delegate is still on the stack. The error says it, the FAQ had no example | FAQ, with an example |
+| 6 | 15 | `finish - enemy.Positon`: `invalid arguments to right hand of - operator, need UnityEngine.Vector3!` did not say that it got nil | The message now ends in `got nil`; FAQ |
+| 7 | 15 | A hotfix in the Editor: the error asked for "the injection step of the build", which play mode does not have | The message names **XLua > Hotfix Inject In Editor**; FAQ |
+| 8 | 10 | `game.Leak(enemy)` with a dot: `bad argument #2 to 'Leak' (value expected, got no value)`, while a call with a number names the `:` | The message now does so, too |
+| 9 | 10 | A module without `return shop`: `attempt to index a boolean value (upvalue 'shop')` | FAQ |
+| 10 | 5 | `bad argument #2 to '?'` for a wrong value set to a property: no name. The traceback has the line | FAQ |
+
+Left as it is: after an error in `Start`, `Update` throws a
+`NullReferenceException` in each frame, and the first error scrolls away. That is
+the game's own code, as in any Unity project.
+
+## What was already good
+
+- Of the 65 mistakes, 52 raise an error [C], and all but three of those name the
+  thing or the line. The three are a plain `NullReferenceException`: a Lua function
+  or coroutine given to `StartCoroutine`, and a `local` function that C# asks for.
+- Seven are no mistake here: a type without `[LuaCallCSharp]` works by reflection,
+  and a callback type can take a bridge with the same parameters.
+- Six are silent [C]: the copy of a vector, a number for `coroutine.yield`, loading
+  `main` again, `require` without clearing `package.loaded`, a Lua function that
+  returns nothing where C# wants a `bool` (false), and arguments too many.
+- A delegate without `[CSharpCallLua]` raises in the Editor already when the source
+  generator runs, with the line to add.
+- A misspelt field that is set, a missing argument, a wrong type, a wrong
+  namespace, a syntax error, a missing library and one of another version: each
+  message says what to do.
+- `Dispose` with a handler left on an event names the function's file and line.
+
+## Found on the way
+
+The check of the guides' samples failed on the example "Lua implementations":
+since the vector maths of the same day, a type whose metatable a script replaced
+got its results with the old one. Repaired on a branch of its own
+(`fix(native): give results of vector maths the type's present metatable`).

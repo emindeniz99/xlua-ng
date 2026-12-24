@@ -1,0 +1,6 @@
+local shop = { items = {} }
+
+shop.items.sword = { price = 10, use = function(tower) tower.Damage = tower.Damage + 5 end }
+shop.items.scope = { price = 5, use = function(tower) tower.Range = tower.Range * 1.5 end }
+
+return shop
