@@ -1,6 +1,7 @@
 # The garbage of a frame
 
-Date: 2026-12-24. Tree: 093f154. A survey with prototypes ([patch](2026-12-24-frame-garbage.patch)). **No library code is changed.**
+Date: 2026-12-24. Tree: 093f154. A survey with prototypes ([patch](2026-12-24-frame-garbage.patch)). The three proposals are
+implemented since: see [Afterwards](#afterwards-the-three-proposals). The rest of this note is the state before.
 
 Marks: [C] confirmed by a run here or read in the code, [S] secondary, [U] an estimate or not confirmed.
 Measured with [Test/FrameGarbage](../../Test/FrameGarbage/README.md), compiled by Unity 6000.0.85f1's own linker, il2cpp and libil2cpp
@@ -160,3 +161,55 @@ struct has only values and no `[GCOptimize]`. Not tried.
 
 A phone, ARM, Unity's engine and profiler, Mono, .NET, Lua 5.3 and 5.4, the minimal preset, High stripping, bindings by reflection,
 MoonSharp's program next to this one, and the test suites on the prototypes. The game is made up: the mix of its parts decides the totals.
+
+## Afterwards: the three proposals
+
+Branches `perf/string-cache`, `perf/call-overloads` and `perf/luajit-structs`, each on `batch/2026-12-24-g` 3a2cc87. The numbers are
+from a trial merge of the three against that base, IL2CPP code as above. [C]
+
+| Normal script, all parts | Before | After |
+|---|---:|---:|
+| Garbage of a frame in C#, bytes | 12,524 | 808 |
+| the same in Lua | 18,608 | 18,608 |
+| Whole C# collections in 10,000 frames, 33 MB of C# objects | 5 | 0 |
+| Longest frame there, Lua 5.5.1, ms | 20.0 | 2.9 (one of seven runs 27.6) |
+| 1 in 1,000 frames there, LuaJIT, ms | 8.6 | 1.8 |
+| Longest frame there, LuaJIT, ms | 19.7 | 2.5 |
+
+The 808 bytes are the ten ray hits without `[GCOptimize]` (639), the delegates of `panel` (110) and texts. The careful script stays at 71.
+
+Time of one line, ns, the best of 40 loops, medians of nine interleaved processes. [C]
+
+| Line | Before | After |
+|---|---:|---:|
+| `thing:SetFloat("speed", i)` | 136 | 112 |
+| the same on LuaJIT; in a coroutine | 179; 137 | 158; 117 |
+| `label.Text = "Score: " .. i`, a new text each time | 224 | 237 |
+| the same on LuaJIT | 190 | 200 |
+| `label.Text = names[i]`, 4,000 names in turn | 119 | 140 (119 to 162) |
+| a text of 40 bytes, which the cache does not take | 156 | 140 |
+| `update.Call(self)`, `(self, dt)`, `(self, dt, i, i)` | 201, 319, 431 | 148, 154, 181 |
+
+**The string cache differs from the prototype.** It belongs to each `LuaEnv`. The first form compared the whole text at once and cost 25 to 47 ns
+for a text that changes each time, because it read the old string, whose memory is cold. Now each place has a key of the length and the last
+three bytes, and a text is kept only when it comes a second time. What is left of the cost for new texts, 9 to 13 ns, is less than
+the 16 ns by which the 40-byte line moved between the two builds without being touched. Memory: 512 places of 16 bytes, 8 KB for each
+environment, and at most 512 strings of up to 32 characters, about 50 KB when all are full. Names in turn that share a place gain nothing.
+
+**`LuaFunction.Call` decides by the declared type** which array is the list of the arguments, through a second overload `Call<T>(T[])`. No slot is
+shared between calls: the arguments go to Lua's stack and the results into a new array, and calls inside calls are tested. IL2CPP code:
+0.3 to 0.5 KB for a new combination of value types, about 2 KB for the first use of a value type (ten combinations added 30 KB of
+unstripped code in all; x64).
+
+**LuaJIT's structs** go back to the userdata list when `debug.setmetatable` gives them a `__gc`, at any point of a collection. A random program ran
+twelve seeds on LuaJIT with its assertions, the system's `malloc` and AddressSanitizer: each finalizer ran once, and `lua_close` left nothing.
+
+**Tests.** The general suite passed on Mono 6.8 (not the pinned 6.14.1) with Lua 5.5.1, 5.4.9, 5.3.6 and LuaJIT, the minimal preset, `THREAD_SAFE`,
+`HOTFIX_ENABLE` and release checks; and the trial merge passed 579 of 579 as IL2CPP code with 5.5.1. `sanitize.sh` ran for LuaJIT, and LuaJIT's own
+test suite in three modes. Planted faults in the comparison of strings and in the three places of the LuaJIT patch were noticed.
+
+**Found on the way, not from these changes:** the suite as IL2CPP code with LuaJIT fails four cases (`CaseEmitCacheEnvsOnThreads`,
+`CaseEmitCacheSequentialEnvs`, `CaseEmitCacheTwoEnvsAlive`, `CaseStackRoomDelegate`: "try to dispose a LuaEnv with C# callback"), and with `SINGLE_ENV`
+on Mono most cases fail, because the suite makes several environments. The base does the same in both. Not looked into.
+
+Not run: a phone, ARM, Unity's engine, .NET, `sanitize.sh` for the versions of Lua that did not change, High stripping.
