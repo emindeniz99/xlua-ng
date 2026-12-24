@@ -2176,6 +2176,7 @@ namespace XLua.SourceGenerator
             var first = group.Overloads[0];
             bool plain = !many && first.DefaultCount == 0 && first.Method.MethodKind != MethodKind.PropertyGet && first.Method.MethodKind != MethodKind.PropertySet
                 && first.Parameters.All(p => p.RefKind == RefKind.None && !p.IsParamsArray());
+            if (!many) CheckArguments(w, first.Parameters.Where(p => p.RefKind != RefKind.Out).ToList(), 1 + offset, c);
             var values = plain ? SelfAndValues(w, type, group.IsStatic, first.Parameters.Select(p => p.Type).ToList(), c) : null;
             if (values == null && !group.IsStatic) w.Line(Self(type, c) + ";");
             if (many)
@@ -2198,6 +2199,32 @@ namespace XLua.SourceGenerator
                     + Names.Literal("invalid arguments to " + Display(type) + "." + group.Overloads[0].Method.Name + "!") + ", " + offset + ");");
             }
             w.Close();
+        }
+
+        // XLUA_STRICT_ARGUMENTS: BindingApi.CheckArguments for a method with one
+        // overload, which checks nothing by itself. Only when xLua was compiled
+        // with the define, which alone gives it that method, so that this
+        // assembly cannot disagree; otherwise the wrappers are what they were.
+        static void CheckArguments(Writer w, List<IParameterSymbol> ps, int first, Compilation c)
+        {
+            if (ps.Count == 0) return;
+            bool hasParams = ps[ps.Count - 1].IsParamsArray();
+            var kinds = ps.Select((p, i) => ArgumentKind(hasParams && i == ps.Count - 1 ? ((IArrayTypeSymbol)Effective(p.Type, c)).ElementType : p.Type, c));
+            CheckArguments(w, string.Concat(kinds) + (hasParams ? "*" : ""), first, c);
+        }
+
+        static void CheckArguments(Writer w, string kinds, int first, Compilation c)
+        {
+            if (c.GetTypeByMetadataName("XLua.Binding.BindingApi").GetMembers("CheckArguments").IsEmpty) return;
+            w.Line(Api + ".CheckArguments(L, " + first + ", \"" + kinds + "\");");
+        }
+
+        // BindingApi.ArgumentKind.
+        static char ArgumentKind(ITypeSymbol t, Compilation c)
+        {
+            string name = Full(t, c);
+            return IntegerArgCaster.ContainsKey(name) ? 'i' : name == "System.Single" || name == "System.Double" ? 'n'
+                : name == "System.Boolean" ? 'b' : IsStrictArg(Effective(t, c)) ? '-' : 'o';
         }
 
         // The call of one overload whose arguments matched, and its results.
@@ -2279,6 +2306,7 @@ namespace XLua.SourceGenerator
             Function(w, "_s_set_" + s.Name);
             Try(w);
             if (!s.IsStatic || !JustLuaType(s.Type, c)) FindTranslatorLine(w);
+            if ("inb".IndexOf(ArgumentKind(s.Type, c)) >= 0) CheckArguments(w, ArgumentKind(s.Type, c).ToString(), s.IsStatic ? 1 : 2, c);
             var values = s.IsStatic ? null : SelfAndValues(w, type, false, new List<ITypeSymbol> { s.Type }, c);
             if (values != null)
             {

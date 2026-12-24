@@ -50,6 +50,11 @@ namespace XLua
         internal int[] scoreKinds;
         internal Type[] scoreTypes;
         internal int scoreSkip;
+#if XLUA_STRICT_ARGUMENTS
+        // BindingApi.CheckArguments' first argument and kinds, without the self of an extension method.
+        internal int checkStart;
+        internal string argumentKinds;
+#endif
 
         internal static OverloadSignature Create(Type targetType, MethodBase method)
         {
@@ -141,6 +146,13 @@ namespace XLua
             {
                 s.scoreSkip = 1;
             }
+#if XLUA_STRICT_ARGUMENTS
+            var kinds = new System.Text.StringBuilder();
+            for (int i = s.scoreSkip; i < s.argTypes.Length; i++) kinds.Append(Binding.BindingApi.ArgumentKind(s.argTypes[i]));
+            if (s.paramsType != null) kinds.Append('*');
+            s.argumentKinds = kinds.ToString();
+            s.checkStart = s.luaStackPosStart + s.scoreSkip;
+#endif
 
             if (method is MethodInfo) //constructor is not MethodInfo?
             {
@@ -547,7 +559,14 @@ namespace XLua
         {
             try
             {
-                if (overloads.Count == 1 && !overloads[0].HasDefalutValue && !forceCheck) return overloads[0].Call(L);
+                if (overloads.Count == 1 && !overloads[0].HasDefalutValue && !forceCheck)
+                {
+#if XLUA_STRICT_ARGUMENTS
+                    var only = overloads[0].signature;
+                    if (only != null) Binding.BindingApi.CheckArguments(L, only.checkStart, only.argumentKinds);
+#endif
+                    return overloads[0].Call(L);
+                }
 
                 if (!scored)
                 {

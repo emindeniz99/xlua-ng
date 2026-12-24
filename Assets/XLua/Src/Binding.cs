@@ -342,6 +342,70 @@ namespace XLua.Binding
             }
         }
 
+#if XLUA_STRICT_ARGUMENTS
+        // XLUA_STRICT_ARGUMENTS: raises luaL_argerror's text for an argument that a
+        // method without other overloads would silently read as 0, false, true or
+        // null: a missing one, or a value of another type for a number or a boolean.
+        // Overloaded methods and constructors check their arguments anyway. kinds has a letter (ArgumentKind) for each argument from index
+        // first on, and '*' after that of a params array. In every binding mode:
+        // generated code calls this when xLua has it.
+        public static void CheckArguments(RealStatePtr L, int first, string kinds)
+        {
+            // Called with '.' instead of ':': the error of the missing object says so.
+            if (first == 2 && LuaAPI.lua_type(L, 1) != LuaTypes.LUA_TUSERDATA) return;
+            int top = LuaAPI.lua_gettop(L), count = kinds.Length;
+            bool more = count > 0 && kinds[count - 1] == '*';
+            if (more) count = Math.Max(count - 2, top - first + 1);
+            for (int i = 0; i < count; i++)
+            {
+                char kind = more && i >= kinds.Length - 2 ? kinds[kinds.Length - 2] : kinds[i];
+                int index = first + i;
+                LuaTypes type = LuaAPI.lua_type(L, index);
+                string expected = null;
+                switch (kind)
+                {
+                    // Numeric strings convert, as in Lua.
+                    case 'i':
+                        if (type != LuaTypes.LUA_TNUMBER && !(type == LuaTypes.LUA_TSTRING && LuaAPI.lua_isnumber(L, index))
+                            && !LuaAPI.lua_isint64(L, index) && !LuaAPI.lua_isuint64(L, index)) expected = "number";
+                        break;
+                    case 'n':
+                        if (type != LuaTypes.LUA_TNUMBER && !(type == LuaTypes.LUA_TSTRING && LuaAPI.lua_isnumber(L, index))) expected = "number";
+                        break;
+                    case 'b':
+                        if (type != LuaTypes.LUA_TBOOLEAN) expected = "boolean";
+                        break;
+                    case 'o':
+                        if (type == LuaTypes.LUA_TNONE) expected = "value";
+                        break;
+                }
+                if (expected == null) continue;
+                string got = type == LuaTypes.LUA_TNONE ? "no value" : type == LuaTypes.LUA_TLIGHTUSERDATA ? "userdata"
+                    : type.ToString().Substring("LUA_T".Length).ToLowerInvariant();
+                LuaAPI.xlua_pushargerror(L, index, expected + " expected, got " + got);
+                string message = LuaAPI.lua_tostring(L, -1);
+                LuaAPI.lua_pop(L, 1);
+                throw new LuaException(message);
+            }
+        }
+
+        // The letter of a parameter type: 'i' an integer, 'n' a float or double,
+        // 'b' bool, '-' a struct or enum, whose reader raises with the type's name
+        // for anything else (StructExpected), 'o' any other.
+        internal static char ArgumentKind(Type type)
+        {
+            if (ObjectCasters.IsStrictArg(type)) return '-';
+            switch (Type.GetTypeCode(type))
+            {
+                case TypeCode.Char: case TypeCode.SByte: case TypeCode.Byte: case TypeCode.Int16: case TypeCode.UInt16:
+                case TypeCode.Int32: case TypeCode.UInt32: case TypeCode.Int64: case TypeCode.UInt64: return 'i';
+                case TypeCode.Single: case TypeCode.Double: return 'n';
+                case TypeCode.Boolean: return 'b';
+                default: return 'o';
+            }
+        }
+#endif
+
         // Message, the separator and StackTrace, with the same guard.
         public static string ExceptionText(Exception e, string separator)
         {

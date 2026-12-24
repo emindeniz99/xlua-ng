@@ -181,7 +181,11 @@ nullable integers and enums; `CaseIntegerResultRule` runs
 `IntegerSlotResults`, which reads delegate, interface, `LuaFunction` and
 `LuaTable` results and checks the Lua stack top after every failed
 conversion. `CaseIntegerRangeFollowsTheDefine` checks
-`--define XLUA_STRICT_INT_RANGE` in both states. `--define XLUA_TEST_PLAYER_BLACKLIST`
+`--define XLUA_STRICT_INT_RANGE` in both states.
+`CaseArgumentsFollowTheDefine` (fixture `StrictArgs`, generated or emitted) and
+`CaseArgumentsFollowTheDefineByReflection` (`StrictArgsReflect`) do the same for
+`--define XLUA_STRICT_ARGUMENTS`; the other
+cases skip the silent conversions that the define refuses. `--define XLUA_TEST_PLAYER_BLACKLIST`
 (a test define) gives `BlackListRules` the players' rules outside Unity: only the
 attribute forms of `[BlackList]`, no lists or filters of static classes.
 `CaseBlackListAttributes` (`luaCallCsCoverage.lua`, fixture `Coverage.AttributeListed`)
@@ -3843,13 +3847,13 @@ reflection since 2026-10-19; `editor-osx-minimal-reflection` compiles the
 preset with its `XLUA_REFLECTION` opt-in):
 
 - **Editor** (both assemblies): the macOS, Windows and Linux editor defines;
-  with `HOTFIX_ENABLE`, with the thirteen feature defines (`XLUA_NO_SIGNATURE_LOADER`,
+  with `HOTFIX_ENABLE`, with the fourteen feature defines (`XLUA_NO_SIGNATURE_LOADER`,
   `XLUA_NO_TEMPLATE`, `XLUA_NO_UTIL`, `XLUA_NO_PROFILER`,
   `XLUA_NO_STREAMING_ASSETS_LOADER`, `XLUA_LOCK_METATABLES`, the bridge
   checks' `XLUA_BRIDGE_CHECKS` and `XLUA_NO_BRIDGE_CHECKS`, the bridge
   hardening defines `XLUA_RESTRICT_GETMETATABLE`, `XLUA_LOCK_XLUA_TABLE`,
-  `XLUA_RESTRICT_PRIVATE_ACCESS` and `XLUA_NO_LOAD_ASSEMBLY`, and
-  `XLUA_STRICT_INT_RANGE`), `THREAD_SAFE`,
+  `XLUA_RESTRICT_PRIVATE_ACCESS` and `XLUA_NO_LOAD_ASSEMBLY`,
+  `XLUA_STRICT_INT_RANGE` and `XLUA_STRICT_ARGUMENTS`), `THREAD_SAFE`,
   `GEN_CODE_MINIMIZE`, the old options (`FORCE_REFLECTION`, `GENERIC_SHARING`,
   `DISABLE_OBSOLETE_WARNING`, `NOT_GEN_WARNING`), and Android, iOS and WebGL as
   the active build target.

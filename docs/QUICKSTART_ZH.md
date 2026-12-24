@@ -113,6 +113,9 @@ public class HelloLua : MonoBehaviour
   [assembly: XLua.LuaCallCSharp(typeof(UnityEngine.Transform))]
   ```
 
+- 新项目建议添加脚本宏 `XLUA_STRICT_ARGUMENTS`（Project Settings > Player），至少在编辑器和
+  开发版本中使用。这样漏传或传错参数（例如 `player:Hit()`）会报错，而不是悄悄传入 0。
+  见 [XLUA_STRICT_ARGUMENTS](../Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments)。
 - `LuaEnv` 不是沙盒，其中的脚本可以访问 C#。不可信的脚本请用
   [LuaScript](../Assets/XLua/Doc/LuaScript.md)（预览）。
 

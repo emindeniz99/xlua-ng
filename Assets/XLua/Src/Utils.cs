@@ -336,6 +336,9 @@ namespace XLua
 					try
 					{
 						ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
+#if XLUA_STRICT_ARGUMENTS
+						Binding.BindingApi.CheckArguments(L, 1, Binding.BindingApi.ArgumentKind(field.FieldType).ToString());
+#endif
 						object val = translator.GetArgObject(L, 1, field.FieldType);
 						if (field.FieldType.IsValueType() && Nullable.GetUnderlyingType(field.FieldType) == null && val == null)
 						{
@@ -364,6 +367,9 @@ namespace XLua
 							return LuaAPI.luaL_error(L, "Expected type " + type + ", but got " + (obj == null ? "null" : obj.GetType().ToString()) + ", while set field " + field);
 						}
 
+#if XLUA_STRICT_ARGUMENTS
+						Binding.BindingApi.CheckArguments(L, 2, Binding.BindingApi.ArgumentKind(field.FieldType).ToString());
+#endif
 						object val = translator.GetArgObject(L, 2, field.FieldType);
 						if (field.FieldType.IsValueType() && Nullable.GetUnderlyingType(field.FieldType) == null && val == null)
 						{

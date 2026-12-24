@@ -2292,6 +2292,35 @@ namespace Game
         Assert.True(big.Contains("\"__CastFrom\", translator.__CastFrom);") && big.Contains("catch (global::System.Exception e)"), big);
     }
 
+    // XLUA_STRICT_ARGUMENTS adds lines with BindingApi.CheckArguments to the
+    // wrappers when XLua was compiled with it, and changes nothing else.
+    public static void StrictArgumentsAddOnlyChecks()
+    {
+        const string source = Usings + "[LuaCallCSharp] public class Tank { public int Hp; public bool On { get; set; } public string Name; public DayOfWeek Day;"
+            + " public Tank(int hp) { } public void Hit(int damage, float f, DayOfWeek d, out int left, string by) { left = 0; } public void None() { }"
+            + " public static int Sum(string s, params int[] n) { return 0; } public void Two(int a) { } public void Two(string a) { } public void Opt(int a = 1) { } }";
+        var parse = Harness.ParseWith("XLUA_STRICT_ARGUMENTS");
+        foreach (var wrapperSource in new[] { source, WrapperSource })
+        {
+            var plain = Harness.Generate("Game", wrapperSource);
+            // The define of the assembly alone changes nothing: XLua decides.
+            var alone = Harness.Generate(Harness.Compile("Game", new[] { wrapperSource }, null, parse));
+            var strict = Harness.Generate(Harness.Compile("Game", new[] { wrapperSource }, new[] { Harness.RuntimeWith("XLUA_STRICT_ARGUMENTS") }, parse));
+            Assert.Compiles(strict);
+            foreach (var file in plain.Result.GeneratedSources)
+            {
+                string text = file.SourceText.ToString();
+                Assert.True(!text.Contains("CheckArguments"), "a check without the define:\n" + text);
+                Assert.Equal(text, alone.Source(file.HintName), file.HintName);
+                Assert.Equal(text, string.Join("\n", strict.Source(file.HintName).Split('\n').Where(l => !l.Contains(".CheckArguments("))), file.HintName);
+            }
+            if (wrapperSource != source) continue;
+            var checks = WrapperFiles(strict).SelectMany(s => s.Split('\n')).Where(l => l.Contains(".CheckArguments("))
+                .Select(l => l.Trim().Replace("global::XLua.Binding.BindingApi.CheckArguments", "")).OrderBy(l => l, StringComparer.Ordinal);
+            Assert.Equal("(L, 1, \"oi*\"); (L, 2, \"b\"); (L, 2, \"i\"); (L, 2, \"in-o\");", string.Join(" ", checks), "the checks");
+        }
+    }
+
     // Delegate, interface and hotfix bridges and the GCOptimize code do not
     // change with GEN_CODE_MINIMIZE (the legacy generator uses the same
     // templates for them in both modes); they compile against the GCM runtime.

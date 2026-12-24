@@ -2359,6 +2359,8 @@ function CMyTestCaseLuaCallCS.CaseVariableParamFuncNoParam(self)
     self.count = 1 + self.count
 	local ret = CS.LuaTestObj.VariableParamFunc2()
 	ASSERT_EQ(ret, 0)
+	-- With XLUA_STRICT_ARGUMENTS these raise (CaseArgumentsFollowTheDefine).
+	if CS.BridgeHardening.Defines.StrictArguments() then return end
 	local ret = CS.LuaTestObj.VariableParamFunc2("abc", "haha")
 	ASSERT_EQ(ret, 2)
 end
@@ -4098,6 +4100,82 @@ end
 function CMyTestCaseLuaCallCS.CaseIntegerResultRule(self)
 	self.count = 1 + self.count
 	ASSERT_EQ(CS.IntegerSlotResults.Run(), "")
+end
+
+-- XLUA_STRICT_ARGUMENTS: a missing argument without a default value, and a value
+-- of another type for a number or a boolean, raise "bad argument" instead of
+-- reading as 0, false, true or null, in every binding mode. Without the define
+-- they read as before.
+local function checkArgumentsDefine(cname, C)
+	local failures, check = newFailures()
+	local strict = CS.BridgeHardening.Defines.StrictArguments()
+	local o = C()
+	-- label, the error with the define ("" for none), the result without it (nil: raises too), call
+	local cases = {
+		{"no value", "bad argument #1 to 'Hit' (number expected, got no value)", "0", function() local r = o:Hit() return r end, 2},
+		{"a string", "(number expected, got string)", "0", function() local r = o:Hit("x") return r end},
+		{"nil", "(number expected, got nil)", "0", function() local r = o:Hit(nil) return r end},
+		{"a table", "(number expected, got table)", "0", function() local r = o:Hit({}) return r end},
+		{"an object", "(number expected, got userdata)", "0", function() local r = o:Hit(o) return r end},
+		{"a boolean", "(number expected, got boolean)", "0", function() local r = o:Hit(true) return r end},
+		{"a numeric string", "", "7", function() local r = o:Hit("7") return r end},
+		{"a hex string", "", "16", function() local r = o:Hit("0x10") return r end},
+		{"extra arguments", "", "7", function() local r = o:Hit(7, 8, "x") return r end},
+		{"float, no value", "(number expected, got no value)", "0", function() local r = o:Scale() return r end},
+		{"float, a string", "(number expected, got string)", "0", function() local r = o:Scale("x") return r end},
+		{"float, a numeric string", "", "0.5", function() local r = o:Scale("0.5") return r end},
+		{"bool, no value", "(boolean expected, got no value)", "False", function() local r = o:Show() return r end},
+		{"bool, nil", "(boolean expected, got nil)", "False", function() local r = o:Show(nil) return r end},
+		{"bool, 0", "(boolean expected, got number)", "True", function() local r = o:Show(0) return r end},
+		{"bool", "", "True", function() local r = o:Show(true) return r end},
+		{"string, no value", "(value expected, got no value)", "null", function() local r = o:Say() return r end},
+		{"string, nil", "", "null", function() local r = o:Say(nil) return r end},
+		{"class, no value", "(value expected, got no value)", "null", function() local r = o:Take() return r end},
+		{"class, nil", "", "null", function() local r = o:Take(nil) return r end},
+		{"nullable, no value", "(value expected, got no value)", "null", function() local r = o:Maybe() return r end},
+		{"nullable, nil", "", "null", function() local r = o:Maybe(nil) return r end},
+		{"an optional parameter", "", "1,5", function() local r = o:Opt(1) return r end},
+		{"all given", "", "1,2,True,s", function() local r = o:Four(1, 2, true, "s") return r end},
+		{"the last missing", "(value expected, got no value)", "1,2,True,null", function() local r = o:Four(1, 2, true) return r end},
+		{"the second wrong", "(number expected, got string)", "1,0,True,s", function() local r = o:Four(1, "x", true, "s") return r end},
+		{"two scalars, one missing", "bad argument #2 to 'Add' (number expected, got no value)", "1", function() local r = C.Add(1) return r end},
+		{"ref", "(number expected, got no value)", "1", function() local _, r = o:Ref() return r end},
+		{"out", "", "9", function() local r = o:Out() return r end},
+		{"params, none", "", "0", function() local r = o:Sum() return r end},
+		{"params", "", "6", function() local r = o:Sum(1, 2, 3) return r end},
+		{"params, a string", "(number expected, got string)", "4", function() local r = o:Sum(1, "x", 3) return r end},
+		{"after a fixed one, none", "(value expected, got no value)", "null:0", function() local r = o:Join() return r end},
+		{"after a fixed one", "", "a:2", function() local r = o:Join("a", 1, 2) return r end},
+		{"an extension method", "bad argument #1 to 'Twice' (number expected, got no value)", "0", function() local r = o:Twice() return r end, 2},
+		{"a field", "(number expected, got string)", "0", function() o.Field = "x" return o.Field end},
+		{"a field, nil", "(number expected, got nil)", "0", function() o.Field = nil return o.Field end},
+		{"a property", "(boolean expected, got number)", "true", function() o.Flag = 1 return o.Flag end},
+		{"a static field", "(number expected, got table)", "0", function() C.StaticField = {} return C.StaticField end},
+		{"a static property", "(number expected, got boolean)", "0", function() C.StaticProp = true return C.StaticProp end},
+		{"a string field, nil", "", "nil", function() o.Name = nil return o.Name end},
+	}
+	for _, case in ipairs(cases) do
+		local label = cname .. ": " .. case[1]
+		if strict and case[2] ~= "" then
+			check(label, raisesText(case[2], case[4]), "")
+		else
+			local ok, r = pcall(case[4])
+			check(label, (slotText(r):gsub("%.0$", "")), case[3])
+		end
+	end
+	-- "." for ":" still says what is missing: the object.
+	check(cname .. ": a dot", tostring((select(2, pcall(function() local r = o.Hit(5) return r end)))):find("number expected", 1, true) == nil, true)
+	ASSERT_EQ(table.concat(failures, "\n"), "")
+end
+
+function CMyTestCaseLuaCallCS.CaseArgumentsFollowTheDefine(self)
+	self.count = 1 + self.count
+	checkArgumentsDefine("StrictArgs", CS.StrictArgs)
+end
+
+function CMyTestCaseLuaCallCS.CaseArgumentsFollowTheDefineByReflection(self)
+	self.count = 1 + self.count
+	checkArgumentsDefine("StrictArgsReflect", CS.StrictArgsReflect)
 end
 
 -- XLUA_STRICT_INT_RANGE: integral values outside an 8- to 32-bit type's range
