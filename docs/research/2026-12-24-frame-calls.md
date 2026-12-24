@@ -81,11 +81,22 @@ about as exact as its alignment allows.
   `CMakeLists.txt` sets for this file, GCC makes none; Clang makes none by default
   [C]. These objects were compiled and disassembled, not run.
 - It is also checked where it runs: at the first use of an operation in a state,
-  C# and `xlua.c` calculate nine samples. If one bit differs, C# keeps the
-  operation. This would catch another formula in another version of Unity. Nine
-  samples cannot prove equality; the run above is the stronger evidence.
-- Not compared on ARM64 with Unity's code [U]. If IL2CPP's C# is fused there, the
-  samples should show it, and the operation is then only as slow as before.
+  C# and `xlua.c` calculate 14 samples. If one bit differs, C# keeps the
+  operation. This would catch another formula in another version of Unity. Samples
+  cannot prove equality; the run above is the stronger evidence.
+- The first nine samples were too weak for fused C#: most fused products round to the
+  same float. With `-ffp-contract=fast`, which Unity does not set but a project can,
+  operations passed them, stayed in `xlua.c` and differed from C# in the last bits.
+  In a model that fuses each set of products in turn, 18 of the 19 operations that
+  add products let some set pass [C]. Six samples found by a search took the place of
+  one: no set passes for any operation. For `Quaternion * Vector3` with its 27
+  products all 2^27 sets were tried once [C];
+  [struct_maths_samples.py](../../Test/Native/struct_maths_samples.py) repeats
+  200,000 of them and all sets of the others.
+- The same script compiles Unity's formulas with `-ffp-contract=fast`. GCC 13 fuses in
+  all 19 operations, and `xlua.c` refuses all 19, on x64 and on ARM64 under qemu [C].
+  Clang with its vectors leaves 6 at `-O2` and 1 at `-O3` unfused on x64. Those give
+  the same bits for a million numbers, and rightly stay in `xlua.c` [C].
 
 ## What cannot be halved without new rules
 

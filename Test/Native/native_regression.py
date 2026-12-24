@@ -1406,7 +1406,7 @@ function native(f, i) local _, meta = debug.getupvalue(f, i) return type(meta) =
         expect("turn4(q4, p3)", turn(q, p))
         expect("same4(q4, q4)", False)
         expect("same4(p4, p4)", True)
-    samples = 9
+    samples = 14
     twice = {"mul2", "mul3", "mul4", "turn4"}
     for name, count in calls.items():
         if not name.startswith("wrong"):
