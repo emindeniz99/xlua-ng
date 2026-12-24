@@ -66,6 +66,8 @@ SCRIPT = "LuaScript lua = new LuaScript(); "
 # kind: "statements", "coroutine" (it may yield), "async" (it may await), "members" (of a class; the code in
 # front is more members), "static members" (extension methods).
 FRAGMENTS = {
+    "void Stop()          // a method of its own: nothing of it is left on the stack for Dispose":
+        ("members", "LuaEnv luaenv = new LuaEnv(); Action onStop, onUpdate; ", None),
     "luaenv.AddBuildin(\"rapidjson\", RapidJson.Load);": ("statements", ENV, None),
     "lua.ModuleResolver = (string name, out string code, out string chunkName) =>":
         ("statements", SCRIPT, []),
@@ -185,6 +187,17 @@ RUN_LUA = {
         ("", ["short version", "int version"]),
     "print(obj:ToString(nil, invariant))   -- decimal, double, DateTime and other IFormattable types":
         ("obj = CS.System.DateTime(2026, 1, 2)", ["01/02/2026 00:00:00"]),
+    "enemy.Position.x = 1            -- changes a copy that nobody keeps":
+        ("enemy = {Position = CS.UnityEngine.Vector3(0, 0, 0)}", ["1.0"], "print(enemy.Position.x)"),
+    "behaviour:StartCoroutine(util.cs_generator(function()   -- behaviour: any MonoBehaviour of the scene":
+        ("behaviour = CS.UnityEngine.GameObject('waves'):AddComponent(typeof(CS.XLuaTest.Coroutine_Runner))",
+         ["wave 1", "wave 2", "wave 3", "no more waves"], "for _ = 1, 400 do CS.UnityEngine.MonoBehaviour.Advance() end"),
+    # The module shop changes, then has a mistake; the function that main has keeps the table.
+    "function reload(name)":
+        ("local shop shop = 'return {price = 5}' "
+         "package.preload.shop = function() return assert(load(shop))() end "
+         "local held = require 'shop' function change(text) shop = text reload('shop') print(held.price, held.old) end",
+         ["7\tnil", "[string \"return {\"]:1:", "7\tnil"], "change('return {price = 7}') change('return {')"),
     "player.Gold = player.Gold + 5": ("player = {Gold = 0}", ["gold: 5"]),
     "function quest(level)": ("", []),
     "print(profiler.report('TOTAL'))": ("", ["FUNCTION"]),
