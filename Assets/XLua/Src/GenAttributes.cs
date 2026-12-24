@@ -26,10 +26,24 @@ using System.Reflection;
     typeof(UnityEngine.Quaternion),
     typeof(UnityEngine.Ray),
     typeof(UnityEngine.Bounds),
-    typeof(UnityEngine.Ray2D))]
+    typeof(UnityEngine.Ray2D),
+    typeof(UnityEngine.Rect),
+    typeof(UnityEngine.Vector2Int),
+    typeof(UnityEngine.Vector3Int),
+    typeof(UnityEngine.RectInt),
+    typeof(UnityEngine.BoundsInt),
+    typeof(UnityEngine.Plane),
+    typeof(UnityEngine.Matrix4x4),
+    typeof(UnityEngine.Color32))]
 [assembly: XLua.AdditionalProperties(typeof(UnityEngine.Ray), "origin", "direction")]
 [assembly: XLua.AdditionalProperties(typeof(UnityEngine.Ray2D), "origin", "direction")]
 [assembly: XLua.AdditionalProperties(typeof(UnityEngine.Bounds), "center", "extents")]
+[assembly: XLua.AdditionalProperties(typeof(UnityEngine.Rect), "x", "y", "width", "height")]
+[assembly: XLua.AdditionalProperties(typeof(UnityEngine.Vector2Int), "x", "y")]
+[assembly: XLua.AdditionalProperties(typeof(UnityEngine.Vector3Int), "x", "y", "z")]
+[assembly: XLua.AdditionalProperties(typeof(UnityEngine.RectInt), "x", "y", "width", "height")]
+[assembly: XLua.AdditionalProperties(typeof(UnityEngine.BoundsInt), "position", "size")]
+[assembly: XLua.AdditionalProperties(typeof(UnityEngine.Plane), "normal", "distance")]
 #endif
 
 namespace XLua

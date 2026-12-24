@@ -2467,6 +2467,34 @@ namespace Game
         Assert.True(WrapperFiles(run).All(s => s.Contains("MonoPInvokeCallback")), "plain wrappers for an XLua with XLUA_NO_GCM");
     }
 
+    // XLSG016: a [CSharpCallLua] delegate that Lua gets from a bound member and calls by reflection.
+    public static void Xlsg016DelegateThatLuaCalls()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+[assembly: CSharpCallLua(typeof(Action<int>), typeof(Func<int>))]
+namespace Game
+{
+    [CSharpCallLua] public delegate void Slow(int i);
+    [CSharpCallLua, LuaCallCSharp] public delegate void Fast(int i);
+    [CSharpCallLua] public delegate void Given(int i);
+    public delegate void NotListed(int i);
+    [LuaCallCSharp] public class A
+    {
+        public Slow Field; public Fast Quick { get; set; } public NotListed Other;
+        public Action<int> Get() { return null; }
+        public void Take(Given g) { }
+        public bool Find(out Func<int> f) { f = null; return false; }
+        public event Given Changed;
+    }
+    [LuaCallCSharp] public class B { public Slow Again; }
+    public class NotBound { public Given G; }
+}");
+        Assert.Compiles(run);
+        Same(new[] { "System.Action<int> A.Get", "System.Func<int> A.Find", "Game.Slow A.Field" }.OrderBy(x => x, StringComparer.Ordinal).ToArray(),
+            run.Result.Diagnostics.Where(d => d.Id == "XLSG016" && d.Severity == DiagnosticSeverity.Info).Select(d => d.GetMessage().Split('\''))
+                .Select(m => m[1] + " " + m[3].Replace("Game.", "")).OrderBy(x => x, StringComparer.Ordinal).ToArray(), "delegates and the member Lua gets them from");
+    }
+
     // XLSG015: a [LuaCallCSharp] struct that [GCOptimize] would copy, and only such a struct.
     public static void Xlsg015StructPassedAsAnObject()
     {
