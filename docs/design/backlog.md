@@ -5,26 +5,15 @@ order of the large work items is in [presets.md](presets.md); this list
 also holds the smaller fixes, tests and docs. Each item links to its
 evidence. Status: **todo** unless marked.
 
-## Next up (agreed order, 2026-10-17)
+## Next up
 
-Native test work runs one agent at a time (see the note in AGENTS.md), so
-these go in order:
+The list agreed on 2026-10-17 is done but for these; the order now is in
+[ROADMAP.md](../../ROADMAP.md).
 
-1. Bridge items #4 (`xlua.cast`), #6 (`metatable_operation` keeps the tag
-   and `__gc`) and #14 (stack growth in C# callbacks, with the
-   `LUA_USE_APICHECK` assertion). In progress.
-2. Crash sweep: done 2026-10-28 (`Test/Fuzz/fuzz_bridge.c`; five fixes and
-   three owner questions in
-   [crash-inventory.md](../research/crash-inventory.md#the-bridge-fuzz-target-2026-10-28)).
-3. C# coverage: measured on the host suite with Mono's coverage profiler
-   (`Test/Native/coverage_cs.py`) and with coverlet on .NET
-   (`Test/Native/coverage_cs_dotnet.py`). The 2026-10-18 coverage suite
-   raised runtime lines from 70.3% to 88.3% and branches from 62.1% to
-   78.4%. Next: the three owner questions and the remaining gaps under
-   [Tests and CI](#tests-and-ci), then the Unity Code Coverage package for
-   the editor suite.
-4. Re-run the Unity editor suite on the new runtime changes.
-5. Implementation, in the order of [presets.md](presets.md): C# flags first.
+- C# coverage: the gaps under [Tests and CI](#tests-and-ci), then the Unity Code
+  Coverage package for the editor suite. The 2026-10-18 suite raised the runtime
+  from 70.3% to 88.3% of lines and from 62.1% to 78.4% of branches.
+- The Unity editor suite on the runtime changes since 2026-10-28.
 
 ## Size and presets
 
