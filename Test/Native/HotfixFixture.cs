@@ -106,6 +106,16 @@ namespace HotfixFixture
         public int Sum() { return X + Y; }
     }
 
+    // A packed struct whose property a hotfix replaces: Lua must see the patch, which
+    // reads the fields that xlua.c reads. (Not a packed property: packing calls its getter.)
+    [Hotfix, GCOptimize, LuaCallCSharp]
+    public struct Stats
+    {
+        public int Base;
+        public int Level;
+        public int Power { get { return Base + Level; } }
+    }
+
     [Hotfix]
     public class Box<T>
     {
@@ -953,6 +963,16 @@ namespace HotfixFixture
             Check("patched Calc.Poke", calc.Poke(ref poked), 8);
             Check("patched Calc.Poke ref", poked, 104);
             Check("patched Vec.Sum", new Vec(3, 4).Sum(), 12);
+            Func<object> stats = () =>
+            {
+                env.Global.Set("stats", new Stats { Base = 1, Level = 3 });
+                return env.DoString("local before = stats.Power stats.Level = 5 return before * 100 + stats.Power")[0];
+            };
+            Check("Stats.Power", Convert.ToInt32(stats()), 406);
+            env.DoString("xlua.hotfix(CS.HotfixFixture.Stats, 'get_Power', function(self) return self.Base * 10 + self.Level end)");
+            Check("patched Stats.Power", Convert.ToInt32(stats()), 1315);
+            env.DoString("xlua.hotfix(CS.HotfixFixture.Stats, 'get_Power', nil)");
+            Check("Stats.Power again", Convert.ToInt32(stats()), 406);
             Check("patched Box<int>.Get", new Box<int>(9).Get(), 9);
             Check("patched Box<int>.Describe", new Box<int>(9).Describe(), "int box 9");
             Check("unpatched Box<string>.Describe", new Box<string>("s").Describe(), "box");

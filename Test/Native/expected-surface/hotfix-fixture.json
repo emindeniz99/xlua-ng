@@ -28,6 +28,27 @@
    "fallback": []
   },
   {
+   "type": "HotfixFixture.Stats",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "Base",
+    "Level",
+    "Power"
+   ],
+   "setters": [
+    "Base",
+    "Level"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "System.GC",
    "kind": "class",
    "constructors": [],
@@ -175,9 +196,29 @@
   }
  ],
  "extensionMethods": [],
- "structs": [],
- "packUnpack": [],
+ "structs": [
+  {
+   "type": "HotfixFixture.Stats",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 8,
+   "fields": [
+    "Base System.Int32",
+    "Level System.Int32"
+   ],
+   "groups": []
+  }
+ ],
+ "packUnpack": [
+  "HotfixFixture.Stats root"
+ ],
  "delegateBridges": [
+  {
+   "key": "System.Int32(HotfixFixture.Stats)",
+   "delegates": [],
+   "hotfix": 1
+  },
   {
    "key": "System.Int32(HotfixFixture.Vec)",
    "delegates": [],

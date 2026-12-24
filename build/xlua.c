@@ -1184,8 +1184,8 @@ static char *struct_field_data(lua_State *L, const struct_field *field) {
 	}
 	size = userdata_size(L, 1); /* 0 for a light userdata */
 #else
-	const TValue *obj = running_value(L, 1);
-	if (obj == NULL || !ttisfulluserdata(obj) || (const void *)object_of(Udata, obj)->metatable != field->meta) {
+	const TValue *obj = running_first(L); /* at least the descriptor */
+	if (!ttisfulluserdata(obj) || (const void *)object_of(Udata, obj)->metatable != field->meta) {
 		return NULL;
 	}
 	block = (char *)getudatamem(object_of(Udata, obj));
@@ -1198,10 +1198,9 @@ static char *struct_field_data(lua_State *L, const struct_field *field) {
 	return block + header + field->offset;
 }
 
-/* Pushes the field as the C# getter does (Wrappers.cs FixPush), or returns 0:
- * LuaJIT's 64-bit integers are userdata, which C# makes. */
-static int push_struct_field(lua_State *L, int kind, const char *data) {
-#define FIELD_VALUE(type, push, to) { type v; memcpy(&v, data, sizeof(v)); push(L, (to)v); return 1; }
+/* Pushes the field as the C# getter does (Wrappers.cs FixPush). */
+static void push_struct_field(lua_State *L, int kind, const char *data) {
+#define FIELD_VALUE(type, push, to) { type v; memcpy(&v, data, sizeof(v)); push(L, (to)v); return; }
 	switch (kind) {
 		case FIELD_F4: FIELD_VALUE(float, lua_pushnumber, lua_Number)
 		case FIELD_F8: FIELD_VALUE(double, lua_pushnumber, lua_Number)
@@ -1211,12 +1210,12 @@ static int push_struct_field(lua_State *L, int kind, const char *data) {
 		case FIELD_I2: FIELD_VALUE(int16_t, lua_pushinteger, lua_Integer)
 		case FIELD_U2: FIELD_VALUE(uint16_t, lua_pushinteger, lua_Integer)
 		case FIELD_U4: FIELD_VALUE(uint32_t, xlua_pushuint, uint32_t)
-		case FIELD_B1: lua_pushboolean(L, *data != 0); return 1;
+		case FIELD_B1: lua_pushboolean(L, *data != 0); return;
 #if LUA_VERSION_NUM >= 503
-		case FIELD_I8:
-		case FIELD_U8: FIELD_VALUE(int64_t, lua_pushinteger, lua_Integer)
+		default: FIELD_VALUE(int64_t, lua_pushinteger, lua_Integer) /* FIELD_I8, FIELD_U8 */
+#else
+		default: { int64_t v; memcpy(&v, data, sizeof(v)); lua_pushnumber(L, (lua_Number)v); } /* the probe's only */
 #endif
-		default: return 0;
 	}
 #undef FIELD_VALUE
 }
@@ -1332,13 +1331,6 @@ LUA_API int xlua_struct_fields(lua_State *L, const char *fields) {
 		if (field.offset > size || field_widths[field.kind] > size - field.offset) {
 			break;
 		}
-#if LUA_VERSION_NUM < 503
-		if (field.kind == FIELD_I8 || field.kind == FIELD_U8) {
-			int64_t v;
-			memcpy(&v, block + header + field.offset, sizeof(v));
-			lua_pushnumber(L, (lua_Number)v);
-		} else
-#endif
 		push_struct_field(L, field.kind, block + header + field.offset);
 		value = field.kind == FIELD_B1 ? (lua_Number)(block[header + field.offset] == 1 ? expected : 0) : lua_tonumber(L, -1);
 		lua_pop(L, 1);
@@ -1358,7 +1350,13 @@ LUA_API int xlua_struct_fields(lua_State *L, const char *fields) {
 	field.meta = lua_topointer(L, meta);
 	for (at = fields; next_struct_field(&at, &field, &name, &length);) {
 		int tables[2], i;
-		struct_field *kept = (struct_field *)lua_newuserdata(L, sizeof(struct_field));
+		struct_field *kept;
+#if LUA_VERSION_NUM < 503
+		if (field.kind == FIELD_I8 || field.kind == FIELD_U8) {
+			continue; /* userdata in Lua, which C# makes */
+		}
+#endif
+		kept = (struct_field *)lua_newuserdata(L, sizeof(struct_field));
 		*kept = field;
 		tables[0] = getters;
 		tables[1] = setters;
@@ -1413,7 +1411,8 @@ LUA_API int obj_indexer(lua_State *L) {
 		struct_field *field = top_struct_field(L);
 		if (field != NULL) {
 			const char *data = struct_field_data(L, field);
-			if (data != NULL && push_struct_field(L, field->kind, data)) {
+			if (data != NULL) {
+				push_struct_field(L, field->kind, data);
 				return 1;
 			}
 			struct_field_function(L, field, lua_upvalueindex(2));
