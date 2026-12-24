@@ -92,7 +92,8 @@ so the same numbers give other sequences now; the unit tests keep the cases.
   level. Plain LuaJIT crashes the same way without xLua. Fixed on 2026-12-24,
   with the same crash in nested coroutines and, on a stack of 1 MB, in
   `table.sort`, `load`, `tostring` and `string.format`
-  ([LUA_PATCHES.md](../../build/LUA_PATCHES.md)).
+  ([LUA_PATCHES.md](../../build/LUA_PATCHES.md)). A stack that is not the
+  thread's own still has no check, except a Windows fiber's.
 - **LuaJIT: an error in a coroutine that runs inside a debug hook** [C] breaks an
   assumption of LuaJIT itself (assert in `lj_dispatch.c`, "active hook flag
   removed"). The fuzzer leaves hooks out on LuaJIT.
