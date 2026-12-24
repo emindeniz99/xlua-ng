@@ -1254,7 +1254,14 @@ def check_struct_maths(state):
              [r(t(0, 2) - t(3, 1)), r(t(1, 2) + t(3, 0)), r(1 - r(t(0, 0) + t(1, 1)))]]
         return [dot(line, v) for line in m]
 
-    metas = {2: tagged_meta(state, 12), 3: tagged_meta(state, 13), 4: tagged_meta(state, 14)}
+    # As xLua makes them: [1] is the type's id, the registry's key of the metatable. That of size 2 has a wrong one.
+    metas = {2: tagged_meta(state, 99999), 3: tagged_meta(state, 13), 4: tagged_meta(state, 14)}
+    for size in (3, 4):
+        lib.xlua_rawgeti(state, REGISTRY, metas[size])
+        lib.xlua_pushinteger.argtypes = [P, C.c_int]
+        lib.xlua_pushinteger(state, metas[size])
+        lib.xlua_rawseti(state, -2, 1)
+        lib.lua_settop(state, 0)
     keep, calls = [], {}
 
     def struct(L, values):
@@ -1262,7 +1269,7 @@ def check_struct_maths(state):
         (C.c_float * len(values)).from_address(block + 8)[:] = values
 
     def argument(L, i):
-        for size, tag in ((2, 12), (3, 13), (4, 14)):
+        for size, tag in ((2, 99999), (3, metas[3]), (4, metas[4])):
             block = lib.xlua_tostructbuffer(L, i, tag)
             if block and C.c_uint.from_address(block + 4).value == 4 * size:
                 return list((C.c_float * size).from_address(block + 8))
@@ -1440,6 +1447,17 @@ end
 assert(not native(wrong_struct, 3) and not native(wrong_kind, 3) and (debug.getupvalue(script, 3)) == nil and missing == nil)
 for _, f in ipairs({add3, eq3, dot3, new3, turn4, same4}) do assert(native(f, 3) and native(f, 4)) end
 """)
+    # xlua.setmetatable gives the type another metatable: results have the new one, as C#'s do.
+    lib.xlua_rawgeti(state, REGISTRY, metas[3])
+    run(state, "changed = {%d, __tostring = function() return 'changed' end}" % metas[3])
+    lib.lua_getglobal(state, b"changed")
+    lib.xlua_rawseti(state, REGISTRY, metas[3])
+    run(state, """
+for _, value in ipairs({add3(p3, q3), new3(_G, 1, 2, 3), turn4(q4, p3), cross3(p3, q3)}) do
+    assert(debug.getmetatable(value) == changed and tostring(value) == "changed")
+end
+changed = nil""")
+    lib.xlua_rawseti(state, REGISTRY, metas[3])
     # Everything else goes to the function.
     before = dict(calls)
     header = push_userdata(state, 20)  # the metatable of a struct on a block that is none
