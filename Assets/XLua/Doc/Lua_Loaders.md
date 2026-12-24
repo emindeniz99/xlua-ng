@@ -60,8 +60,10 @@ passes only the name. Upstream xLua's searchers gave no loader data
 
 [Examples/15_LuaLoaders](../Examples/15_LuaLoaders/) has a loader for each
 place below (`LuaLoaders.cs`) and a scene that registers three of them
-(`LuaLoadersExample.cs`). The Addressables code on this page is not part of
-it.
+(`LuaLoadersExample.cs`). `LuaLoaders` is sample code, not part of xLua: copy
+`LuaLoaders.cs` into your project (with the UPM package, import the Examples
+sample) and add `using XLuaTest;`, its namespace, to use the code below. The
+Addressables code on this page is not part of it.
 
 ## Where the sources can live
 

@@ -95,7 +95,7 @@ The historical UWP instructions require the **Universal Windows Platform develop
 
 ## How do I fix "please install the Tools"?
 
-Place the `Tools` directory alongside `Assets`, at the Unity project root. The original English translation incorrectly said not to do this. The distribution and repository include `Tools`.
+Hotfix injection needs `Tools/XLuaHotfixInject.exe` in a `Tools` directory next to `Assets`, at the Unity project root. The repository and the UPM package do not contain the program: extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
 
 ## How do I fix "This delegate/interface must add to CSharpCallLua: XXX"?
 
@@ -186,10 +186,17 @@ The minimal preset has no reflection fallback: there `ReflectionUse` only preser
 Methods constrained to a supported base class can be called as illustrated in [Example 9](../Examples/09_GenericMethod/). For unconstrained methods, a non-generic C# wrapper is often simplest. Wrap static methods with another static method, or use an extension method for instance methods:
 
 ```csharp
-// C#
-public static Button GetButton(this GameObject go)
+using UnityEngine;
+using UnityEngine.UI;
+using XLua;
+
+[LuaCallCSharp]   // Lua sees extension methods only of configured classes
+public static class GameObjectExtensions
 {
-    return go.GetComponent<Button>();
+    public static Button GetButton(this GameObject go)
+    {
+        return go.GetComponent<Button>();
+    }
 }
 ```
 

@@ -486,12 +486,12 @@ In an IL2CPP player the message goes on: stripping may have removed the method; 
 
 Description:
 
-This indicates that the object is accessed with a specific interface, which is useful when the implementation type is inaccessible (such as internal modification). Use it in the following way (assuming that the following calc object implements C#'s PerformentTest.ICalc interface):
+This indicates that the object is accessed with a specific interface, which is useful when the implementation type is inaccessible (such as internal modification). Use it in the following way (assuming that the following calc object implements the tutorial's `Tutorial.ICalc` interface):
 
 For Example:
 
 ```lua
-cast(calc, typeof(CS.PerformentTest.ICalc))
+cast(calc, typeof(CS.Tutorial.ICalc))
 ```
 
 Then, no other APIs are available.
