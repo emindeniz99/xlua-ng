@@ -23,7 +23,6 @@ namespace XLua
 {
     public class ObjectTranslatorPool
     {
-#if !SINGLE_ENV
         // The translators by main state, and the last one found. Find runs on every
         // Lua -> C# call, and under THREAD_SAFE and HOTFIX_ENABLE envs on several
         // threads call it at once; it reads without a lock. Add and Remove (under the
@@ -47,9 +46,6 @@ namespace XLua
         }
 
         Found last;
-#else
-        ObjectTranslator lastTranslator = default(ObjectTranslator);
-#endif
 
         public static ObjectTranslatorPool Instance
         {
@@ -74,9 +70,6 @@ namespace XLua
         {
             lock (this)
             {
-#if SINGLE_ENV
-                lastTranslator = translator;
-#else
                 var ptr = LuaAPI.xlua_gl(L);
                 var copy = new Dictionary<RealStatePtr, WeakReference>(translators);
                 // Not Add: another thread may still remove an env that was closed
@@ -85,30 +78,22 @@ namespace XLua
                 translator.poolEntry = new Found(ptr, translator);
                 System.Threading.Interlocked.Exchange(ref translators, copy);
                 System.Threading.Interlocked.Exchange(ref last, translator.poolEntry);
-#endif
             }
         }
 
         public ObjectTranslator Find (RealStatePtr L)
         {
-#if SINGLE_ENV
-            return lastTranslator;
-#else
             var found = last;
             // The main thread of the last environment needs no native call. While that
             // one closes, its address can already be a thread of another environment.
             if (found != null && found.Main == L && !found.Translator.closing) return found.Translator;
             return FindByState(LuaAPI.xlua_gl(L));
-#endif
         }
 
         // Find for what xlua_gl gives for the thread, which a native call that
         // reads the arguments brings along.
         internal ObjectTranslator FindByState (RealStatePtr ptr)
         {
-#if SINGLE_ENV
-            return lastTranslator;
-#else
             var found = last;
             if (found != null && found.Ptr == ptr) return found.Translator;
             WeakReference weak;
@@ -122,7 +107,6 @@ namespace XLua
                 return translator;
             }
             return null;
-#endif
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || XLUA_MEMORY_DIAGNOSTICS
@@ -130,16 +114,11 @@ namespace XLua
         internal List<ObjectTranslator> Translators()
         {
             var result = new List<ObjectTranslator>();
-#if SINGLE_ENV
-            var single = lastTranslator;
-            if (single != null) result.Add(single);
-#else
             foreach (var weak in translators.Values)
             {
                 var translator = weak.Target as ObjectTranslator;
                 if (translator != null) result.Add(translator);
             }
-#endif
             return result;
         }
 
@@ -151,9 +130,6 @@ namespace XLua
         {
             lock (this)
             {
-#if SINGLE_ENV
-                if (lastTranslator == translator) lastTranslator = default(ObjectTranslator);
-#else
                 WeakReference weak;
                 if (!translators.TryGetValue(ptr, out weak) || weak.Target != translator)
                     return;
@@ -167,7 +143,6 @@ namespace XLua
                 var copy = new Dictionary<RealStatePtr, WeakReference>(translators);
                 copy.Remove(ptr);
                 System.Threading.Interlocked.Exchange(ref translators, copy);
-#endif
             }
         }
     }

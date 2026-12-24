@@ -116,12 +116,10 @@ namespace XLua
         // See LuaDLL.Bridge.shortString.
         internal readonly LuaDLL.Bridge.ShortString[] shortStrings = new LuaDLL.Bridge.ShortString[LuaDLL.Bridge.ShortStringSlots];
 
-#if !SINGLE_ENV
         // This translator's entry in ObjectTranslatorPool, which every C# function
         // called from Lua may publish again when environments alternate: the envs
         // of several threads, or two on one.
         internal ObjectTranslatorPool.Found poolEntry;
-#endif
 		internal StaticLuaCallbacks metaFunctions;
 		internal List<Assembly> assemblies;
 		private LuaCSFunction importTypeFunction,loadAssemblyFunction, castFunction;
