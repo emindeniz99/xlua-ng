@@ -55,7 +55,9 @@ namespace XLua
     {
         System.Collections.IEnumerator enumerator;
         bool started;
-        PropertyInfo[] keyValue; // Key and Value when the elements are KeyValuePairs; noProperties for a dictionary's
+        bool mixed;  // a collection of objects: each element can be of another type
+        int index;
+        PropertyInfo[] keyValue; // Key and Value when the element is a KeyValuePair; noProperties for a dictionary's
         static readonly PropertyInfo[] noProperties = new PropertyInfo[0];
 
         // The commonest number types get their elements without a box each.
@@ -79,11 +81,13 @@ namespace XLua
                 enumerator = null; // Lua may keep this object, not the collection
                 return 0;
             }
-            if (!started)
+            if (!started || mixed)
             {
+                if (!started) mixed = enumerator is IEnumerator<object> || !enumerator.GetType().IsGenericType();
                 started = true;
                 keyValue = KeyValueOf(enumerator);
             }
+            index++;
             if (keyValue != null)
             {
                 // A dictionary's enumerator gives key and value without reflection.
@@ -93,7 +97,7 @@ namespace XLua
                 translator.PushAny(L, entries != null ? entries.Value : keyValue[1].GetValue(current, null));
                 return 2;
             }
-            LuaAPI.xlua_pushinteger(L, LuaAPI.xlua_tointeger(L, 2) + 1);
+            LuaAPI.xlua_pushinteger(L, index - 1);
             PushCurrent(L, translator, enumerator);
             return 2;
         }
