@@ -601,8 +601,9 @@ static XLUA_THREAD_LOCAL int csharp_depth;
  * (LUA_PATCHES.md) where C calls Lua and where a coroutine is created. It
  * raises the error of PUC Lua when less than XLUA_CSTACK_MARGIN of the
  * thread's stack is left: a limit on the count, as PUC Lua's, would stop
- * recursions that work. Half of the margin is for the message handler. A target without a way to
- * ask for the stack's bounds has no check.
+ * recursions that work. Half of the margin is for the message handler. A target
+ * without a way to ask for the stack's bounds has no check, nor has a stack
+ * that is not the thread's own.
  *
  * Coroutines in each other take only 81 bytes per level, and each level of the
  * error adds its position to the message: 100,000 levels filled 5.8 GB. They
@@ -645,17 +646,32 @@ static char *cstack_bottom(size_t *size) {
  * runs or resumed a coroutine, where a coroutine is created, else NULL. */
 XLUA_INTERNAL void (*xlua_cstack_check)(lua_State *L, void *resumed);
 
-static void cstack_check(lua_State *L, void *resumed) {
-	static XLUA_THREAD_LOCAL char *limit;
-	static XLUA_THREAD_LOCAL size_t size, margin;
-	char *here = cstack_here();
-	if (margin == 0) {
-		char *bottom = cstack_bottom(&size);
-		margin = size / 4 < XLUA_CSTACK_MARGIN ? size / 4 + 1 : XLUA_CSTACK_MARGIN;
-		limit = bottom != NULL ? bottom + margin : NULL;
+/* This thread's stack: its lowest address, its size and the part of it to keep. */
+static XLUA_THREAD_LOCAL struct {
+	uintptr_t bottom;
+	size_t size, margin;
+} cstack;
+
+static XLUA_NOINLINE void cstack_low(lua_State *L, size_t left) {
+	if (cstack.margin == 0) {
+		cstack.bottom = (uintptr_t)cstack_bottom(&cstack.size);
+		cstack.margin = cstack.size / 4 < XLUA_CSTACK_MARGIN ? cstack.size / 4 + 1 : XLUA_CSTACK_MARGIN;
+		return;  /* the next call checks */
 	}
-	if ((here < limit && (lua_status(L) != LUA_ERRERR || here < limit - margin / 2))
-		|| ((char *)resumed > here + XLUA_COROUTINE_CSTACK && (char *)resumed < limit + size)) {
+	/* Else not on the thread's own stack: the host runs Lua on one it switched to,
+	 * such as a fiber's, whose bounds nobody gives. */
+	if (left < cstack.size && (lua_status(L) != LUA_ERRERR || left < cstack.margin / 2)) {
+		luaL_error(L, "C stack overflow");
+	}
+}
+
+static void cstack_check(lua_State *L, void *resumed) {
+	uintptr_t here = (uintptr_t)cstack_here();
+	size_t left = (size_t)(here - cstack.bottom);  /* huge below the stack */
+	if (left - cstack.margin >= cstack.size - cstack.margin) {
+		cstack_low(L, left);
+	}
+	else if ((uintptr_t)resumed > here + XLUA_COROUTINE_CSTACK && (uintptr_t)resumed - cstack.bottom < cstack.size) {
 		luaL_error(L, "C stack overflow");
 	}
 }
