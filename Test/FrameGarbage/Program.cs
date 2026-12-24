@@ -9,6 +9,7 @@ using XLua;
 // The garbage of a frame. FRAME_DIR is the folder of the scripts, FRAME_ARGS one of
 //   bytes <normal|careful> [frames]          what each part leaves in a frame, in C# and in Lua
 //   idioms                                    what one line leaves, idioms.lua and the calls of C#
+//   speed [words]                             the nanoseconds of each such line, or of those that contain the words
 //   times <normal|careful> <lua mode> <frames> <copies of the ballast> <MB of C# objects> [parts, all of them, or "all"]
 //   collect <copies of the ballast> <MB of C# objects>    what one whole collection of each side takes
 // FRAME_BALLAST is a Lua file, FRAME_JIT=off turns LuaJIT's compiler off. README.md says the rest.
@@ -356,7 +357,7 @@ static class Game
         Console.WriteLine("ROW\t{0}\tall\t{1:F1}\t{2:F1}", script, m, l);
     }
 
-    static void Idioms()
+    static void Idioms(bool speed, string words)
     {
         const int N = 20000;
         LuaEnv env = NewEnv(new World(), new Runner());
@@ -365,6 +366,19 @@ static class Game
         Action<string, Action<int>> row = (name, loop) =>
         {
             loop(100);
+            if (speed)
+            {
+                if (name.IndexOf(words, StringComparison.Ordinal) < 0) return;
+                double best = double.MaxValue;
+                for (int i = 0; i < 40; i++)
+                {
+                    double start = Now();
+                    loop(5000);
+                    best = Math.Min(best, (Now() - start) / 5);
+                }
+                Console.WriteLine("ROW\t{0}\t{1:F1}", name, best);
+                return;
+            }
             double managed = Bytes(N, () => loop(N));
             env.Tick();
             Console.WriteLine("ROW\t{0}\t{1:F0}\t{2:F0}", name, managed, LuaBytes(env, count, N, () => loop(N)));
@@ -389,6 +403,8 @@ static class Game
         row("C#: update.Call(self, dt), a LuaFunction", n => { for (int i = 0; i < n; i++) update.Call(self, 0.1f); });
         row("C#: update.Action(self, dt)", n => { for (int i = 0; i < n; i++) update.Action(self, 0.1f); });
         row("C#: typed(self, dt), a delegate", n => { for (int i = 0; i < n; i++) typed(self, 0.1f); });
+        row("C#: update.Call(self), a LuaFunction", n => { for (int i = 0; i < n; i++) update.Call(self); });
+        row("C#: update.Call(self, dt, i, i)", n => { for (int i = 0; i < n; i++) update.Call(self, 0.1f, i, i); });
         row("C#: (string)nameOf.Call()[0]", n => { for (int i = 0; i < n; i++) kept = nameOf.Call()[0]; });
         row("C#: makeName(i), a string of Lua", n => { for (int i = 0; i < n; i++) kept = makeName(i); });
         row("C#: positionOf(), a struct", n => { for (int i = 0; i < n; i++) sum += positionOf().X; });
@@ -520,7 +536,8 @@ static class Game
         if (string.IsNullOrEmpty(text)) return; // the run after the build
         string[] a = text.Split(' ');
         if (a[0] == "bytes") BytesOf(a[1], a.Length > 2 ? int.Parse(a[2]) : 1200);
-        else if (a[0] == "idioms") Idioms();
+        else if (a[0] == "idioms") Idioms(false, "");
+        else if (a[0] == "speed") Idioms(true, string.Join(" ", a, 1, a.Length - 1));
         else if (a[0] == "times") Times(a[1], a[2], int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), string.Join(" ", a, 6, a.Length - 6));
         else if (a[0] == "collect") Collect(int.Parse(a[1]), int.Parse(a[2]));
         else throw new ArgumentException(text);

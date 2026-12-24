@@ -11,6 +11,8 @@ local function add(x) return x + 1 end
 local co = coroutine.create(function() while true do coroutine.yield(1.5) end end)
 local next_value = coroutine.wrap(function() while true do coroutine.yield(1.5) end end)
 local forward = Vec3(0, 0, 1)
+local names, long = {}, ("n"):rep(40)
+for i = 1, 4000 do names[i] = "score " .. (10000 + i) end
 
 idioms = {
 	{ "local p = thing.Position", function(n) for i = 1, n do local p = thing.Position end end },
@@ -33,6 +35,9 @@ idioms = {
 	{ "label.Text = 'ready'", function(n) for i = 1, n do label.Text = "ready" end end },
 	{ "label.Text = 'Score: ' .. i", function(n) for i = 1, n do label.Text = "Score: " .. i end end },
 	{ "thing:SetFloat('speed', i)", function(n) for i = 1, n do thing:SetFloat("speed", i) end end },
+	{ "label.Text = names[i], 4,000 names in turn", function(n) for i = 1, n do label.Text = names[i % 4000 + 1] end end },
+	{ "label.Text = long, 40 bytes", function(n) for i = 1, n do label.Text = long end end },
+	{ "thing:SetFloat('speed', i) in a coroutine", function(n) coroutine.wrap(function() for i = 1, n do thing:SetFloat("speed", i) end end)() end },
 	{ "thing:SetFloat(id, i)", function(n) for i = 1, n do thing:SetFloat(5, i) end end },
 	{ "world:Sum({ 1, 2, 3 }), int[]", function(n) for i = 1, n do world:Sum({ 1, 2, 3 }) end end },
 	{ "world:Sum(kept), int[]", function(n) for i = 1, n do world:Sum(bytes3) end end },

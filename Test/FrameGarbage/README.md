@@ -23,6 +23,7 @@ python3 Test/UnityMatrix/il2cpp_linux.py --unity-data $U --unity-version 6000.0.
     --plugin build/plugin_lua55/Plugins/x86_64/libxlua.so --output $WORK/whole --main Test/FrameGarbage/Program.cs
 run="python3 Test/FrameGarbage/run.py --build whole=$WORK/whole --ballast $WORK/in/game.lua --cpu 2"
 $run "bytes normal 12000" "bytes careful 12000" idioms       # bytes in C#, bytes in Lua
+$run --rounds 9 "speed SetFloat" "speed Call"                 # nanoseconds of the lines with these words
 $run --rounds 3 "collect 1 8" "collect 20 32"                # MB of C# heap and of Lua, and what a whole collection takes
 $run --rounds 5 "times normal default 10000 20 32 all" "times normal generational 10000 20 32 all"
 $run --lib luajit=build/plugin_luajit/Plugins/x86_64/libxlua.so "bytes normal 12000"
