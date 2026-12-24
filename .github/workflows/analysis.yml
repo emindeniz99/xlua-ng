@@ -3,7 +3,7 @@ name: Native analysis (clang-tidy, coverage, fuzzing, Lua and LuaJIT test suites
 # The coverage job also runs on pushes to main and on pull requests that change the native
 # sources, its scripts (and the Mono installer it uses) or this file (owner decision
 # 2026-10-28, Test/README.md "Coverage gate"). Every Monday the bridge fuzzer runs for 30
-# minutes per configuration and the other five fuzz targets for 5 minutes each, in libFuzzer's
+# minutes per configuration and the other six fuzz targets for 5 minutes each, in libFuzzer's
 # fork mode with four processes, with merged corpora kept in the Actions cache and measured by
 # corpus_coverage.sh (owner decisions 2026-10-28; native-build.yml replays the seed corpora
 # and fuzzes the bridge for 60 s on every build). The other jobs run by hand only.
@@ -124,8 +124,8 @@ jobs:
     # in the Actions cache like fuzz-bridge's; Test/Fuzz/corpus stays the seed.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
-    # The targets run one after another: five times fuzz-seconds (150 minutes for 1800) by hand.
-    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 180 }}
+    # The targets run one after another: six times fuzz-seconds (180 minutes for 1800) by hand.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 210 }}
     permissions:
       contents: read # check out the repository
     strategy:

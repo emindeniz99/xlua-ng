@@ -12,9 +12,9 @@
 # TARGET=DIR replays DIR instead of the target's seeds (what run.sh and
 # run_bridge.sh start from: Test/Fuzz/corpus/<target>, for core also the lua
 # corpus, for bridge also the 16 random seeds); TARGET is lua, i64, struct,
-# path, core or bridge. The weekly job passes the corpus it grew and merged.
+# path, fast, core or bridge. The weekly job passes the corpus it grew and merged.
 # Environment:
-#   TARGETS      subset of: lua i64 struct path core bridge (default: run.sh's
+#   TARGETS      subset of: lua i64 struct path fast core bridge (default: run.sh's
 #                targets for LUA_VERSION, and bridge)
 #   LUA_VERSION, XLUA_PRESET (bridge), FUZZ_TRICKS (bridge), CC: as in run.sh and
 #                run_bridge.sh
@@ -25,7 +25,7 @@
 # Writes per target <output dir>/<target>/: report.txt, functions.txt,
 # branches.txt (an untaken side shows as "True: 0" or "False: 0"),
 # summary.json, unreached.txt; and <output dir>/summary.txt. With more than
-# one of lua, i64, struct and path, <output dir>/unit/ is their union (the same
+# one of lua, i64, struct, path and fast, <output dir>/unit/ is their union (the same
 # objects). Test/README.md, "Static analysis, coverage and fuzzing".
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,15 +42,15 @@ for arg in "$@"; do
     corpus_of["${arg%%=*}"]="$dir"
 done
 case "$version" in
-    5.4.*|5.5.*) default_targets="lua i64 struct path core bridge" ;;
-    luajit*) default_targets="i64 bridge" ;;
-    *) default_targets="lua i64 struct path bridge" ;;
+    5.4.*|5.5.*) default_targets="lua i64 struct path fast core bridge" ;;
+    luajit*) default_targets="i64 fast bridge" ;;
+    *) default_targets="lua i64 struct path fast bridge" ;;
 esac
 targets="${TARGETS:-$default_targets}"
 unit_targets=""
 for t in $targets; do
     case "$t" in
-        lua|i64|struct|path|core) unit_targets+="$t " ;;
+        lua|i64|struct|path|fast|core) unit_targets+="$t " ;;
         bridge) ;;
         *) echo "unknown target $t" >&2; exit 2 ;;
     esac

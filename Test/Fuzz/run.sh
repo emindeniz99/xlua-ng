@@ -14,10 +14,12 @@
 #   FUZZ_OUT     output directory (default: ./fuzz-out); corpora, logs, crashes
 #   LUA_VERSION  5.3.6, 5.4.9, 5.5.1, luajit or luajit-uint (default: 5.5.1);
 #                luajit-uint is LuaJIT with UINT_ESPECIALLY. LuaJIT runs the
-#                i64 target only, and LuaJIT itself is built without sanitizers
-#                (but with its API checks).
-#   TARGETS      subset of: lua i64 struct path core (default: all five on Lua 5.4
-#                and 5.5, the first four on 5.3, i64 on LuaJIT). core is LuaScript's
+#                i64 and fast targets only, and LuaJIT itself is built without
+#                sanitizers (but with its API checks).
+#   TARGETS      subset of: lua i64 struct path fast core (default: all six on Lua 5.4
+#                and 5.5, the first five on 5.3, i64 and fast on LuaJIT). fast is the
+#                member lookup, the struct fields and the vector maths of xlua.c
+#                (fuzz_fast.c). core is LuaScript's
 #                sandbox (fuzz_core.c) on the core preset's sources: no bridge, no
 #                io, os, debug or package, the bytecode stubs, the C budget hooks.
 #   FUZZ_JOBS    parallel libFuzzer processes per target when fuzzing (default 1):
@@ -46,13 +48,19 @@ cc="${CC:-clang}"
 jobs="${FUZZ_JOBS:-1}"
 rss_mb="${FUZZ_RSS_MB:-2048}"
 if [[ "$version" == 5.4.* || "$version" == 5.5.* ]]; then
-    targets="${TARGETS:-lua i64 struct path core}"
+    targets="${TARGETS:-lua i64 struct path fast core}"
 else
-    targets="${TARGETS:-lua i64 struct path}"
+    targets="${TARGETS:-lua i64 struct path fast}"
 fi
 
 # Lua API checks turn C API misuse in xlua_core.c and xlua.c into assertion failures.
 cflags=(-g -O1 -fno-omit-frame-pointer -DLUA_USE_APICHECK)
+# Lua's internal assertions (lua_assert) as well; Lua 5.3 has no switch for them.
+if [[ "$version" == 5.3.* ]]; then
+    cflags+=(-include assert.h "-Dlua_assert=assert")
+elif [[ "$version" != luajit* ]]; then
+    cflags+=(-DLUAI_ASSERT)
+fi
 # Only xLua's own files get the source-based coverage flags, as in coverage.sh.
 own_cflags=()
 case "${FUZZ_INSTRUMENT:-sanitizers}" in
@@ -70,10 +78,12 @@ obj="$out/obj-$version"
 mkdir -p "$obj" "$out/bin"
 libs=(-lm)
 if [[ "$version" == luajit || "$version" == luajit-uint ]]; then
-    targets="${TARGETS:-i64}"
-    [[ "$targets" == i64 ]] || { echo "only the i64 target runs on LuaJIT" >&2; exit 2; }
+    targets="${TARGETS:-i64 fast}"
+    for target in $targets; do
+        [[ "$target" == i64 || "$target" == fast ]] || { echo "only the i64 and fast targets run on LuaJIT" >&2; exit 2; }
+    done
     # Built in a copy to keep the source tree clean. xlua.c needs LuaJIT's
-    # internal headers. Only the i64 target runs, so memory_leak_checker.c is not needed.
+    # internal headers. No LuaJIT target needs memory_leak_checker.c.
     rm -rf "$obj/luajit"
     cp -a "$repo/build/luajit-2.1" "$obj/luajit"
     # LUA_USE_APICHECK compiles LuaJIT's own C API checks into libluajit.a.
@@ -153,6 +163,8 @@ for target in $targets; do
 
     asan="detect_leaks=1:abort_on_error=1"
     args=(-timeout=10 -rss_limit_mb="$rss_mb" -print_final_stats=1 -artifact_prefix="$work/")
+    # Each operation of its driver takes a few bytes: long inputs from the start.
+    if [[ "$target" == fast ]]; then args+=(-max_len=1200 -len_control=0); fi
     if [[ "$target" == lua || "$target" == core ]]; then args+=(-dict="$repo/Test/Fuzz/lua.dict" -max_len=4096); fi
     if [[ "$mode" == replay ]]; then
         args+=(-runs=0)

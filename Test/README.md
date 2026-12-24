@@ -2148,8 +2148,21 @@ generator's passes run too; the gate does not need them. Since
 ([reproducible builds](../build/README.md#reproducible-builds)),
 `coverage.sh` passes `-path-equivalence=build,<checkout>/build` to llvm-cov.
 
+`Test/Native/alloc_failures.sh <output dir>` runs a program that uses each fast
+path of `xlua.c` once (the member lookup, the struct fields, the vector maths, the
+calls from C#) on types registered as C# does it (`Test/Fuzz/fast_paths.h`), and
+lets every allocation fail in turn: once (PUC Lua then collects and goes on), twice,
+and from there on. No crash, only a memory error, the same stack, a state that
+still works, and no byte left after `lua_close`. It needs GCC or Clang, no Mono,
+and takes about 10 seconds for each runtime after the build.
+
 `Test/Fuzz/run.sh
-<seconds>` builds four libFuzzer targets (five on Lua 5.4 and 5.5) with ASan and UBSan: Lua chunks loaded
+<seconds>` builds five libFuzzer targets (six on Lua 5.4 and 5.5) with ASan, UBSan and Lua's
+internal assertions. `fast` (`fuzz_fast.c`, on every runtime) runs random programs over the
+same types: between reads, writes and operators they change the member tables, the
+metatables, the registry's metatable of a type and the closures' upvalues, collect, let
+allocations fail and do the same from inside a C# function; while nothing is changed, an
+operation must give what its C# function gives. The others: Lua chunks loaded
 through `xluaL_loadbuffer` in a sandbox env that also exposes the native path,
 global, type id and `uint` helpers; the `uint64` library and the C helpers
 that marshal `long`, `ulong`, `uint` and `int`, with the integer rule of
@@ -2186,8 +2199,8 @@ and on raising handle operations under `xpcall`. After them, 180 seconds each
 (2026-10-18, same container): about 237,000 runs on 5.5.1 and 252,000 on
 5.4.9, no finding, peak RSS 1.1 GB. `FUZZ_OUT` and
 `LUA_VERSION` select the output directory and runtime; `LUA_VERSION=luajit` (or
-`luajit-uint`, built with `UINT_ESPECIALLY`) runs only the `uint64` target, which
-there also checks the LuaJIT-only helpers and `..` on the int64 userdata. A crash leaves a
+`luajit-uint`, built with `UINT_ESPECIALLY`) runs only the `fast` and the `uint64` target; the
+latter there also checks the LuaJIT-only helpers and `..` on the int64 userdata. A crash leaves a
 reproducer in `$FUZZ_OUT/<target>/`. Since 2026-10-28 `run.sh replay` (in place of the
 seconds) runs each target once over its committed seeds (`-runs=0`) and fails on the first
 seed that crashes, `run.sh build` only builds and prepares the seeds, `FUZZ_JOBS=N` runs N
@@ -2373,8 +2386,8 @@ Handbook ([appsec.guide](https://appsec.guide/)):
 
 - **Q64: every native-build replays every target's seeds.** The sanitizer
   job of `native-build.yml` runs `run.sh replay` and `run_bridge.sh replay`
-  on Lua 5.5.1 (the six targets, the bridge on the legacy preset) and on
-  LuaJIT (i64 and the bridge), before the bridge's 60-second run. Each
+  on Lua 5.5.1 (the seven targets, the bridge on the legacy preset) and on
+  LuaJIT (i64, fast and the bridge), before the bridge's 60-second run. Each
   committed seed and each fixed crash's reproducer in `Test/Fuzz/corpus`
   runs once (`-runs=0`) on every push and pull request.
 - **Q65: the weekly jobs run four libFuzzer processes** (`FUZZ_JOBS=4`,
