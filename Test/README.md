@@ -1828,7 +1828,8 @@ Recorded on 2026-12-24 (Linux x64, .NET SDK 10.0.401, Lua 5.5.1 with
 `LuaEnv` was ever collected, the runtime did not compile without the SDK's
 defines, `access` failed with `TypeLoadException`, and `linger` with
 `--source-gen` bound a name to the old code's class. What the script cannot
-show is in [ROADMAP.md](../ROADMAP.md#unity-7-coreclr-checked-on-plain-net-2026-12-24).
+show is in [ROADMAP.md](../ROADMAP.md#unity-7); the points of Unity's guide, one by one,
+are in [unity-7-coreclr.md](../docs/research/2026-12-24-unity-7-coreclr.md).
 
 ### Branch coverage on .NET
 
