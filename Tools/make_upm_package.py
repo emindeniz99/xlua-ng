@@ -290,6 +290,17 @@ def add_webgl(pkg):
     return len(included)
 
 
+def link_to_release(root, version):
+    """Links to the repository in the texts of a released version name its tag: main moves on, and a user of
+    0.1.0 would read there how 0.3.0 works. A -dev version has no tag."""
+    if "-dev" in version:
+        return
+    for text_file in [root / "package.json"] + sorted(root.rglob("*.md")):
+        text = text_file.read_text(encoding="utf-8")
+        text_file.write_text(re.sub(re.escape(REPOSITORY) + r"/(blob|tree)/main/", r"%s/\1/v%s/" % (REPOSITORY, version), text),
+                             encoding="utf-8")
+
+
 def add_documentation(pkg):
     """Assets/XLua/Doc as Documentation~. Links to files outside that folder, which the package
     does not have, become links to the repository."""
@@ -608,6 +619,7 @@ def assemble(a, root, plugin_files):
     pkg.write("CHANGELOG.md", changelog(a.version, commit, a.release))
     pkg.write("LICENSE.md", (repo / "LICENSE.TXT").read_text(encoding="utf-8", errors="replace"))
     pkg.write("Third Party Notices.md", third_party_notices())
+    link_to_release(root, a.version)
     pkg.ensure_folder_metas()
     problems, count = lint(root)
     if problems:
