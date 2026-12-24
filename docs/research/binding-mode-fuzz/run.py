@@ -27,11 +27,10 @@ def build_runtime(checkout, work, plugin):
                for x in ET.parse(project).iter() if x.tag.endswith("}Compile")]
     for name, defines, _ in MODES:
         out = work / "runtime" / name
-        if (out / "XLua.Mini.dll").exists():
-            continue
-        out.mkdir(parents=True)
+        out.mkdir(parents=True, exist_ok=True)
         subprocess.run(["mcs", "-target:library", "-unsafe", "-nowarn:0108,0219,0414,0649"] + ["-define:" + d for d in ["XLUA_GENERAL"] + defines]
                        + ["-out:" + str(out / "XLua.Mini.dll")] + sources, check=True)
+        (out / "libxlua.so").unlink(missing_ok=True)
         (out / "libxlua.so").symlink_to(plugin)
 
 
