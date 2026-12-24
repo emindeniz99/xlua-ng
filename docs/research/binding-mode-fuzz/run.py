@@ -74,28 +74,43 @@ def normal(label, value):
     return result + "\t" + log
 
 
-ASSIGNMENT = r"^\d+ (o|CS\.\w+)(\.|\[')\w+('\])? ?= ?"
+# An assignment to a field, property or element: the assigned expression is the group.
+ASSIGNMENT = r"^\d+ (?:local old = \S+ )?(?:o|CS\.\w+)(?:\.\w+|\[[^\]]*\]) ?= ?(.*?)(?: local r = | return |$)"
+OBJECT = r"(?:V|CS|N)\.|typeof\("  # a C# object or enum in shapes.py's Lua
 
 
 def known(label, values):
+    """Whether the difference is one that the note lists under "Differences that stay"."""
     if not re.match(r"\d+ |O:", label) or "error({})" in label:
         return True  # what print writes, and the address of a table in an error
     v = {mode: normal(label, x) for mode, x in values.items()}
     if len(set(v.values())) == 1:
         return True
-    if len(v) < 4 or any(re.search("LUA_TN(ONE|IL)", x) for x in values.values()):
-        return len(v) == 4  # a missing decimal argument
-    # Overloads of equal cost: generated wrappers try them in another order.
-    if v["gen"] == v["gcm"] and v["emit"] == v["refl"] and re.search(r"\w#\d", v["gen"]) and re.search(r"\w#\d", v["emit"]):
+    if len(v) < 4 or v["gen"] != v["gcm"]:
+        return False
+    raised = {mode: x.startswith("ERR") for mode, x in v.items()}
+    # A missing decimal argument raises, or is 0.
+    if any(re.search("decimal, LuaType=LUA_TN(ONE|IL)", x) for x in values.values()) and all(raised[m] or "Decimal 0" in v[m] for m in v):
+        return True
+    # Overloads of equal cost: generated wrappers try them in another order. The
+    # logs name the overload, so another result of the same one is a difference.
+    called = {mode: re.findall(r"[\w.]+#\d+\w*(?=\()", x) for mode, x in v.items()}
+    if v["emit"] == v["refl"] and called["gen"] and called["emit"] and called["gen"] != called["emit"]:
         return True
     # Mono's ConstructorInfo.Invoke does not write a ref T? back.
-    if re.match(r"\d+ CS\.T\d+\(", label) and len({x.partition("\t")[2] for x in v.values()}) == 1 and v["gen"] == v["gcm"] == v["emit"]:
+    if re.match(r"\d+ CS\.T\d+\(", label) and len({x.partition("\t")[2] for x in v.values()}) == 1 and v["gen"] == v["emit"]:
         return True
-    # A C# object of another class or an enum in a number, bool or element slot:
-    # some modes raise, the others agree.
-    slot = re.search(ASSIGNMENT, label) or any("[]" in x for x in v.values())
-    others = {x for x in v.values() if not x.startswith("ERR cast")}
-    return bool(slot and (len(others) == 1 or re.search(r"CS\.E\d\.", label)))
+    # A C# object of another class or an enum for a number or bool: some modes
+    # raise, the others agree.
+    cast = {mode: x.startswith("ERR cast") for mode, x in v.items()}
+    agree = len({x for mode, x in v.items() if not cast[mode]}) == 1
+    assigned = re.match(ASSIGNMENT, label)
+    if assigned and re.match(OBJECT, assigned.group(1)):
+        return agree or re.match(r"CS\.E\d\.", assigned.group(1)) is not None
+    # The same for an element of a params array. Mono's Array.SetValue also
+    # refuses a string[] in an object[][].
+    return (agree and cast["refl"] and v["gen"] == v["emit"] and re.search(r"[(, ](" + OBJECT + ")", label) is not None
+            and re.search(r"(Boolean|Char|Byte|Int\d+|Single|Double|Decimal)\[\]\{|\[\]\[\]\{", v["gen"].partition("\t")[2]) is not None)
 
 
 def method(value):

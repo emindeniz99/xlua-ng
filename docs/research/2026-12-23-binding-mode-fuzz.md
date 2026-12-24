@@ -62,6 +62,14 @@ optional parameters that C# resolved to a generic method. The last 48 runs
 listed below, and one program that did not compile. That is fixed, and 200 new
 programs compile.
 
+On 2026-12-24 the exemptions of `run.py` were made narrow: only the cases below
+count as known, and a different result of the same overload never does. Seeds
+301 to 310 of `shapes` and `families` (18,213 calls) then showed two kinds that
+the wide rules had hidden, the missing `decimal` and Mono's `Array.SetValue`,
+now listed below. Six calls are still printed: overloads of equal cost where
+the one that generated code tries first raises before it logs its name.
+The same seeds of `delegates` (5,232 calls) showed nothing.
+
 One seed each ran on Lua 5.3.6 and on Lua 5.4.9 with the minimal preset, and two
 on LuaJIT. Not run: IL2CPP, Unity's own compiler, Windows and macOS.
 
@@ -72,7 +80,8 @@ on LuaJIT. Not run: IL2CPP, Unity's own compiler, Windows and macOS.
   differ.
 - **A C# object of another class for a number or bool** (`o.speed = enemy`):
   generated and emitted code store 0 or true, reflection raises. An enum value
-  there is its number in reflection and 0 in the others.
+  there is its number in reflection and 0 in the others. The same holds for an
+  element of a `params` array.
 - **Overloads of equal cost** are tried in another order in generated code
   (accepted on 2026-10-18).
 - **`[Obsolete("...", true)]` on a virtual member** whose override is not
@@ -80,8 +89,16 @@ on LuaJIT. Not run: IL2CPP, Unity's own compiler, Windows and macOS.
 - **`[DoNotGen]` methods** go through reflection, which also finds the base
   class's overloads of the name. The other wrappers have only the class's own
   (item 1 below).
+- **A missing `decimal` argument** is 0 in reflection, as a missing `int` is in
+  every mode. Emitted wrappers raise `invalid lua value for decimal`;
+  generated ones raise too, except for a method of a base class that has no
+  wrapper, which they call through reflection.
+- **Constructors of a type with `required` members** (C# 11) work in generated
+  code only. The compiler marks them `[Obsolete("...", true)]`, which the other
+  modes leave out.
 - **Mono** does not write a `ref T?` result back when reflection calls a
-  constructor. Emitted and generated code are right.
+  constructor, and its `Array.SetValue` refuses a `string[]` for an element of a
+  `params object[][]`. Emitted and generated code are right.
 
 ## For the owner
 
