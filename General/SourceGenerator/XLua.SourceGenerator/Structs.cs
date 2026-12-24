@@ -42,6 +42,7 @@ namespace XLua.SourceGenerator
         public List<List<StructField>> Groups;   // float fields packed together, or null
         public bool IsRoot;          // configured (not only a nested field type): has the table reader
         public bool Bytes;           // copied as a block of bytes (BindingApi.StructBytes): Size is -1, but it is pushed as a packed one
+        public bool Unaligned;       // [StructLayout] may put a field where its type is not aligned (HasOwnLayout)
         public string FromTable;     // with Bytes: why generated code cannot fill it from a table, or null
         public bool Own;             // configured by this assembly (or a [LuaCallCSharp] enum): always written and registered
     }
@@ -273,6 +274,36 @@ namespace XLua.SourceGenerator
             return Enumerable.Range(start, size).All(covered.Contains);
         }
 
+        // A struct with an explicit layout, or a Pack below 8. Its fields may not be
+        // where their types want them, and IL2CPP passes `out s.Field` as the address
+        // of a plain double, which ARMv7 cannot write there (a bus error). So UnPack
+        // reads such a field into a local, whose assignment the C++ compiler does right.
+        static bool HasOwnLayout(INamedTypeSymbol t, GcConfig cfg)
+        {
+            foreach (var a in t.GetAttributes())
+            {
+                if (a.AttributeClass == null || a.AttributeClass.ToDisplayString() != "System.Runtime.InteropServices.StructLayoutAttribute"
+                    || a.ConstructorArguments.Length != 1) continue;
+                var pack = a.NamedArguments.FirstOrDefault(x => x.Key == "Pack").Value.Value;
+                // LayoutKind.Explicit, as an int or, by the other constructor, a short.
+                return Convert.ToInt32(a.ConstructorArguments[0].Value) == 2 || pack is int n && n > 0 && n < 8;
+            }
+            var definition = t.OriginalDefinition;
+            if (definition.DeclaringSyntaxReferences.Length > 0 || t.ContainingAssembly == null || definition.MetadataToken == 0) return false;
+            try
+            {
+                var metadata = (cfg.Compilation.GetMetadataReference(t.ContainingAssembly) as PortableExecutableReference)?.GetMetadata() as AssemblyMetadata;
+                if (metadata == null) return false;
+                var type = metadata.GetModules()[0].GetMetadataReader().GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
+                int packing = type.GetLayout().PackingSize;
+                return (type.Attributes & System.Reflection.TypeAttributes.LayoutMask) == System.Reflection.TypeAttributes.ExplicitLayout || packing > 0 && packing < 8;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         // [FieldOffset], or -1. In metadata it is no attribute but the field
         // layout table, which Roslyn's symbols do not show.
         static int FieldOffset(IFieldSymbol f, GcConfig cfg)
@@ -360,6 +391,7 @@ namespace XLua.SourceGenerator
             {
                 Type = t, Clr = clr, Id = ClassName(clr).Substring(2), Flag = flag, IsEnum = t.TypeKind == TypeKind.Enum,
                 Size = t.TypeKind == TypeKind.Enum ? 4 : SizeOf(t, cfg), Fields = fields, Groups = groups,
+                Unaligned = t.TypeKind != TypeKind.Enum && HasOwnLayout(t, cfg),
             };
         }
 
@@ -933,7 +965,7 @@ namespace XLua.SourceGenerator
                     foreach (var f in s.Fields)
                     {
                         string unpack = PackClass(f.Type) + "UnPack";
-                        if (f.IsField)
+                        if (f.IsField && !s.Unaligned)
                         {
                             w.Open("if (!" + unpack + "(buff, " + Offset(offset) + ", out field." + Escape(f.Name) + "))");
                             w.Line("return false;");
@@ -993,7 +1025,7 @@ namespace XLua.SourceGenerator
             {
                 w.Open("if (" + Utils + ".LoadField(L, idx, " + Names.Literal(f.Name) + "))");
                 w.Line("__xlua_set++;");
-                if (f.IsField)
+                if (f.IsField && !s.Unaligned)
                 {
                     w.Line(FieldGet(f.Type, "top + 1", "val." + Escape(f.Name), c) + ";");
                 }
