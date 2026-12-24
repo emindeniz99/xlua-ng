@@ -991,50 +991,15 @@ namespace XLua
                  typeof(System.MulticastDelegate), null, null);
         }
 
-#if !XLUA_NO_REFLECTION
-        int enumerable_pairs_func = -1;
-#endif
+        // The metatable of the state of `pairs` over a C# collection (PairsWalk):
+        // scripts cannot use its members.
+        int pairs_walk_meta = -1;
 
-        internal void CreateEnumerablePairs(RealStatePtr L)
+        internal void PushPairsWalk(RealStatePtr L, PairsWalk walk)
         {
-            // XLUA_NO_REFLECTION: StaticLuaCallbacks.EnumerablePairs replaces the chunk
-            // below, which calls GetEnumerator, MoveNext, Current and GetType through wrappers.
-#if !XLUA_NO_REFLECTION
-            LuaFunction func = luaEnv.DoBuiltinChunk("enumerable_pairs", enumerablePairs, "chunk")[0] as LuaFunction;
-            func.push(L, luaEnv);
-            enumerable_pairs_func = LuaAPI.luaL_ref(L, LuaIndexes.LUA_REGISTRYINDEX);
-            func.Dispose();
-#endif
+            if (pairs_walk_meta == -1) pairs_walk_meta = createBareMetatable(L);
+            PushObject(L, walk, pairs_walk_meta);
         }
-
-        // A precompiled copy of this chunk is in bytecode-only native libraries (LuaEnv.LoadBuiltinChunk).
-        // <xlua-chunk name="enumerable_pairs" chunkname="chunk">
-        const string enumerablePairs = @"
-                return function(obj)
-                    local isKeyValuePair
-                    local function lua_iter(cs_iter, k)
-                        if cs_iter:MoveNext() then
-                            local current = cs_iter.Current
-                            if isKeyValuePair == nil then
-                                if type(current) == 'userdata' then
-                                    local t = current:GetType()
-                                    isKeyValuePair = t.Name == 'KeyValuePair`2' and t.Namespace == 'System.Collections.Generic'
-                                 else
-                                    isKeyValuePair = false
-                                 end
-                                 --print(current, isKeyValuePair)
-                            end
-                            if isKeyValuePair then
-                                return current.Key, current.Value
-                            else
-                                return k + 1, current
-                            end
-                        end
-                    end
-                    return lua_iter, obj:GetEnumerator(), -1
-                end
-            ";
-        // </xlua-chunk>
 
         public void OpenLib(RealStatePtr L)
 		{
@@ -1092,6 +1057,12 @@ namespace XLua
 		
 		internal void createFunctionMetatable(RealStatePtr L)
 		{
+			typeIdMap.Add(typeof(LuaCSFunction), createBareMetatable(L));
+		}
+
+		// A metatable for C# objects that have no members in Lua; returns its type id.
+		int createBareMetatable(RealStatePtr L)
+		{
 			LuaAPI.lua_newtable(L);
 			LuaAPI.xlua_pushasciistring(L,"__gc");
 			LuaAPI.lua_pushstdcallcfunction(L,metaFunctions.GcMeta);
@@ -1106,8 +1077,7 @@ namespace XLua
             LuaAPI.lua_pushnumber(L, type_id);
             LuaAPI.xlua_rawseti(L, -2, 1);
             LuaAPI.lua_pop(L, 1);
-
-            typeIdMap.Add(typeof(LuaCSFunction), type_id);
+            return type_id;
         }
 		
 		internal Type FindType(string className, bool isQualifiedName = false)
@@ -1923,12 +1893,7 @@ namespace XLua
                     if (typeof(IEnumerable).IsAssignableFrom(type))
                     {
                         LuaAPI.xlua_pushasciistring(L, "__pairs");
-#if XLUA_NO_REFLECTION
-                        // Through the interfaces: enumerator types rarely have bindings.
-                        LuaAPI.lua_pushstdcallcfunction(L, metaFunctions.EnumerablePairsMeta);
-#else
-                        LuaAPI.lua_getref(L, enumerable_pairs_func);
-#endif
+                        LuaAPI.lua_pushstdcallcfunction(L, StaticLuaCallbacks.EnumerablePairsFunction);
                         LuaAPI.lua_rawset(L, -3);
                     }
                     LuaAPI.lua_pushvalue(L, -1);
