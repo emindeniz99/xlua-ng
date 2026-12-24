@@ -112,7 +112,7 @@ FRAGMENTS = {
 # Types of the samples to run, by guide: (type, methods, what they must print[, a line of the guide's Lua block whose
 # text the methods get]).
 RUN_CS = {
-    "README.md": [("HelloLua", "Start,OnDestroy", ["hello from Lua", "32"]),
+    "README.md": [("HelloLua", "Start,Update,OnDestroy", ["gold: 5", "bonus: 30"]),
                   ("RewardRules", "Reward", ["=> 120"])],
     "docs/QUICKSTART_ZH.md": [("HelloLua", "Start,OnDestroy", ["hello from Lua", "32"])],
     "docs/EXAMPLES.md": [("Level", "Play", ["10 shots, 15 coins"], "local wave, coins = {}, 0")],
@@ -149,6 +149,7 @@ RUN_LUA = {
         ("", ["short version", "int version"]),
     "print(obj:ToString(nil, invariant))   -- decimal, double, DateTime and other IFormattable types":
         ("obj = CS.System.DateTime(2026, 1, 2)", ["01/02/2026 00:00:00"]),
+    "player.Gold = player.Gold + 5": ("player = {Gold = 0}", ["gold: 5"]),
     "function quest(level)": ("", []),
     "print(profiler.report('TOTAL'))": ("", ["FUNCTION"]),
     "local diff = memory.diff(before, memory.snapshot())": ("", []),
@@ -380,7 +381,8 @@ for b in shell:
     for command in joined.split("\n"):
         command = command.split(" #")[0]
         for script in re.findall(r"(?:^|[\s(;&])((?:\./|[\w.-]+[/\\])*[\w-]+\.(?:sh|bat|py))\b", command):
-            rel = script.replace("\\", "/")
+            # The quick start runs next to its clone of this repository.
+            rel = script.replace("\\", "/").removeprefix("xlua-ng/")
             path = REPO / "build" / rel if "cd build" in command else REPO / rel
             if not path.is_file():
                 problems.append("%s: no such script: %s" % (b.label, script))
@@ -481,6 +483,9 @@ if a.unity_engine:
     print("XLUA_DOC_SAMPLES_UNITY_PASS: %d C# samples compile against %s" % (len(csharp), engine[0].parent.name))
 
 shutil.copy2(a.plugin, work / a.plugin.name)
+# The script that the quick start of README.md requires; outside Unity Lua finds it as a file.
+(work / "main.lua").write_text(re.search(r"```lua\n(player\.Gold.*?)```", (REPO / "README.md").read_text(encoding="utf-8"),
+                                         re.S).group(1), encoding="utf-8")
 versions = [d.name for d in sdk.glob("shared/Microsoft.NETCore.App/*")]
 version = max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])  # 10.0 is newer than 8.0
 (work / "Assembly-CSharp.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {

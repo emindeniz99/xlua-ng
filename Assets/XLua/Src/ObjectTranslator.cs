@@ -239,6 +239,9 @@ namespace XLua
 #else
                 Utils.ReflectionWrap(L, type, privateAccessibleFlags.Contains(type));
 #endif
+#if (UNITY_EDITOR || DEVELOPMENT_BUILD || XLUA_TEST_REFLECTION_WARNING) && !XLUA_NO_REFLECTION && !NOT_GEN_WARNING
+                Binding.BindingRegistry.ReportUnbound(type);
+#endif
 #if NOT_GEN_WARNING && !XLUA_NO_REFLECTION
                 if (!typeof(Delegate).IsAssignableFrom(type))
                 {
