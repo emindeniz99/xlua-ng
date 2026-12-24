@@ -716,7 +716,7 @@ namespace Game
     public static void WrappersFollowTheLegacyMemberModel()
     {
         var run = Harness.Generate("Game", WrapperSource);
-        Assert.Diagnostics(run, "XLSG004:Info");
+        Assert.Diagnostics(run, "XLSG004:Info", "XLSG015:Warning");
         Assert.True(run.Result.Diagnostics[0].GetMessage().Contains("Init"), run.Result.Diagnostics[0].GetMessage());
         Assert.Compiles(run);
 
@@ -2262,7 +2262,7 @@ namespace Game
     {
         var plain = Harness.Generate("Game", WrapperSource);
         var gcm = Harness.Generate(Harness.Compile("Game", new[] { WrapperSource }, new[] { Harness.RuntimeGcm }, Harness.GcmParse));
-        Assert.Diagnostics(gcm, "XLSG004:Info");
+        Assert.Diagnostics(gcm, "XLSG004:Info", "XLSG015:Warning");
         Assert.Compiles(gcm);
         Assert.Equal(plain.Source(Emitter.ManifestFile), gcm.Source(Emitter.ManifestFile), "the binding surface");
         Assert.Equal(plain.Source(Emitter.BindingsFile), gcm.Source(Emitter.BindingsFile), "the registration");
@@ -2458,6 +2458,38 @@ namespace Game
         Assert.True(WrapperFiles(run).All(s => s.Contains("MonoPInvokeCallback")), "plain wrappers for an XLua with XLUA_NO_GCM");
     }
 
+    // XLSG015: a [LuaCallCSharp] struct that [GCOptimize] would copy, and only such a struct.
+    public static void Xlsg015StructPassedAsAnObject()
+    {
+        var lib = Harness.Generate("Lib", Usings + @"
+namespace Lib { [LuaCallCSharp] public struct Bound { public int X; } [GCOptimize] public struct Marked { public int X; } }");
+        Assert.Diagnostics(lib, "XLSG015:Warning");
+        var run = Harness.Generate(Harness.Compile("Game", new[] { Usings + @"
+[assembly: LuaCallCSharp(typeof(Lib.Bound), typeof(Lib.Marked), typeof(DateTime), typeof(decimal), typeof(int?))]
+[assembly: LuaCallCSharp(typeof(Game.Listed))]
+[assembly: AdditionalProperties(typeof(Game.Ray), ""Origin"")]
+namespace Game
+{
+    [LuaCallCSharp] public struct Hit { public int Damage; public Vec At; }
+    public struct Vec { public float X, Y, Z; }
+    public struct Listed { public long X; }
+    [LuaCallCSharp] public struct Ray { float m_Origin; public float Origin { get { return m_Origin; } set { m_Origin = value; } } }
+    [LuaCallCSharp, GCOptimize] public struct Packed { public int X; }
+    [LuaCallCSharp, GCOptimize(OptimizeFlag.PackAsTable)] public struct Tabled { public int X; }
+    [LuaCallCSharp] public struct Named { public string Name; }        // these cannot be packed
+    [LuaCallCSharp] public struct Hidden { public int X; int y; public int Y { get { return y; } } }
+    [LuaCallCSharp] public struct Fixed { public readonly int X; }
+    [LuaCallCSharp] public struct Empty { }
+    [LuaCallCSharp] public enum Kind { A }
+    [LuaCallCSharp] public class Player { public Hit Last; public Vec NotListed; }
+}" }, new[] { Harness.Runtime, MetadataReference.CreateFromImage(Harness.Emit(lib.Output)) }));
+        Assert.Compiles(run);
+        var messages = run.Result.Diagnostics.Where(d => d.Id == "XLSG015").Select(d => d.GetMessage()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Equal("Game.Hit 16, Game.Listed 8, Game.Ray 4", string.Join(", ", messages.Select(m =>
+            m.Split('\'')[1] + " " + m.Substring(m.IndexOf("Its ") + 4).Split(' ')[0])), "the structs and their bytes");
+        Assert.True(messages[1].Contains("[assembly: XLua.GCOptimize(typeof(Game.Listed))]"), messages[1]);
+    }
+
     // XLSG014 (owner decision 2026-10-28): in strict minimal (XLUA_NO_REFLECTION,
     // or XLUA_PRESET_MINIMAL without XLUA_REFLECTION) a [GCOptimize] struct
     // without [LuaCallCSharp] has a pusher but no wrapper, so Lua reading its
@@ -2512,7 +2544,7 @@ namespace Game
         // and the referenced assembly reports its own structs, not this one.
         var lib = Harness.Generate(Harness.Compile("Lib", new[] { Usings + "namespace Lib { [LuaCallCSharp] public struct Vec { public int X; } }" },
             null, Harness.ParseWith("XLUA_NO_REFLECTION")));
-        Assert.Diagnostics(lib);
+        Assert.Diagnostics(lib, "XLSG015:Warning");
         var libRef = MetadataReference.CreateFromImage(Harness.Emit(lib.Output));
         run = Harness.Generate(Harness.Compile("Game", new[] { Usings + "[assembly: GCOptimize(typeof(Lib.Vec))]\n[LuaCallCSharp] public class Own { public Lib.Vec V; }" },
             new[] { Harness.Runtime, libRef }, Harness.ParseWith("XLUA_NO_REFLECTION")));

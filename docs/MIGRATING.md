@@ -1501,7 +1501,7 @@ Installing and using the package:
 "Generate Code" (`Tools/build_source_generator.py` builds it, and
 `Tools/make_upm_package.py --source-gen` puts it into the UPM package's
 `Runtime/Analyzers`). It reads the configuration attributes,
-reports diagnostics `XLSG001` to `XLSG013` with file and line, registers
+reports diagnostics `XLSG001` to `XLSG015` with file and line, registers
 each assembly with `XLua.Binding` and its name table, and writes class and
 enum wrappers for the `[LuaCallCSharp]` types (milestone M2), delegate and
 interface bridges for the `[CSharpCallLua]` types (M3), and the GCOptimize
@@ -1546,6 +1546,10 @@ pushers (M4):
   accessor, or a class without a public constructor that takes no arguments.
   It is pushed boxed and a Lua table converts to it through reflection; the
   generated code did not compile before.
+- **New warning `XLSG015` (since 2026-12-24):** a `[LuaCallCSharp]` struct
+  that could have `[GCOptimize]` and does not. Each result of such a type is
+  an object for both collectors. Add `[GCOptimize]`, or `-nowarn:XLSG015` to
+  `csc.rsp`. The bindings are the same as before.
 - **Members left out because C# cannot call them** (the generated code did not
   compile, or the generator stopped with `CS8785` and bound nothing): operators
   that both operand types declare, overrides of a member marked

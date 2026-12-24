@@ -55,6 +55,7 @@ namespace XLua.SourceGenerator
         public readonly HashSet<string> Pushed = new HashSet<string>();     // wrappers push and update through Structs (genPushAndUpdateTypes)
         public readonly Dictionary<string, StructType> Getters = new Dictionary<string, StructType>();   // wrappers read through Structs (StructGetName)
         public readonly List<string> NotPackable = new List<string>();       // XLSG010: "type|reason" of the GCOptimize types that are not packed
+        public readonly List<string> Boxed = new List<string>();             // XLSG015: "CLR name|C# name|size" of the [LuaCallCSharp] structs that could be packed
         public string Fingerprint = "";
 
         public StructSet Copy()
@@ -66,6 +67,7 @@ namespace XLua.SourceGenerator
             copy.Pushed.UnionWith(Pushed);
             foreach (var kv in Getters) copy.Getters.Add(kv.Key, kv.Value);
             copy.NotPackable.AddRange(NotPackable);
+            copy.Boxed.AddRange(Boxed);
             return copy;
         }
 
@@ -484,6 +486,13 @@ namespace XLua.SourceGenerator
                     if (s.Type.IsValueType && s.Own)
                         set.NotPackable.Add(s.Clr + "|" + (HiddenState(s.Type, cfg) ?? NotPacked(s)) + "; Lua tables convert to it field by field, but it is pushed boxed");
                 }
+            }
+
+            // XLSG015: structs Lua gets boxed for want of [GCOptimize], here or in a reference.
+            foreach (var t in luaCallCSharp.Where(t => IsCopyStruct(t) && !cfg.Seen.Contains(Names.Clr(t))))
+            {
+                int size = SizeOf(t, cfg);
+                if (size > 0 && t.SpecialType == SpecialType.None) set.Boxed.Add(Names.Clr(t) + "|" + t.ToDisplayString() + "|" + size);
             }
 
             // Generator.cs GenPackUnpack: the packable GCOptimize structs and the

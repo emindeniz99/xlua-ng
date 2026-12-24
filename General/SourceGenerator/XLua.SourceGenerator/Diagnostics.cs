@@ -3,7 +3,8 @@
 // 011; M2 adds XLSG004 (members left out) and XLSG008, M4 XLSG010; XLSG012
 // came with the XLua.Core assembly (core LuaScript M6), XLSG013 with the
 // GEN_CODE_MINIMIZE mode (since 2026-10-19 also the minimal preset's), XLSG014
-// with the owner's decision of 2026-10-28 on [GCOptimize] in strict minimal.
+// with the owner's decision of 2026-10-28 on [GCOptimize] in strict minimal,
+// XLSG015 with docs/research/2026-12-24-lua-garbage.md.
 using Microsoft.CodeAnalysis;
 
 namespace XLua.SourceGenerator
@@ -120,6 +121,13 @@ namespace XLua.SourceGenerator
         public static readonly DiagnosticDescriptor UnboundReferencedStruct = Make("XLSG014",
             "GCOptimize struct without generated bindings",
             "GCOptimize struct '{0}', configured by assembly '{4}', has no generated bindings, and this build does not reach C# through reflection (XLUA_NO_REFLECTION, part of XLUA_PRESET_MINIMAL): {3} passes such values between Lua and C#, but reading or setting their fields ({1}) raises '{0} has no generated bindings' at run time. Add [assembly: XLua.LuaCallCSharp(typeof({2}))] to this assembly",
+            DiagnosticSeverity.Warning);
+
+        // Hundreds of dead boxes in one frame are what Lua's collector stops for
+        // (docs/research/2026-12-24-lua-garbage.md).
+        public static readonly DiagnosticDescriptor BoxedStruct = Make("XLSG015",
+            "LuaCallCSharp struct passed as an object",
+            "Struct '{0}' goes to Lua as an object: each result of this type allocates in C#, and is an object that Lua's collector finds in one step, which makes long frames when there are many. Its {1} bytes can be copied instead: mark it [GCOptimize], or add [assembly: XLua.GCOptimize(typeof({0}))] for a type you cannot change",
             DiagnosticSeverity.Warning);
 
         public static readonly DiagnosticDescriptor ConfigurationList = Make("XLSG011",

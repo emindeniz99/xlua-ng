@@ -83,6 +83,7 @@ namespace XLua.SourceGenerator
         public string StructManifest = "[]";   // JSON: the GCOptimize types and their layout
         public string PackManifest = "[]";     // JSON: the types with Pack/UnPack
         public string NotPackable = "";        // "type|reason" lines: GCOptimize types that are not packed (XLSG010)
+        public string BoxedStructs = "";       // "C# name|size" lines: [LuaCallCSharp] structs that [GCOptimize] would pack (XLSG015)
         public string UnboundStructs = "";     // "type|C# name|fields" lines: GCOptimize structs Lua cannot read without reflection (XLSG014)
         public string ExposedStructs = "";     // "type|C# name|fields|member|assembly" lines: the same for a referenced assembly's struct that a bound member passes (XLSG014)
         public string LinkXml = "";            // the link.xml fragment (LinkXml.cs), or ""
@@ -101,7 +102,7 @@ namespace XLua.SourceGenerator
                 && DelegateManifest == o.DelegateManifest && InterfaceManifest == o.InterfaceManifest
                 && StructsSource == o.StructsSource && PackSource == o.PackSource && StructRegistration == o.StructRegistration
                 && StructManifest == o.StructManifest && PackManifest == o.PackManifest && NotPackable == o.NotPackable
-                && UnboundStructs == o.UnboundStructs && ExposedStructs == o.ExposedStructs
+                && BoxedStructs == o.BoxedStructs && UnboundStructs == o.UnboundStructs && ExposedStructs == o.ExposedStructs
                 && LinkXml == o.LinkXml && HotfixBridges == o.HotfixBridges && HotfixManifest == o.HotfixManifest
                 && ObfuzRules == o.ObfuzRules && GcmMismatch == o.GcmMismatch && Gcm == o.Gcm;
         }
@@ -278,6 +279,10 @@ namespace XLua.SourceGenerator
             set2.StructManifest = StructManifest(structs);
             set2.PackManifest = PackManifest(structs);
             set2.NotPackable = string.Join("\n", structs.NotPackable);
+            // A struct a reference binds is that assembly's to mark, and its warning.
+            if (!runtimeItself)
+                set2.BoxedStructs = string.Join("\n", structs.Boxed.Where(x => !elsewhere.ContainsKey(x.Substring(0, x.IndexOf('|'))))
+                    .Select(x => x.Substring(x.IndexOf('|') + 1)).OrderBy(x => x, StringComparer.Ordinal));
             set2.UnboundStructs = string.Join("\n", unbound);
             set2.ExposedStructs = string.Join("\n", exposed);
             var reflectionUse = ReflectionUseLinkLines(compilation, entries, typed);
