@@ -2696,8 +2696,10 @@ assert(select("#", none()) == 0)
 assert(debug.setupvalue(none, 2, true) == "")
 raises("the error flag is set without an error object", none)
 assert(select("#", none()) == 0)  -- the error flag was reset
--- The trampoline reads its upvalues without the API on PUC Lua: any other value that
--- debug.setupvalue puts there counts as lua_toboolean and lua_tocfunction say.
+-- debug.setupvalue on a C# function is not supported (XLua_API_EN.md, "Libraries"). The values
+-- below do not end the process: any flag counts as lua_toboolean says, and only a C function
+-- without upvalues is called. Nothing more is promised: the last one raises, which skips the
+-- end of the trampoline, and in a coroutine the main thread would keep its count of C calls.
 debug.setupvalue(none, 2, nil)
 assert(select("#", none()) == 0)
 debug.setupvalue(none, 2, 0)

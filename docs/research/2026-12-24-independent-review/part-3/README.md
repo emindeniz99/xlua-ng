@@ -24,6 +24,12 @@ A script that has `debug.setupvalue` can end the process in stock Lua too
 [C] 5.4.9 and 5.5.1), so these are not holes in a sandbox; they are listed because the tests of the
 branch call the trampoline safe against other values in its upvalues.
 
+What followed the same day: 1 and 2 are fixed as proposed. `find_base_func`
+needed no change, because it reads its upvalues with `lua_gettable` and
+`lua_getfield`, which raise an error for a number; `native_regression.py` now
+tests that. 3 stays: `XLua_API_EN.md` says that `debug.setupvalue` on a C#
+function is not supported.
+
 ## Clean [C]
 
 - `Test/Native/sanitize.sh` with ASan, UBSan and Lua's API checks on 5.5.1,
