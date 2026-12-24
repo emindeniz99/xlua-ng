@@ -218,6 +218,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `XLUA_NO_PROFILER` | Leaves out the embedded `perf.profiler`, except in the Editor and in Development Builds (`UNITY_EDITOR`, `DEVELOPMENT_BUILD`) | [Performance_Analysis.md](../Assets/XLua/Doc/Performance_Analysis.md) |
 | `XLUA_ANDROID_SOURCE_PLUGIN` | Android imports the bridge from `__Internal` for a source-plugin build | [build/UNITY_SPIKE.md](../build/UNITY_SPIKE.md) |
 | `XLUA_REDUCED_DEBUG` | In release players (not the Editor, Development Builds or the `XLUA_GENERAL` tools), a `LuaEnv` created without `LuaOptions.Libraries` gets a `debug` table with only `traceback` and `getinfo`. `xlua.util`'s `state` and `print_func_ref_by_csharp` then fail (they need `debug.getmetatable`, `setmetatable` and `getregistry`), and on LuaJIT `util.createdelegate` as well; debuggers and `debug.sethook` are gone. A `LuaEnv` that needs the whole library passes `Libraries = LuaLibs.All` | [presets.md](design/presets.md#the-minimal-column-as-implemented), [bridge-hardening.md](design/bridge-hardening.md#b-reduced-debug-library-audit-item-7-done-2026-10-18-with-option-1) |
+| `XLUA_REDUCED_LIBS` | Each `LuaEnv` takes away what a library built with `XLUA_PRESET=minimal` does not contain, unless its native library is one: `io`, `dofile`, `loadfile`, `os` except `time`, `clock`, `date` and `difftime`, `package.loadlib` and the C searchers, and LuaSocket and `mime` in `package.preload`. `LuaOptions.Libraries` cannot bring them back. The library's size does not change | [Presets](#presets) below |
 | `XLUA_PRESET_MINIMAL` | The minimal preset: every define of its column at once, see [Presets](#presets) below | [presets.md](design/presets.md#implemented-legacy-and-minimal) |
 | `XLUA_UTIL` | With `XLUA_PRESET_MINIMAL`: keeps the embedded `xlua.util`, which the preset leaves out. No effect without the preset | [presets.md](design/presets.md#the-minimal-column-as-implemented) |
 | `XLUA_NO_REFLECTION` | No reflection fallback and no CodeEmit: a C# type without generated bindings keeps its class table, `typeof` and its objects, but Lua using a member it declares raises `cannot use T.m: T has no generated bindings ...` with the fix, and the Editor emits no delegate or interface bridges, as players. The reflection wrapper code is not compiled unless `xlua.private_accessible` exists. Part of the minimal preset, see [Reflection off in the minimal preset](#reflection-off-in-the-minimal-preset) | [presets.md](design/presets.md#reflection-fallback-and-codeemit-as-implemented) |
@@ -242,7 +243,7 @@ third, `core` (`XLUA_CORE_ONLY`), has only `LuaScript`, without the bridge
      `XLUA_NO_TEMPLATE`, `XLUA_NO_UTIL` (unless `XLUA_UTIL` is also defined),
      `XLUA_NO_PROFILER`, `XLUA_NO_LOAD_ASSEMBLY`, `XLUA_LOCK_METATABLES`,
      `XLUA_RESTRICT_GETMETATABLE`, `XLUA_LOCK_XLUA_TABLE`,
-     `XLUA_RESTRICT_PRIVATE_ACCESS`, `XLUA_REDUCED_DEBUG`, `XLUA_NO_REFLECTION`
+     `XLUA_RESTRICT_PRIVATE_ACCESS`, `XLUA_REDUCED_DEBUG`, `XLUA_REDUCED_LIBS`, `XLUA_NO_REFLECTION`
      (unless `XLUA_REFLECTION` is also defined) and, since 2026-10-19,
      `GEN_CODE_MINIMIZE` (unless `XLUA_NO_GCM` is also defined; below); each
      one's behaviour change is in the table above. The bridge checks follow
@@ -290,6 +291,14 @@ third, `core` (`XLUA_CORE_ONLY`), has only `LuaScript`, without the bridge
      loaded at run time cannot link against the Lua API
      ([build/README.md](../build/README.md#presets)). Without the variant the
      build warns and uses the default plugin; the minimal C# works on it.
+     Since 2026-12-24 scripts see the same there: `XLUA_REDUCED_LIBS` takes
+     the functions above away when a `LuaEnv` starts. Before, `io`,
+     `package.loadlib` and LuaSocket stayed on every platform without a minimal
+     library, such as the Editor and desktop players with the UPM package. A
+     library built with `XLUA_PRESET=minimal` is left as it was built, so
+     `XLUA_PRESET=minimal XLUA_LUASOCKET=ON` still gives LuaSocket, for
+     example for a debugger. The native library says what it contains
+     (`xlua_build_info()`, new), and the errors for a wrong library name it.
   3. **iOS Simulator:** a build with Player Settings > Target SDK = Simulator
      SDK needs simulator libraries: `XLUA_IOS_SDK=simulator` with the iOS
      scripts builds them as the variants `simulator` and `minimal_simulator`

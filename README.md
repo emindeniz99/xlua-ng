@@ -105,7 +105,7 @@ A preset is a set of C# scripting defines and native build options
 | Preset | Select it with | What you get |
 | --- | --- | --- |
 | `legacy` (default) | nothing | Upstream's feature set; what behaves differently is in [MIGRATING.md](docs/MIGRATING.md#changes-in-every-build) |
-| `minimal` | the define `XLUA_PRESET_MINIMAL` and a native library built with `XLUA_PRESET=minimal` | The bridge without rarely used parts (StreamingAssets loader, `SignatureLoader`, `template`, LuaSocket, `io`, most of `os`, C module loading) and with the bridge hardening checks on |
+| `minimal` | the define `XLUA_PRESET_MINIMAL`; for the smaller size also a native library built with `XLUA_PRESET=minimal` (with another library xLua takes the same Lua functions away when a `LuaEnv` starts) | The bridge without rarely used parts (StreamingAssets loader, `SignatureLoader`, `template`, LuaSocket, `io`, most of `os`, C module loading) and with the bridge hardening checks on |
 | `core` | the define `XLUA_CORE_ONLY` and a native library built with `XLUA_PRESET=core` | `LuaScript` only, without the C# bridge (preview) |
 
 How to switch, and what each define changes, is in

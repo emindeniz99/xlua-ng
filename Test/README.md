@@ -825,6 +825,12 @@ an `XLUA_GENERAL` tool and keeps the whole library, so the reduced default
 itself is only compiled here (`editor_compile_check.py`'s `*-minimal*` player
 configurations), not run.
 
+`run_managed.py --define XLUA_PRESET_MINIMAL --native-modules ''` with the
+default library is the pair the package ships on desktop. `CaseStdLibrariesFollowTheBuild`,
+`CaseLibraryPartsFollowTheBuild` and `CaseNativeModulesFollowTheBuild` then
+hold `XLUA_REDUCED_LIBS` to what a minimal library contains; before 2026-12-24
+these three failed there.
+
 ### Beginner mistakes
 
 ```sh

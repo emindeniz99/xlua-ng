@@ -20,6 +20,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -268,6 +269,9 @@ namespace XLua
                     throw new Exception("xlua_check_struct_accessors failed");
                 }
 #endif
+#if XLUA_REDUCED_LIBS
+                RemoveUnsafeLibraries();
+#endif
                 LuaAPI.luaopen_i64lib(rawL);
 #if XLUA_BRIDGE_CHECKS
                 // The registry checks (owner decision Q37): on LuaJIT the int64 metamethods
@@ -430,6 +434,67 @@ namespace XLua
         internal const LuaLibs DefaultLibraries = LuaLibs.All & ~LuaLibs.Debug;
 #else
         internal const LuaLibs DefaultLibraries = LuaLibs.All;
+#endif
+
+#if XLUA_REDUCED_LIBS
+        // The minimal preset (XLUA_REDUCED_LIBS) takes away what a native library built with
+        // XLUA_PRESET=minimal does not contain, for a project that uses another
+        // library with it: the default plugin in the Editor, or the only library
+        // that a package has for a platform. That library's build decides alone, so an
+        // option it was built with (XLUA_PRESET=minimal XLUA_LUASOCKET=ON) stays.
+        // Before any Lua code runs, so nothing holds a reference.
+        void RemoveUnsafeLibraries()
+        {
+            if (NativePlugin.IsPreset(NativePlugin.BuildInfo(), "minimal"))
+            {
+                return;
+            }
+            RemoveFields("_G", null, "io", "dofile", "loadfile");
+            RemoveFields("os", null, "execute", "exit", "getenv", "remove", "rename", "setlocale", "tmpname");
+            RemoveFields("package", null, "loadlib");
+            RemoveFields("package", "loaded", "io");
+            RemoveFields("package", "preload", "socket", "socket.core", "mime", "mime.core");
+            // The searchers are preload, Lua, C and C root (loadlib.c).
+            int top = LuaAPI.lua_gettop(rawL);
+            foreach (string name in new[] { "searchers", "loaders" }) // LuaJIT: loaders, or both names for one table
+            {
+                if (LuaAPI.xlua_getglobal(rawL, "package") == 0 && LuaAPI.lua_istable(rawL, -1))
+                {
+                    LuaAPI.xlua_pushasciistring(rawL, name);
+                    LuaAPI.lua_rawget(rawL, -2);
+                    for (int i = 4; i > 2 && LuaAPI.lua_istable(rawL, -1); i--)
+                    {
+                        LuaAPI.lua_pushnil(rawL);
+                        LuaAPI.xlua_rawseti(rawL, -2, i);
+                    }
+                }
+                LuaAPI.lua_settop(rawL, top);
+            }
+        }
+
+        // Sets fields of a global table, or of a table in it, to nil.
+        void RemoveFields(string global, string field, params string[] names)
+        {
+            int top = LuaAPI.lua_gettop(rawL);
+            if (LuaAPI.xlua_getglobal(rawL, global) == 0 && LuaAPI.lua_istable(rawL, -1))
+            {
+                if (field != null)
+                {
+                    LuaAPI.xlua_pushasciistring(rawL, field);
+                    LuaAPI.lua_rawget(rawL, -2);
+                }
+                if (LuaAPI.lua_istable(rawL, -1))
+                {
+                    foreach (string name in names)
+                    {
+                        LuaAPI.xlua_pushasciistring(rawL, name);
+                        LuaAPI.lua_pushnil(rawL);
+                        LuaAPI.lua_rawset(rawL, -3);
+                    }
+                }
+            }
+            LuaAPI.lua_settop(rawL, top);
+        }
 #endif
 
         static readonly KeyValuePair<LuaLibs, string>[] libraryNames = {

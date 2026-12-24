@@ -214,6 +214,8 @@ To use **minimal**:
    them.
 
 Without step 2 the build prints a warning and ships the default plugin, which
-works with the minimal C# but is larger. What each part changes, and how to keep
+works with the minimal C# but is larger; a `LuaEnv` then takes away what the
+minimal library does not contain (`io`, LuaSocket, C modules, most of `os`,
+`dofile` and `loadfile`) when it starts. What each part changes, and how to keep
 one part of the preset, is in [MIGRATING.md](../../../docs/MIGRATING.md#presets);
 the native options are in [build/README.md](../../../build/README.md#presets).

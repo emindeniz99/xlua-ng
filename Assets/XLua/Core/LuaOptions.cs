@@ -157,7 +157,8 @@ namespace XLua
         /// <see cref="LuaLibs.Default"/> (0) opens every library the build
         /// contains, as <c>new LuaEnv()</c> does; under <c>XLUA_REDUCED_DEBUG</c>
         /// (the minimal preset) a player's default leaves out
-        /// <see cref="LuaLibs.Debug"/>. The base library is always open. The
+        /// <see cref="LuaLibs.Debug"/>, and under <c>XLUA_REDUCED_LIBS</c> (also
+        /// the minimal preset) <see cref="LuaLibs.Io"/> is never opened. The base library is always open. The
         /// bridge needs two libraries, so a <see cref="LuaEnv"/> keeps a part of
         /// each: without <see cref="LuaLibs.Debug"/>, <c>debug</c> has only
         /// <c>traceback</c> (the error handler's) and <c>getinfo</c>; without
