@@ -522,6 +522,17 @@ namespace XLua.Binding
             return buff;
         }
 
+        // Between BeginObjectRegister and EndObjectRegister of a packed struct:
+        // lets xlua.c read and write the fields listed ("f40 x;f44 y;") without a
+        // call into C#. The generated code has packed a struct with a known value in
+        // each field into xlua_struct_probe's block; a type whose values are not
+        // where the list says keeps its C# functions, which also take every
+        // value that needs a conversion or raises.
+        public static bool StructFields(RealStatePtr L, string fields)
+        {
+            return LuaAPI.xlua_struct_fields(L, fields) != 0;
+        }
+
         // StructBuffer in one native call for the usual argument, a struct of the
         // slot's type that this translator has seen; zero for everything else.
         public static IntPtr TryStructBuffer(ObjectTranslator translator, RealStatePtr L, int index, int slot)

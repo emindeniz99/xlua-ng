@@ -578,6 +578,14 @@ alike:
   Version 114 was in no release: its `xlua_to_values` had other parameters.
   Values, exceptions and the stack are as before. Rebuild the plugins with the
   C# update, and build again, so that the source generator's code uses them.
+- **Native bridge version 116 (2026-12-24):** the plugin adds
+  `xlua_struct_probe` and `xlua_struct_fields`. With them the number and `bool`
+  fields of a `[GCOptimize]` struct with source-generated code, such as `v.x`
+  of a `Vector3`, are read and written in Lua's copy without a call into C#.
+  Values, conversions and errors are as before: a value that needs a conversion
+  still goes through C#. A script that reads the getter tables of a type with the
+  `debug` library finds a userdata there in place of a function. Rebuild the
+  plugins with the C# update.
 - **Windows ARM64:** `build/make_win_arm64_*.bat` build `Plugins/arm64/xlua.dll`
   for Unity 2023.1+ Windows ARM64 players; upstream has no Windows ARM64
   plugin. See [build/README.md](../build/README.md#windows-libraries).

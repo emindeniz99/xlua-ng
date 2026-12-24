@@ -1154,6 +1154,14 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr xlua_tostructbuffer(IntPtr L, int idx, int type_id);
 
+        // The fields of a packed struct that xlua.c reads and writes itself: see
+        // BindingApi.StructFields.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr xlua_struct_probe(IntPtr L, uint size);
+
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int xlua_struct_fields(IntPtr L, string fields);
+
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern int xlua_get_registry_index();
 

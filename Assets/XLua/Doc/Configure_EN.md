@@ -102,6 +102,8 @@ For non-enum complex types with a parameterless constructor, the generator also 
 
 In the [minimal preset](#presets) this generated conversion is the only one: a Lua table passed where C# expects a class or struct (a parameter, `LuaTable.Get<T>`, `LuaTable.Cast<T>`, a delegate's result, the elements of a list) converts only if the type has `GCOptimize`, a class with a public parameterless constructor or a struct. Otherwise the conversion raises `cannot convert a table to T: T has no generated table converter ...`. `LuaCallCSharp` does not write a table conversion. Pass a C# object instead of a table, add `GCOptimize` (`[assembly: XLua.GCOptimize(typeof(T))]` for a type you cannot change), or define `XLUA_REFLECTION`.
 
+With the source generator, Lua reads and writes the number and `bool` fields of a `LuaCallCSharp` struct with `GCOptimize` in its own copy, without a call into C#. For properties this is so only in Unity's own types, and only for reading: a public field is the fast choice for a struct that scripts work with.
+
 A `LuaCallCSharp` struct that could have `GCOptimize` and does not gets warning `XLSG015`: each result of the type is an object that Lua's collector finds in one step, and hundreds of them in a frame make a long one. If Lua rarely gets the struct, silence it with the line `-nowarn:XLSG015` in `Assets/csc.rsp`, or in a `csc.rsp` next to the asmdef.
 
 xLua configures no type of Unity's physics, as a project can turn that module off. A game that casts rays wants `[assembly: XLua.GCOptimize(typeof(UnityEngine.RaycastHit))]` and the same for `LuaCallCSharp`.

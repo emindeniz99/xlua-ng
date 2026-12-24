@@ -12,7 +12,7 @@ The repository ships no prebuilt plugin binaries; build them per runtime.
 
 ## Managed compatibility
 
-The native bridge version is 115 (106 until the 2026-10-17 integer
+The native bridge version is 116 (106 until the 2026-10-17 integer
 conversion change added `xlua_tointeger64`, 107 until the 2026-10-18
 bridge hardening defines added `xlua_tryget_cachedud_checked` and
 `xlua_check_struct_accessors`, 108 until the 2026-10-19 crash fixes added
