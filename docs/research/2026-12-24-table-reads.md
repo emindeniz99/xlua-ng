@@ -54,7 +54,6 @@ The same read with a number as the key, which has no text to convert, took 65.
 | `SetInPath("stats.hp", i)` | 163 | 54 |
 | `unit.hp` of a `[CSharpCallLua]` interface | 82 | 31 |
 | `unit.name`, a text | 101 | 60 |
-| `Get<int, int>(1)`, `unit.hp = i`, a delegate with an `int` | 66, 80, 53 | unchanged |
 
 All [C]. The library grows by 5.7 KB of code, the player by 18 KB of code in a program
 that uses ten forms of these calls (x64, uncompressed).
@@ -65,11 +64,9 @@ that uses ten forms of these calls (x64, uncompressed).
   and the search, some 10 of the 32 ns for a short name by the samples [U]. It would need
   its strings kept alive and a rule for texts that change. The change without it more
   than halves the read.
-- **A delegate that takes a `LuaTable`** costs 72 ns against 53 for one that takes an
-  `int`. Pushing the table is most of the difference; nothing to halve there.
-- **A number as the key** (`Get<int, int>(1)`) still takes the old way at 66 ns.
-- **The setter of an interface** still takes the old way at 80 ns: the generator pushes the
-  name and the value before it calls the library.
+- **A delegate that takes a `LuaTable`** costs 67 ns against 54 for one that takes an
+  `int`. With the table in the same native call it was 60, and `f(self, dt)` went from
+  58 to 52 [C]: too little for one more way to pass an argument.
 
 ## How it was checked
 
@@ -78,3 +75,41 @@ functions that did it before: 12 tables, 29 names, 22 paths and each conversion,
 that nothing with a side effect runs. It found two faults of the first version: on Lua
 5.5 `luaH_psetshortstr` puts a new key into a table without a metatable, and on Lua 5.3
 the internal type of a value has a variant in it.
+
+## Numbers as keys, setters, and structs in calls
+
+Added the same night on batch 2026-12-25-a (8ef271f7), measured in the same way.
+
+| Line | Before | After |
+|---|---:|---:|
+| C#: `list.Get<int, int>(i)`; `list.Set(i, v)` | 65, 60 | 30, 24 |
+| C#: `unit.hp = i`, `unit.speed = d` of a `[CSharpCallLua]` interface | 81, 86 | 28, 35 |
+| Lua: `Thing.Take(v)`, static, with a `Vector3` | 65 | 45 to 49 |
+| Lua: `Thing.Dist(v, w)`, static, two of them | 113 | 83 |
+| Lua: `o:Take(v)`; `o.position = v` | 111, 124 | 90 to 98, 102 to 106 |
+| Lua: `x = o:Both(v)`, takes one and gives one | 202 | 172 to 176 |
+| Lua: `x = o:Give()`, `x = o.position` | 145, 187 | unchanged |
+
+All [C]. The library grows by 0.7 KB, the player of this program by 8 KB.
+
+Where the 202 ns of `x = o:Both(v)` went:
+
+| Step | ns |
+|---|---:|
+| The loop, finding the method and the object, the way into C# and back (`o:Nop()`) | about 62 |
+| The struct argument: its type id through seven calls of Lua's API, its length, three floats | about 45, now 20 |
+| The result: a new object of Lua, made and later collected | about 65 |
+| The result's metatable and floats | about 20 |
+
+- The type id is now read from the metatable directly. Numbers were in C# without a
+  native call already.
+- With a number as the key, `xlua_ref_getfield` gets no text and the number in the place
+  of the length.
+- Vector maths in `xlua.c` helps only where Lua itself calculates: `Vector3.Distance(v, w)`
+  takes 45 ns, and the game's own method around it 83.
+- **What is left of a struct result is Lua's allocation.** `v + w`, which never leaves
+  C, takes 121 ns for the same reason. A trial with a simple pool for blocks of up to 128
+  bytes in place of `malloc` took 20 to 30 ns off every line that makes an object:
+  `v + w` 97, `o:Both(v)` 153, `o.position` 153 [C]. It was not built in. A pool keeps
+  its memory, and memory limits and statistics would need rules for it. glibc's
+  `malloc` was measured; Android's and Apple's were not [U].
