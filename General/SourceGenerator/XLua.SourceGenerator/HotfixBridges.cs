@@ -2,7 +2,7 @@
 // option B, owner decision 8, milestone M7). An assembly with [Hotfix] types
 // gets an internal static class HotfixBridges with:
 //
-// - one __Gen_Delegate_Imp<k>(this DelegateBridge, ...) per signature of its
+// - one __Gen_Delegate_ImpHotfix<k>(this DelegateBridge, ...) per signature of its
 //   injectable methods, grouped by SignatureKey (KeyPurpose.Hotfix), with the
 //   method selection of Generator.cs GenDelegateBridge (the flags
 //   IgnoreProperty, IgnoreNotPublic, IgnoreCompilerGenerated, Inline, and
@@ -92,7 +92,9 @@ namespace XLua.SourceGenerator
             var manifest = new Json().BeginArray();
             foreach (var kv in keys)
             {
-                DelegateBridge(w, "__Gen_Delegate_Imp" + k++, kv.Value, compilation);
+                // Not the names of the delegate bridges: an equal signature would
+                // make the extension method call in the registration ambiguous (CS0121).
+                DelegateBridge(w, "__Gen_Delegate_ImpHotfix" + k++, kv.Value, compilation);
                 manifest.Value(kv.Key);
             }
             set.HotfixBridges = w.ToString();
