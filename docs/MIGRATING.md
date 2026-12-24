@@ -1013,6 +1013,10 @@ What to do once, in a project that used Generate Code:
    reflection wrappers, which still apply `[BlackList]` lists and filters to
    types without generated bindings. Then **delete the lists**; the menu no
    longer rewrites a converted file whose lists are gone or that names no list.
+   Until then the Editor warns after each domain reload and names the lists, and an
+   IL2CPP build fails if a `[CSharpCallLua]` list has a type without an attribute.
+   A list whose types all have the attribute as well, for a package that also
+   supports Tencent's xLua, is left alone.
 3. **Delete Generate Code's output:** the C# files in `Assets/XLua/Gen`
    (`XLuaGenAutoRegister.cs`, `DelegatesGensBridge.cs`, `WrapPusher.cs`,
    `PackUnpack.cs`, `EnumWrap.cs`, the `*Wrap.cs` and `*Bridge.cs` files) and

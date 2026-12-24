@@ -50,10 +50,14 @@ argument is now the class of the object in place of the constraint.
 
 ## Found for the code
 
-- **Lists that were not converted are silent until the phone.** The Editor makes
-  the delegates itself. The check after a reload and before a build looks for
+- **Lists that were not converted were silent until the phone.** The Editor makes
+  the delegates itself. The check after a reload and before a build looked for
   attributes without bindings, not for lists; the generator reports lists
   as infos (`XLSG011`), which Unity's console does not show. Only **Validate Setup**
-  names them. Read in `SourceGenChecks.cs`, not tried in a Unity build [U].
+  named them. Read in `SourceGenChecks.cs`. Repaired the same day: that check now
+  names the lists after each reload and before a build, and an IL2CPP build fails
+  for a `[CSharpCallLua]` list
+  ([config_lists_check.py](../../Test/Native/config_lists_check.py) [C]; not tried in
+  a Unity build [U]).
 - **`collectgarbage('setpause')`** stops a game at its start with Lua 5.5. This is
   Lua's own change.
