@@ -360,7 +360,7 @@ the user's own organizations: a package signed by us is blocked like one without
 |---|---|
 | A release that builds itself | `publish.yml`, dry run 51135058714 on 2026-12-22: 15 of 15 build and check jobs, checksums compared. **Out of date**, see 2 above |
 | No half release | The first job stops for a `-dev` version, a missing changelog section, another branch than `main` or a tag that exists |
-| The licence and the notices of others' code | `LICENSE.md` and `Third Party Notices.md` in the package (Lua, LuaSocket, lua-snapshot), `xLua-NG-LICENSE.txt` in the archives, [DEPENDENCIES.md](DEPENDENCIES.md) and an SBOM |
+| The licence and the notices of others' code | `LICENSE.md` and `Third Party Notices.md` in the package (Lua, LuaSocket, lua-snapshot, Mono.Cecil), `xLua-NG-LICENSE.txt` in the archives, [DEPENDENCIES.md](DEPENDENCIES.md) and an SBOM |
 | One version number | `VERSION`; the package, the tag and the changelog follow it |
 | Links that lead to the release | `make_upm_package.py` puts the tag into the 75 lines of the package that link to the repository; a `-dev` package keeps `main` |
 | A changelog that a user can read | [CHANGELOG.md](CHANGELOG.md): what is new, ten things to check when one comes from Tencent, install, update, what is not tested |
@@ -380,10 +380,8 @@ the user's own organizations: a package signed by us is blocked like one without
 | The commit of step 4: version, date and the texts listed in release.md | 30 minutes | The date |
 | "Not tested yet" in the changelog, after the phone run and the Windows editor | 15 minutes | 1 and 3 |
 | The 2021.3 legs of `unity-matrix.yml` that use the generator, which does not load there on Linux | 2 hours | Nothing; needed only when the Unity CI is turned on |
-| The hotfix tools inside the package, so that hotfix needs no second download | 1 day | Nothing; can come after 0.1.0 |
 
-Left out of the first package, each written up in [release.md](docs/design/release.md#not-in-the-release-and-why): UWP, the hotfix
-tools (a file of their own), `LuaScript` in the Editor, Windows LuaJIT (owner, Q42), stripped macOS plugins.
+Left out of the first package, each written up in [release.md](docs/design/release.md#not-in-the-release-and-why): UWP, `LuaScript` in the Editor, Windows LuaJIT (owner, Q42), stripped macOS plugins.
 
 ## Design work
 

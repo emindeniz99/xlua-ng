@@ -1409,9 +1409,12 @@ Installing and using the package:
 - **Defines** such as `HOTFIX_ENABLE` and `GEN_CODE_MINIMIZE` go into Player
   Settings or `Assets/csc.rsp`, as before; Unity applies both to the
   package's assemblies.
-- **Hotfix:** the injector stays in your project's `Tools/` folder, as in
-  the Assets layout: extract the release file `xlua-tools_<tag>.tgz` into
-  the project folder, or run `python3 Tools/build_tools.py` from a clone.
+- **Hotfix:** a released package has the injector and Mono.Cecil in its
+  `Tools~` folder, which Unity does not import, so Cecil does not meet
+  another copy in the project. An `XLuaHotfixInject.exe` in your project's
+  `Tools/` folder wins; delete an old one, or keep it for a build of your
+  own. The Console and **XLua > Validate Setup** say when it was built from
+  another `Hotfix.cs`.
 - **`XLUA_CORE_ONLY`** leaves out `XLua` and `XLua.Editor`; `XLua.Core`
   ([LuaScript](../Assets/XLua/Doc/LuaScript.md)) still compiles. The release
   package's default plugins are built without `XLUA_LUASCRIPT`, so

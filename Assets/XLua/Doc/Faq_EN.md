@@ -128,7 +128,7 @@ The historical UWP instructions require the **Universal Windows Platform develop
 
 ## How do I fix "please install the Tools"?
 
-Hotfix injection needs `Tools/XLuaHotfixInject.exe` in a `Tools` directory next to `Assets`, at the Unity project root. The repository and the UPM package do not contain the program: extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
+Hotfix injection needs `XLuaHotfixInject.exe`. A released UPM package has it in `Tools~`. The repository, and a package built without `--hotfix-tools`, do not: then it belongs into a `Tools` directory next to `Assets`, at the Unity project root. Extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
 
 ## How do I fix "This delegate/interface must add to CSharpCallLua: XXX"?
 

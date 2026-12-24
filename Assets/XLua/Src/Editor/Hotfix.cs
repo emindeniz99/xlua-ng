@@ -2165,11 +2165,12 @@ namespace XLua
                 UnityEngine.Debug.LogError("can not find mono!");
             }
 #endif
-            var inject_tool_path = "./Tools/XLuaHotfixInject.exe";
+            var tools_path = CSObjectWrapEditor.SetupValidator.FindHotfixTools();
+            var inject_tool_path = "\"" + tools_path + "XLuaHotfixInject.exe\"";
             // A missing injector or Cecil file stops injection; tools built from an
             // older Hotfix.cs or without a manifest still run, with a warning.
             bool tools_unusable;
-            foreach (var problem in CSObjectWrapEditor.SetupValidator.CheckHotfixTools("./Tools/",
+            foreach (var problem in CSObjectWrapEditor.SetupValidator.CheckHotfixTools(tools_path,
                 CSObjectWrapEditor.SetupValidator.FindHotfixSource(), out tools_unusable))
             {
                 if (tools_unusable) UnityEngine.Debug.LogError(problem);

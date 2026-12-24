@@ -16,10 +16,10 @@ release and pushes the package to the `upm` branch.
 
 | Release file | What it is | Who uses it |
 | --- | --- | --- |
-| `com.xlua-ng.xlua-<version>.tgz` | The UPM package: C#, the source generator, the Lua 5.5.1 plugins of Android (4 ABIs; `minimal` and `core` variants), iOS (device and simulator; `minimal` and `core` variants of both), macOS (universal bundle and arm64 dylib), Windows (x64, x86, ARM64), Linux (x64), the WebGL sources, the guides and two samples | Package Manager: "Add package from tarball", or a `file:` entry. Unity 6.7 blocks it by default, as every tarball that is not signed by Unity or by the user's own organization ([manual](https://docs.unity.com/en-us/engine/6000.7/manual/packages-list/upm-signature-lp/upm-pkg-sec-settings)): there extract its `package` folder to `Packages/com.xlua-ng.xlua`, or use the git URL |
+| `com.xlua-ng.xlua-<version>.tgz` | The UPM package: C#, the source generator, the hotfix injector (`Tools~/`, 256 KB of the download), the Lua 5.5.1 plugins of Android (4 ABIs; `minimal` and `core` variants), iOS (device and simulator; `minimal` and `core` variants of both), macOS (universal bundle and arm64 dylib), Windows (x64, x86, ARM64), Linux (x64), the WebGL sources, the guides and two samples | Package Manager: "Add package from tarball", or a `file:` entry. Unity 6.7 blocks it by default, as every tarball that is not signed by Unity or by the user's own organization ([manual](https://docs.unity.com/en-us/engine/6000.7/manual/packages-list/upm-signature-lp/upm-pkg-sec-settings)): there extract its `package` folder to `Packages/com.xlua-ng.xlua`, or use the git URL |
 | `lua55_<tag>.tgz`, `lua54_<tag>.tgz`, `lua53_<tag>.tgz`, `luajit_<tag>.tgz` | `Plugins/` of each runtime, for the Assets layout, OpenHarmony included; LuaJIT without Windows in the first release (Q42, below) | Projects that copy `Assets/` or swap the runtime |
 | `android-symbols_<tag>.tgz` | The linked Android libraries with symbols, every runtime and variant | `ndk-stack`, the Play Console, Unity's symbol upload |
-| `xlua-tools_<tag>.tgz` | `Tools/XLuaHotfixInject.exe` with Mono.Cecil, and the other tools of `Tools/build_tools.py` | Projects that use hotfix: extract it into the project folder |
+| `xlua-tools_<tag>.tgz` | `Tools/XLuaHotfixInject.exe` with Mono.Cecil, and the other tools of `Tools/build_tools.py` | Projects that use hotfix with the sources in `Assets/`: extract it into the project folder. The package has the injector in `Tools~/` |
 | `sbom.cdx.json` | The CycloneDX SBOM of the repository | Dependency audits |
 | `SHA256SUMS.txt` | SHA-256 of every file above | Checking a download |
 
@@ -202,6 +202,9 @@ r30, Xcode 27.1, on a Mac):
     compiler and the linker, and `/pathmap`, where they take them; MSVC
     writes a timestamp into every DLL without `/Brepro`.
   - `xlua-tools`: not reproducible; `mcs` gives every assembly a new MVID.
+    So the package, which has the injector of this file, comes out the same
+    only with the same file. A build of the injector with the .NET SDK's
+    compiler would be the same each time; not done.
 
 ## Symbols and stripping
 
@@ -228,11 +231,6 @@ r30, Xcode 27.1, on a Mac):
 - **Lua 5.4, 5.3 and LuaJIT in the package:** the package has Lua 5.5.1
   only. Another runtime means copying the package into `Packages/` (an
   embedded package) and replacing its plugins with an archive above.
-- **The hotfix tools in the package:** the Editor runs
-  `Tools/XLuaHotfixInject.exe` from the project folder
-  (`Hotfix.cs`, `SetupValidator.CheckHotfixTools`), so they are a release
-  file of their own. Shipping them in `Tools~/` of the package and looking
-  there when `Tools/` has none would make hotfix work without the download.
 - **`LuaScript` in the Editor from the package:** the default plugins are
   the legacy preset's, built without `XLUA_LUASCRIPT`, and the Editor loads
   the default plugin. A project with `XLUA_CORE_ONLY` therefore gets

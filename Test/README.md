@@ -423,6 +423,11 @@ Mono runs such IL, IL2CPP does not convert it (Tencent/xLua#1064). It also calls
 `LuaFunction` references, which must return (a watchdog ends the run after
 30 seconds). It checks the original results, the results after
 `xlua.hotfix`, and the original results again after `xlua.hotfix(..., nil)`.
+Its last case runs the Editor's step of a player build itself (`Hotfix.cs`,
+compiled as in the Editor against `Test/Native/HotfixEditorStep.cs`, a stand-in
+for the few Unity calls) with a package in a folder with a space: it takes the
+injector of the package's `Tools~`, or the project's `Tools/` when there is one,
+and says when that is old or when there is none. No Unity editor ran it yet.
 This runs for an assembly with a portable `.pdb`, with the `.mdb` that
 `mcs -debug` writes, without symbols, and with an unreadable `.pdb`; line
 numbers must survive injection, and a second injection must print

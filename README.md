@@ -331,8 +331,8 @@ it one of these ways:
 Remove a copied `Assets/XLua` and the xLua libraries in `Assets/Plugins`
 first: the package has the same assemblies and GUIDs as the Assets layout,
 and two copies conflict ([MIGRATING.md](docs/MIGRATING.md#upm-package-preview)).
-Projects that use hotfix also need the injector in their `Tools/` folder:
-extract `xlua-tools_<tag>.tgz` from the same release into the project folder.
+A released package also has the hotfix injector. In a package that you build, add it with
+`python3 Tools/build_tools.py --output ../xlua-tools` (needs Mono) and `--hotfix-tools ../xlua-tools`.
 The samples import into `Assets/Samples/xLua-NG/<version>/` and use uGUI.
 
 ### Build the native library yourself
