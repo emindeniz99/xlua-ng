@@ -2604,6 +2604,92 @@
    "fallback": []
   },
   {
+   "type": "Coverage.CallOverloads",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "Kinds",
+     "static": true,
+     "overloads": [
+      "Coverage.CallOverloads::Kinds(XLua.LuaFunction,XLua.LuaTable)"
+     ]
+    },
+    {
+     "name": "Lists",
+     "static": true,
+     "overloads": [
+      "Coverage.CallOverloads::Lists(XLua.LuaFunction)"
+     ]
+    },
+    {
+     "name": "Nested",
+     "static": true,
+     "overloads": [
+      "Coverage.CallOverloads::Nested(XLua.LuaFunction,System.Int32)"
+     ]
+    },
+    {
+     "name": "Raises",
+     "static": true,
+     "overloads": [
+      "Coverage.CallOverloads::Raises(XLua.LuaFunction,XLua.LuaTable)"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ShortStrings",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "Codes",
+     "static": true,
+     "overloads": [
+      "Coverage.ShortStrings::Codes(System.String)"
+     ]
+    },
+    {
+     "name": "Is",
+     "static": true,
+     "overloads": [
+      "Coverage.ShortStrings::Is(System.String,System.Int32,System.String)"
+     ]
+    },
+    {
+     "name": "OtherEnvs",
+     "static": true,
+     "overloads": [
+      "Coverage.ShortStrings::OtherEnvs()"
+     ]
+    },
+    {
+     "name": "Same",
+     "static": true,
+     "overloads": [
+      "Coverage.ShortStrings::Same(System.String,System.String)"
+     ]
+    }
+   ],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.ShapesCalls",
    "kind": "class",
    "constructors": [],

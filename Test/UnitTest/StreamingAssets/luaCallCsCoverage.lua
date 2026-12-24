@@ -2199,3 +2199,84 @@ function CMyTestCaseLuaCallCSCoverage.CaseShapesReflected(self)
     -- A key with the name of a static field does not change the static field.
     ASSERT_EQ(C.ShapesCalls.FillReflected({Own = 1, Inherited = 2, Twice = 3, Hidden = 4, OwnShared = 3}), "1,3,0 2,3,4,1")
 end
+
+-- C# gets the same string object for a short text that it has read before, and never the text of another one.
+function CMyTestCaseLuaCallCSCoverage.CaseShortStrings(self)
+    local S = CS.Coverage.ShortStrings
+    local n32, n33 = ("n"):rep(32), ("n"):rep(33)
+    S.Same("speed", "speed") -- kept from the second time on
+    S.Same(n32, n32)
+    ASSERT_EQ(S.Same("speed", "speed"), true)
+    ASSERT_EQ(S.Same(n32, n32), true)
+    ASSERT_EQ(S.Same(n33, n33), false)
+    for _ = 1, 3 do
+        ASSERT_EQ(S.Codes("a\0b"), "97,0,98")
+        ASSERT_EQ(S.Codes("a\0c"), "97,0,99")
+        ASSERT_EQ(S.Codes("\0"), "0")
+        ASSERT_EQ(S.Codes(""), "")
+        ASSERT_EQ(S.Codes("\195\169"), "233")
+        ASSERT_EQ(S.Codes("\195\131"), "195")
+        ASSERT_EQ(S.Codes("\240\159\152\128"), "55357,56832")
+        ASSERT_EQ(S.Codes("\233"), "65533") -- not UTF-8
+        ASSERT_EQ(S.Codes("a\255"), "97,65533")
+        ASSERT_EQ(S.Codes("a\254"), "97,65533")
+    end
+    -- More strings than places, all of one length, each three times. They end alike, so only the whole text tells them apart.
+    local t = {}
+    for i = 10000, 24999 do t[i] = i .. " place" end
+    for i = 10000, 24999 do
+        for _ = 1, 3 do
+            if not S.Is(t[i], i, " place") then ASSERT_EQ(i, "another string") end
+        end
+    end
+    -- Strings that die, so that others get their addresses.
+    for i = 10000, 29999 do
+        local s = i .. " again"
+        if not (S.Is(s, i, " again") and S.Is(s, i, " again")) then ASSERT_EQ(i, "another string") end
+        if i % 500 == 0 then collectgarbage() end
+    end
+    ASSERT_EQ(S.OtherEnvs(), "")
+    ASSERT_EQ(S.Codes("a\0b"), "97,0,98")
+end
+
+-- LuaFunction.Call<T1> to Call<T1, T2, T3, T4> pass what params object[] passes.
+function CMyTestCaseLuaCallCSCoverage.CaseCallOverloads(self)
+    local C = CS.Coverage.CallOverloads
+    local function describe(...)
+        local out = {}
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            local kind = type(v)
+            if kind == "number" then kind = math.type and math.type(v) or kind end
+            out[i] = kind .. " " .. (kind == "userdata" and tostring(v):gsub(": %-?%d+$", "") or kind == "string" and ("%q"):format(v) or tostring(v))
+        end
+        return table.concat(out, ","), select("#", ...)
+    end
+    ASSERT_EQ(C.Kinds(describe, {}), "")
+
+    local lists = C.Lists(function(...)
+        local out = {}
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            out[i] = type(v) == "userdata" and "object" or type(v) == "number" and ("%g"):format(v) or tostring(v)
+        end
+        return table.concat(out, ","), "x"
+    end)
+    ASSERT_EQ(lists:gsub("String:", ""), table.concat({
+        ";x", ";x", "nil;x", ";x", "a,b;x", "1,b,nil;x", "object,object;x", "object;x", "object;x", "nil;x",
+        "a,b;x", "1,b,nil;x", ";x", "a,b;x", "object,object;x", "object,1;x",
+        "1,2.5,c;x", "1,nil,true,4;x", "1,2,3,4,5;x"}, "|"))
+
+    ASSERT_EQ(C.Raises(function(a, b) return a + b end, {}):gsub("%a+%d*:", ""), "600 3")
+
+    local seen = {}
+    local function nested(depth, text, half)
+        if depth > 0 then
+            local inner = C.Nested(nested, depth - 1)
+            seen[#seen + 1] = inner
+        end
+        return depth, text, half
+    end
+    ASSERT_EQ(C.Nested(nested, 5), "3:5,in 5,5.5")
+    ASSERT_EQ(table.concat(seen, " "), "3:0,in 0,0.5 3:1,in 1,1.5 3:2,in 2,2.5 3:3,in 3,3.5 3:4,in 4,4.5")
+end
