@@ -166,7 +166,7 @@ namespace CSObjectWrapEditor
             + "Tools/build_source_generator.py --output <build folder> --install Assets/XLua/Src/Analyzers (the UPM package brings it in Runtime/Analyzers)";
 
         const string withoutBindingsCauses = "the xLua source generator did not run for it. Likely causes: the compiler is older than the one the "
-            + "generator needs (warning CS9057, or CS8032 on Unity 2021.3); XLua.SourceGenerator.dll lost its RoslynAnalyzer label; the assembly does not reference the XLua "
+            + "generator needs (warning CS9057, or CS8032, which can also mean another load error: read the full warning); XLua.SourceGenerator.dll lost its RoslynAnalyzer label; the assembly does not reference the XLua "
             + "assembly next to which the generator is installed";
 
         // installed: the generator DLL is in the project (always true outside Unity).

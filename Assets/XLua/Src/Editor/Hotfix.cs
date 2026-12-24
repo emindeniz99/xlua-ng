@@ -1497,7 +1497,7 @@ namespace XLua
                       + " (XLua > Migrate Configuration to Attributes converts the list), or mark it HotfixFlag.Inline"
                     : localBridgesType == null
                     ? injectAssembly.Name.Name + " has no hotfix bridges from the xLua source generator: is it installed for that"
-                      + " assembly, and did it run (warning CS9057, or CS8032 on Unity 2021.3)?"
+                      + " assembly, and did it run (warning CS9057, or CS8032: read the full text)?"
                     : "its HotfixBridges has no bridge with this signature; build the assembly again with the xLua source generator")
                     + ".");
                 return false;
