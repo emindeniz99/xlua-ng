@@ -1412,7 +1412,12 @@ namespace XLua
             CS = CS or {}
             setmetatable(CS, metatable)
 
-            typeof = function(t) return t.UnderlyingSystemType end
+            typeof = function(t)
+                if t == nil then
+                    error('typeof needs a C# type, such as typeof(CS.UnityEngine.GameObject), and got nil: a type is reached through CS', 2)
+                end
+                return t.UnderlyingSystemType
+            end
             cast = xlua.cast
             if not setfenv or not getfenv then
                 -- Captured now: LuaOptions.Libraries may reduce debug afterwards.

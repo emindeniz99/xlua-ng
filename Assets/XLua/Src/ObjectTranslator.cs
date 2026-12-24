@@ -966,6 +966,9 @@ namespace XLua
         public void CreateArrayMetatable(RealStatePtr L)
         {
             Utils.BeginObjectRegister(null, L, this, 0, 0, 1, 0, common_array_meta);
+            LuaAPI.xlua_pushasciistring(L, "__pairs");
+            LuaAPI.lua_pushstdcallcfunction(L, StaticLuaCallbacks.ArrayPairs);
+            LuaAPI.lua_rawset(L, Utils.OBJ_META_IDX - 2);
             Utils.RegisterFunc(L, Utils.GETTER_IDX, "Length", StaticLuaCallbacks.ArrayLength);
             Utils.EndObjectRegister(null, L, this, null, null,
                  typeof(System.Array), StaticLuaCallbacks.ArrayIndexer, StaticLuaCallbacks.ArrayNewIndexer);
