@@ -53,6 +53,12 @@ namespace BridgeHardening
             return Value;
         }
 
+        // Generated wrappers read self and the number in one native call.
+        public int Plus(int a)
+        {
+            return Value + a;
+        }
+
         // Pushes this object again, which goes through the userdata cache.
         public Probe Self()
         {
@@ -241,6 +247,38 @@ namespace BridgeHardening
             {
                 Marshal.WriteByte(block, 8 + i, 0);
             }
+            return 1;
+        }
+
+        // floats(): "" when the functions that copy the floats of a struct refuse every float past its end and a block that is
+        // no struct, and name the first that does not. They do it without a native call, so without its check.
+        public static XLua.LuaDLL.lua_CSFunction StructFloats()
+        {
+            return Floats;
+        }
+
+        [MonoPInvokeCallback(typeof(XLua.LuaDLL.lua_CSFunction))]
+        static int Floats(IntPtr L)
+        {
+            string wrong = "";
+            float f;
+            IntPtr block = XLua.LuaDLL.Bridge.xlua_pushstruct(L, 16, -1);
+            for (int offset = -4; offset <= 16 && wrong == ""; offset += 4)
+            {
+                bool[] room = new bool[5];
+                for (int n = 1; n <= 4; n++) room[n] = offset >= 0 && offset + 4 * n <= 16;
+                if (XLua.LuaDLL.Bridge.xlua_pack_float(block, offset, 1) != room[1]) wrong = "pack_float " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_pack_float2(block, offset, 1, 2) != room[2]) wrong = "pack_float2 " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_pack_float3(block, offset, 1, 2, 3) != room[3]) wrong = "pack_float3 " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_pack_float4(block, offset, 1, 2, 3, 4) != room[4]) wrong = "pack_float4 " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_unpack_float(block, offset, out f) != room[1]) wrong = "unpack_float " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_unpack_float2(block, offset, out f, out f) != room[2]) wrong = "unpack_float2 " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_unpack_float3(block, offset, out f, out f, out f) != room[3]) wrong = "unpack_float3 " + offset;
+                if (XLua.LuaDLL.Bridge.xlua_unpack_float4(block, offset, out f, out f, out f, out f) != room[4]) wrong = "unpack_float4 " + offset;
+            }
+            Marshal.WriteInt32(block, 5); // now it is the userdata of a C# object, by its header
+            if (XLua.LuaDLL.Bridge.xlua_pack_float(block, 0, 1) || XLua.LuaDLL.Bridge.xlua_unpack_float(block, 0, out f)) wrong += "no struct";
+            XLua.LuaDLL.Bridge.lua_pushstring(L, wrong);
             return 1;
         }
 

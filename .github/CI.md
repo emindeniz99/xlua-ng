@@ -22,8 +22,11 @@ reads (since 2026-12-18 also on such pushes to `main`), and
 until the Unity licence secrets exist.
 Every workflow can also be started from **Actions → Run workflow**.
 It has `workflow_dispatch`, read-only repository permissions, and no tag or
-release creation step. Artifacts of `native-build.yml` expire after seven
-days, those of `build.yml` and `publish.yml` after 90.
+release creation step. The libraries of `native-build.yml`
+(`xlua-lua-<version>-<platform>`), which the quick start of
+[README.md](../README.md#quick-start) downloads, and the artifacts of `build.yml`
+and `publish.yml` are kept for 90 days; everything else of `native-build.yml`
+(symbols, logs, reports, the LuaJIT trial build) for seven.
 
 After the workflow is pushed to your fork's default branch:
 
@@ -143,7 +146,7 @@ gh run download RUN_ID --repo OWNER/REPO --dir ./trial-artifacts
 ```
 
 The native matrix builds Lua 5.3.6, 5.4.9 and 5.5.1 for Linux x64, Windows x64,
-macOS ARM64, Android (four ABIs, with `build/make_android_<lua>.sh`), and iOS
+macOS (the arm64 dylib and the universal bundle for Editors on Intel Macs), Android (four ABIs, with `build/make_android_<lua>.sh`), and iOS
 ARM64 (deployment target 15, with `build/make_ios_<lua>.sh`). Since 2026-10-18
 the iOS jobs also build the arm64 iOS Simulator library
 (`XLUA_IOS_SDK=simulator`) into `Plugins/iOS/xlua-variants/simulator/`, checked

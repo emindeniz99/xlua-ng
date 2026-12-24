@@ -864,6 +864,17 @@ fails when the test that each one names does not notice. Run it after rewriting 
 test of the limits, the sandbox, the memory limit or host functions, or after moving
 one of their checks ([Test/Controls](Controls/README.md)).
 
+### The line about reflection
+
+```sh
+python3 Test/Native/reflection_warning.py --plugin /absolute/path/libxlua.so --output /absolute/path/output
+```
+
+Development builds with IL2CPP, and play mode of a project that builds with IL2CPP, name the first
+type that Lua uses without generated bindings. The check compiles xLua with
+`XLUA_TEST_REFLECTION_WARNING` (Mono, no Unity) and looks at which types get the line:
+not `[ReflectionUse]` types, enums, nested types and what a new `LuaEnv` loads itself.
+
 ### Beginner mistakes
 
 ```sh
@@ -883,6 +894,18 @@ message names the fix. It runs one process per library, with a timeout
 `mcs`, and for `--runtime dotnet` the .NET SDK. A library cut off in the middle
 is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
 before any C# code can report it.
+
+### A game that runs for hours
+
+```sh
+python3 Test/Soak/soak.py --plugin /absolute/path/libxlua.so --output /absolute/path/output
+```
+
+plays a made-up game for 1,000,000 frames on Mono and .NET and fails when the
+managed memory, the memory of the Lua states or what the process holds from
+`malloc` grows ([Soak/README.md](Soak/README.md)). The library needs
+`-DXLUA_LUASCRIPT=ON`. CI runs 60,000 frames (`--frames 60000 --every 3000`,
+about 8 seconds per runtime).
 
 ### Bridge regressions in their own processes
 
