@@ -3340,6 +3340,10 @@ function CMyTestCaseLuaCallCS.CaseStdLibrariesFollowTheBuild(self)
 	for _, name in ipairs(names) do
 		ASSERT_EQ(name .. ":" .. type(rawget(_G, name)), name .. ":" .. (want[name] and "table" or "nil"))
 	end
+	if not want.io and debug and debug.getregistry then
+		-- LuaEnv.RemoveUnsafeLibraries, for a library that has io
+		ASSERT_EQ(tostring(debug.getregistry()._IO_input) .. tostring(debug.getregistry()._IO_output), "nilnil")
+	end
 end
 
 -- The parts of os, package and the base library that the minimal preset leaves

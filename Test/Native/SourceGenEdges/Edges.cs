@@ -26,6 +26,24 @@ namespace Edges
     [GCOptimize(OptimizeFlag.PackAsTable)] public struct Tabled { public int A; public int P { get; set; } }
     [GCOptimize] public struct Listed { [AdditionalProperties] public int X { get; set; } public int Y; }
     [GCOptimize, LuaCallCSharp] public struct Empty { }
+    // As large as the property Twice, and still another value.
+    [GCOptimize]
+    public struct Sized
+    {
+        public int A;
+        int hidden;
+        [AdditionalProperties] public int Twice { get { return A * 2; } set { } }
+        public Sized(int a, int h) { A = a; hidden = h; }
+        public int Hidden() { return hidden; }
+    }
+    [GCOptimize]
+    public struct Named3
+    {
+        int m_One; int _two; int three;
+        [AdditionalProperties] public int One { get { return m_One; } set { m_One = value; } }
+        [AdditionalProperties] public int Two { get { return _two; } set { _two = value; } }
+        [AdditionalProperties] public int Three { get { return three; } set { three = value; } }
+    }
 
     [LuaCallCSharp]
     public class Structs
@@ -46,6 +64,10 @@ namespace Edges
         public static int ReadDate(DateTime d) { return d.Year; }
         public static TimeSpan NewSpan() { return TimeSpan.FromSeconds(42); }
         public static double ReadSpan(TimeSpan t) { return t.TotalSeconds; }
+        public static Sized NewSized() { return new Sized(1, 7); }
+        public static int ReadSized(Sized s) { return s.Hidden(); }
+        public static Named3 NewNamed() { return new Named3 { One = 1, Two = 2, Three = 3 }; }
+        public static int ReadNamed(Named3 n) { return n.One * 100 + n.Two * 10 + n.Three; }
         public static Empty Nothing(Empty e) { return e; }
     }
 
@@ -77,7 +99,12 @@ namespace Edges
         }
     }
 
-    [LuaCallCSharp] public static class SharedExtensions { public static int Thrice(this Lib.Shared s) { return s.V * 3; } }
+    [LuaCallCSharp]
+    public static class SharedExtensions
+    {
+        public static int Thrice(this Lib.Shared s) { return s.V * 3; }
+        public static int Double(this Lib.IThing t) { return t.Size * 2; }
+    }
 
     [LuaCallCSharp]
     public class Limits
@@ -111,6 +138,11 @@ namespace Edges
             string got;
             try { got = Convert.ToString(actual(), System.Globalization.CultureInfo.InvariantCulture); }
             catch (Exception e) { got = e.GetType().Name + ": " + e.Message.Split('\n')[0]; }
+            lock (Console.Out) Compare(name, expected, got);
+        }
+
+        static void Compare(string name, object expected, string got)
+        {
             string want = Convert.ToString(expected, System.Globalization.CultureInfo.InvariantCulture);
             count++;
             if (got == want) return;
@@ -118,8 +150,63 @@ namespace Edges
             Console.WriteLine("FAIL " + name + ": expected <" + want + ">, got <" + got + ">");
         }
 
-        static int Main()
+#if !EDGES_REFLECTION
+        // Late.dll comes after two envs: one has used Lib.Shared, neither Lib.Thing.
+        static void LateAssembly(LuaEnv used, Func<string, Func<object>> lua)
         {
+            using (var idle = new LuaEnv())
+            {
+                Check("before the assembly", "nil", () => idle.DoString("local t = CS.Lib.Thing(); return tostring(t.LateNew)")[0]);
+            }
+            using (var env = new LuaEnv())
+            {
+                System.Reflection.Assembly.LoadFrom(System.IO.Path.Combine(AppContext.BaseDirectory, "Late.dll"));
+                LateCalls("another env", code => () => env.DoString(code)[0]);
+                Check("late: extension method of a type new to the env", 42, () => env.DoString("return CS.Lib.Thing():LateNew()")[0]);
+                Check("late: extension method of the other type", 2, () => env.DoString("return CS.Lib.Shared():LateUsed()")[0]);
+                var threads = new System.Threading.Thread[4];
+                for (int i = 0; i < threads.Length; i++)
+                {
+                    threads[i] = new System.Threading.Thread(() => { using (var e = new LuaEnv()) Check("late: env of a thread", 42, () => e.DoString("return CS.Lib.Thing():LateNew()")[0]); });
+                    threads[i].Start();
+                }
+                foreach (var t in threads) t.Join();
+            }
+            LateCalls("an env in use", lua);
+            // A type keeps the metatable it has in an env (docs/MIGRATING.md).
+            Check("late: a type the env has used", "nil", lua("return tostring(CS.Lib.Shared().LateUsed)"));
+            using (var env = new LuaEnv())
+            {
+                LateCalls("a later env", code => () => env.DoString(code)[0]);
+                Check("late: the same type in a later env", 2, () => env.DoString("return CS.Lib.Shared():LateUsed()")[0]);
+            }
+        }
+
+        static void LateCalls(string where, Func<string, Func<object>> lua)
+        {
+            where = "late, " + where + ": ";
+            Check(where + "generated wrapper", "nil5", lua("return tostring(CS.Late.Api.Hidden) .. CS.Late.Api.Add(2, 3)"));
+            Check(where + "struct", 21, lua("local p = CS.Late.Api.Swap({X = 1, Y = 2}); return p.X * 10 + p.Y"));
+            Check(where + "delegate", 12, lua("return CS.Late.Api.Moved(function(p) return p end)"));
+            Check(where + "interface", 8, lua("return CS.Late.Api.NextOf({Next = function(self, n) return n * 2 end})"));
+        }
+#endif
+
+        static int Main(string[] args)
+        {
+#if !EDGES_REFLECTION
+            // As in a player: this assembly registers at start, and the game loads
+            // the hot-update assembly before its first LuaEnv.
+            if (args.Length > 0)
+            {
+                foreach (var a in typeof(Program).Assembly.GetCustomAttributes(typeof(XLua.Binding.GeneratedBindingsAttribute), false))
+                    ((XLua.Binding.GeneratedBindingsAttribute)a).Bindings.GetMethod("Register", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).Invoke(null, null);
+                System.Reflection.Assembly.LoadFrom(System.IO.Path.Combine(AppContext.BaseDirectory, "Late.dll"));
+                using (var env = new LuaEnv()) LateCalls("before the first env", code => () => env.DoString(code)[0]);
+                Console.WriteLine(failed == 0 ? "EDGES_PASS " + count : "EDGES_FAIL");
+                return failed == 0 ? 0 : 1;
+            }
+#endif
 #if EDGES_REFLECTION
             const bool generated = false;
 #else
@@ -140,6 +227,8 @@ namespace Edges
                 Check("TimeSpan", 42, lua("return S.ReadSpan(S.NewSpan())"));
                 Check("[AdditionalProperties]", 42, lua("return S.ReadListed(S.NewListed())"));
                 Check("[AdditionalProperties] table", generated ? 42 : 2, lua("return S.ReadListed({X = 4, Y = 2})"));
+                Check("private field next to a property of its size", 7, lua("return S.ReadSized(S.NewSized())"));
+                Check("private fields of properties", 123, lua("return S.ReadNamed(S.NewNamed())"));
                 Check("table to a boxed struct", 7, lua("return S.ReadHalf({Open = 7})"));
                 Check("struct without fields", "userdata", lua("return type(S.Nothing(CS.Edges.Empty()))"));
 
@@ -157,12 +246,18 @@ namespace Edges
                 Check("tuple constructor", "1a", lua("local v = rawget(CS, xlua.import_generic_type('System.ValueTuple', CS.System.Int32, CS.System.String))(1, 'a'); return v.Item1 .. v.Item2"));
                 Check("extension method on a type wrapped elsewhere", 3, lua("return CS.Lib.Shared():Thrice()"));
 
+                Check("extension method of an interface is a static method only", "nil14",
+                    lua("local t = CS.Lib.Thing(); return tostring(t.Double) .. CS.Edges.SharedExtensions.Double(t)"));
+
                 Check("a class with nuint members loads", "1", lua("return CS.Edges.Limits().Other"));
                 Check("overload next to a nuint one", 2, lua("return CS.Edges.Limits():Overloaded('a')"));
                 Check("[Conditional], symbol not defined", generated ? 0 : 1, lua("local L = CS.Edges.Limits; L.Traced = 0; L.Trace(); return L.Traced"));
                 Check("[Conditional], symbol defined", 10, lua("local L = CS.Edges.Limits; L.Traced = 0; L.Log(); return L.Traced"));
                 Check("[OverloadResolutionPriority] as C# calls it", generated ? "object" : "string", lua("return CS.Edges.Limits():Send('x')"));
                 Check("[OverloadResolutionPriority], other arguments", "string", lua("return CS.Edges.Limits():Mixed('x')"));
+#if !EDGES_REFLECTION
+                LateAssembly(env, lua);
+#endif
             }
             Console.WriteLine(failed == 0 ? "EDGES_PASS " + count : "EDGES_FAIL " + failed + " of " + count);
             return failed == 0 ? 0 : 1;
