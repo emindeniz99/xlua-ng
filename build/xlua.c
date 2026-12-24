@@ -2009,7 +2009,7 @@ static const char *maths_operand(lua_State *L, int idx, int size, int upvalue) {
 	}
 #else
 	const TValue *value = running_slot(L, idx);
-	const Udata *udata;
+	Udata *udata;
 	if (!ttisfulluserdata(value)) {
 		return NULL;
 	}
