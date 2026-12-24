@@ -1447,6 +1447,13 @@ PHONE_SCRIPTS=$PWD/Test python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DA
     --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
 ```
 
+The Editor code compiles against a real Editor's assemblies, with its own compiler and without a licence, in about 15 seconds.
+Run it after a change in `Assets/XLua/Src/Editor` or `Core/Editor`; CI has no Editor and does not:
+
+```sh
+python3 Test/UnityMatrix/editor_compile.py --unity-data DATA --unity-version 6000.0.85f1
+```
+
 The app itself, the real programs and ARM run only on the Mac with the phones.
 
 ## Vector maths against Unity's
