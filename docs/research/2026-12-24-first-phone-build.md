@@ -40,8 +40,8 @@ code at stripping level High, with the CI run's library for Linux.
 
 ## Left
 
-1. CI keeps the libraries for 7 days, and `main` has no run of its own: the newest one belongs to a pull request. A release
+1. CI kept the libraries for 7 days (90 since `ci/library-artifacts`), and `main` has no run of its own: the newest one belongs to a pull request. A release
    ends both.
-2. The macOS library of CI is `arm64/libxlua.dylib` only: an Editor on an Intel Mac needs `xlua.bundle`, built by hand.
+2. *Done on `ci/library-artifacts`.* The macOS library of CI was `arm64/libxlua.dylib` only; an Editor on an Intel Mac needs `xlua.bundle`.
 3. Only an editor can show that Unity 6.7 takes the embedded package without a question and loads the library, and only a phone
    shows the build. `phone.py` ([PHONE.md](../../Test/MobileSmoke/PHONE.md)) does both with one command per platform, on a Mac.

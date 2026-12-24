@@ -139,8 +139,8 @@ python3 xlua-ng/Tools/make_upm_package.py --output MyGame/Packages/com.xlua-ng.x
 ```
 
 This takes the native libraries of the last green CI run and the C# of the same commit, which must match. GitHub keeps
-the libraries for 7 days; "no artifact" means that they are gone, and you
-[build them yourself](#build-the-native-library-yourself). The one for macOS is for an Editor on Apple silicon.
+the libraries for 90 days; "no artifact" means that they are gone, and you
+[build them yourself](#build-the-native-library-yourself).
 
 Unity finds a package in `Packages` by itself, without a line in `manifest.json`
 ([embedded packages](https://docs.unity3d.com/2021.3/Documentation/Manual/upm-embed.html)). Every library has a `.meta` file
