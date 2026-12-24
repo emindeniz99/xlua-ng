@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """The phone test: prepare, build, install, run and fetch the result (PHONE.md).
 
+    python3 Test/MobileSmoke/phone.py doctor
     python3 Test/MobileSmoke/phone.py prepare
     python3 Test/MobileSmoke/phone.py ios
     python3 Test/MobileSmoke/phone.py android
 
+doctor    looks for everything that the other commands need, the phones included,
+          and says for each thing what to do. It builds and changes nothing; adb
+          leaves its server running.
 prepare   builds xLua's native libraries for iOS and Android (or takes them from
           --run ID, a run of native-build.yml, or --artifacts DIR), and makes a
           Unity project per platform in --work. It replaces its own old projects.
@@ -16,6 +20,7 @@ Everything that can be missing ends the command with one line that says what to
 do. --dry-run prints each command without running it and needs nothing.
 """
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -41,6 +46,15 @@ class Problem(Exception):
 
 def say(text):
     print(text, flush=True)
+
+
+class Unsure(Exception):
+    """What doctor cannot tell for certain, and what to look at."""
+
+
+def brew(package):
+    """How to install a program on a Mac that may be new."""
+    return ("" if shutil.which("brew") else "install Homebrew (https://brew.sh), then ") + "brew install " + package
 
 
 class Commands:
@@ -73,14 +87,14 @@ class Commands:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
 
-    def read(self, cmd, timeout=60, dry_value=""):
+    def read(self, cmd, timeout=60, dry_value="", cwd=None):
         """(exit code, output) of a short command."""
         if self.dry:
             self.show(cmd)
             return 0, dry_value
         try:
             r = subprocess.run([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                               timeout=timeout, text=True, errors="replace")
+                               timeout=timeout, text=True, errors="replace", cwd=cwd)
         except subprocess.TimeoutExpired:
             return 1, "%s did not answer in %d seconds" % (Path(str(cmd[0])).name, timeout)
         except OSError as e:
@@ -137,10 +151,11 @@ def unity(a, platforms):
             raise Problem("No Unity editor in %s. Give the folder that holds Unity.app, such as "
                           "/Applications/Unity/Hub/Editor/6000.3.27f2" % home)
     else:
-        found = editors([Path("/Applications/Unity/Hub/Editor"), Path.home() / "Unity/Hub/Editor"])
+        found = editors([a.applications / "Unity/Hub/Editor", Path.home() / "Unity/Hub/Editor"])
         if not found:
-            raise Problem("No Unity editor found in /Applications/Unity/Hub/Editor. Install Unity 6000.3 with Unity Hub, "
-                          "or give its folder with --unity.")
+            raise Problem("No Unity editor found in /Applications/Unity/Hub/Editor. Install Unity Hub (https://unity.com/download), and in it "
+                          "Unity 6000.3 with iOS Build Support and Android Build Support, SDK, NDK and OpenJDK included. "
+                          "An editor in another folder: --unity FOLDER.")
     good = {v: h for v, h in found.items() if version_key(v)[:2] >= [2021, 3]}
     if not good:
         raise Problem("xLua needs Unity 2021.3 or newer; found " + ", ".join(sorted(found)))
@@ -154,6 +169,8 @@ def unity(a, platforms):
         if all((engines(good[version]) / MODULES[p][0]).is_dir() for p in platforms):
             home = good[version]
             exe = home / "Unity.app/Contents/MacOS/Unity"
+            # The folder's name may say more than the version, which goes into the project.
+            version = re.match(r"[\d.]+([a-z]+\d+)?", version).group()
             return version, exe if exe.exists() else home / "Editor/Unity", engines(home)
     names = [MODULES[p][1] for p in platforms if not (engines(good[order[0]]) / MODULES[p][0]).is_dir()]
     raise Problem("Unity %s has no %s. In Unity Hub: Installs, the gear of this version, Add modules.%s"
@@ -174,6 +191,63 @@ UNITY_ERRORS = [
 
 # ---------------------------------------------------------------- prepare
 
+def dotnet(c):
+    """The .NET SDK's program: the one that mise.toml pins, else the one on the PATH."""
+    if os.environ.get("XLUA_DOTNET"):
+        return os.environ["XLUA_DOTNET"]
+    path = ""
+    if shutil.which("mise"):
+        code, text = c.read(["mise", "which", "dotnet"], cwd=REPO)
+        path = text.strip() if code == 0 else ""
+    path = path or shutil.which("dotnet")
+    if not path:
+        first = "" if shutil.which("mise") else brew("mise") + ", then "
+        raise Problem("The .NET SDK is missing: %sin this folder: mise trust && mise install dotnet" % first)
+    if c.read([path, "--version"], cwd=REPO)[0]:
+        raise Problem("%s has no .NET SDK, only a runtime. In this folder: mise trust && mise install dotnet" % path)
+    return path
+
+
+def cmake(c):
+    if not shutil.which("cmake"):
+        raise Problem("cmake is missing: %s. Without it, use the libraries of a GitHub Actions run: phone.py prepare --run ID" % brew("cmake"))
+    found = re.search(r"version (\d+)\.(\d+)[\d.]*", c.read(["cmake", "--version"])[1])
+    if found and (int(found.group(1)), int(found.group(2))) < (3, 22):
+        raise Problem("cmake %s is too old, it needs 3.22: brew upgrade cmake" % found.group()[8:])
+    return found.group() if found else "found"
+
+
+def gh(c):
+    if not shutil.which("gh"):
+        raise Problem("--run needs GitHub's gh program: %s, then gh auth login. "
+                      "Or download the artifacts in the browser, unpack them and use --artifacts DIR." % brew("gh"))
+    return "found"
+
+
+def own_ndk():
+    return any(os.environ.get(k) for k in ["ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"])
+
+
+def ndk(engines):
+    folder = engines / "AndroidPlayer/NDK"
+    if not own_ndk() and not (folder / "build/cmake/android.toolchain.cmake").is_file():
+        raise Problem("No Android NDK. In Unity Hub: Installs, the gear of this version, Add modules, Android SDK & NDK Tools. "
+                      "Or set ANDROID_NDK to an NDK folder.")
+    return "from the environment" if own_ndk() else folder
+
+
+def prepare_needs(a, c, platforms, engines):
+    """[(name, check)] of what prepare needs besides Unity."""
+    needs = []
+    if a.run:
+        needs.append(("gh", lambda: gh(c)))
+    elif not a.artifacts:
+        needs.append(("cmake", lambda: cmake(c)))
+        if "android" in platforms and engines:
+            needs.append(("Android NDK", lambda: ndk(engines)))
+    return needs + [(".NET SDK", lambda: dotnet(c))]
+
+
 def has_luascript(library):
     """Whether the library's build information (xlua_build_info) says that LuaScript is in it."""
     data = library.read_bytes()
@@ -190,9 +264,6 @@ def libraries(a, c, platforms, engines):
         folder = a.artifacts
         if a.run:
             folder = a.work / "artifacts" / a.run
-            if not c.dry and not shutil.which("gh"):
-                raise Problem("--run needs GitHub's gh program: brew install gh, then gh auth login. "
-                              "Or download the artifacts in the browser, unpack them and use --artifacts DIR.")
             for p in platforms:
                 name = "xlua-lua-5.5.1-" + p
                 say("Downloading " + name)
@@ -210,20 +281,12 @@ def libraries(a, c, platforms, engines):
                 raise Problem("No %s below %s. Unpack the artifact xlua-lua-5.5.1-%s there." % (inside[p], folder, p))
             found[p] = files[0]
         return found
-    if not c.dry and not shutil.which("cmake"):
-        raise Problem("cmake is missing: brew install cmake. Without it, use the libraries of a GitHub Actions run: phone.py prepare --run ID")
     for p in platforms:
         env = {"XLUA_BUILD_ROOT": str(a.work / "native"), "XLUA_LUASCRIPT": "ON"}
-        if p == "ios":
-            xcode(c)
-        else:
+        if p == "android":
             env["ANDROID_ABIS"] = "arm64-v8a"
-            if not any(os.environ.get(k) for k in ["ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"]):
-                ndk = engines / "AndroidPlayer/NDK"
-                if not c.dry and not (ndk / "build/cmake/android.toolchain.cmake").is_file():
-                    raise Problem("No Android NDK. In Unity Hub: Installs, the gear of this version, Add modules, Android SDK & NDK Tools. "
-                                  "Or set ANDROID_NDK to an NDK folder.")
-                env["ANDROID_NDK"] = str(ndk)
+            if not own_ndk():
+                env["ANDROID_NDK"] = str(engines / "AndroidPlayer/NDK")
         say("Building xLua's native library for " + p)
         log = a.work / "logs" / ("native-%s.log" % p)
         if c.run([REPO / "build" / ("make_%s_lua55.sh" % p)], log, 1800, env):
@@ -239,6 +302,11 @@ def prepare(a, c):
     version, _, engines = unity(a, platforms)
     say("Unity " + version)
     if not c.dry:
+        # All of it before the first build, so that nothing is missing after minutes of work.
+        for _, check in prepare_needs(a, c, platforms, engines):
+            check()
+        if "ios" in platforms and not a.run and not a.artifacts:
+            xcode(a, c)
         a.work.mkdir(parents=True, exist_ok=True)
     found = libraries(a, c, platforms, engines)
     for p in platforms:
@@ -264,19 +332,29 @@ def prepare(a, c):
 
 # ---------------------------------------------------------------- iPhone
 
-def xcode(c):
+LICENCE = "Xcode's licence is not accepted: sudo xcodebuild -license accept"
+
+
+def xcode(a, c):
+    """Xcode's version."""
     if c.dry:
-        return
+        return ""
+    missing = Problem("Xcode is missing. iOS needs a Mac with Xcode 15 or newer from the App Store. Open it once after the installation.")
     if not shutil.which("xcrun") or not shutil.which("xcodebuild"):
-        raise Problem("Xcode is missing. iOS needs a Mac with Xcode 15 or newer from the App Store.")
+        raise missing
     code, text = c.read(["xcodebuild", "-version"])
     if code:
         if "license" in text:
-            raise Problem("Xcode's licence is not accepted: sudo xcodebuild -license accept")
-        raise Problem("Xcode is not selected: sudo xcode-select -s /Applications/Xcode.app\n" + text.strip())
-    found = re.search(r"Xcode (\d+)", text)
+            raise Problem(LICENCE)
+        # Every Mac has a program xcodebuild, which says "requires Xcode" also where there is no Xcode.
+        installed = sorted(a.applications.glob("Xcode*.app"))
+        if not installed:
+            raise missing
+        raise Problem("Xcode is not selected: sudo xcode-select -s %s\n%s" % (shlex.quote(str(installed[0])), text.strip()))
+    found = re.search(r"Xcode (\d+)[\d.]*", text)
     if found and int(found.group(1)) < 15:
-        raise Problem("Xcode %s is too old: xcrun devicectl needs Xcode 15 or newer." % found.group(1))
+        raise Problem("%s is too old: xcrun devicectl needs Xcode 15 or newer." % found.group())
+    return found.group() if found else text.strip()
 
 
 def team(a, c):
@@ -313,47 +391,56 @@ def choose(devices, wanted, what):
     return devices[0]
 
 
+def devicectl(c, args):
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "out.json"
+        code, text = c.read(["xcrun", "devicectl", *args, "--json-output", file], 120)
+        if not file.is_file():
+            raise Problem(LICENCE if "license" in text else "xcrun devicectl %s failed:\n%s" % (" ".join(args[:2]), text.strip()))
+        return json.loads(file.read_text(encoding="utf-8"))
+
+
+def iphone(a, c):
+    """(id, name) of the connected iPhone."""
+    ready, problems = [], []
+    for d in devicectl(c, ["list", "devices"]).get("result", {}).get("devices", []):
+        hardware, connection, properties = d.get("hardwareProperties", {}), d.get("connectionProperties", {}), d.get("deviceProperties", {})
+        if hardware.get("platform") != "iOS" or hardware.get("reality", "physical") != "physical":
+            continue
+        label = properties.get("name", "") or hardware.get("marketingName", "")
+        udid = hardware.get("udid") or d["identifier"]
+        system = properties.get("osVersionNumber", "")
+        if a.device and a.device not in (udid, label):
+            continue
+        if re.match(r"\d+", system) and int(re.match(r"\d+", system).group()) < 17:
+            problems.append("%s has iOS %s; Xcode's devicectl needs iOS 17 or newer on it." % (label, system))
+        elif connection.get("pairingState") != "paired":
+            problems.append("%s does not trust this Mac. Unlock it, connect it by cable and tap Trust." % label)
+        elif connection.get("tunnelState") == "unavailable":
+            problems.append("%s is known but not connected. Connect it by cable and unlock it." % label)
+        elif properties.get("developerModeStatus") == "disabled":
+            problems.append("%s has Developer Mode off. On the phone: Settings, Privacy & Security, Developer Mode, on; it restarts. "
+                            "If the switch is not there, open Xcode with the phone connected, then open Settings again." % label)
+        else:
+            ready.append((udid, label))
+    if not ready:
+        raise Problem("\n".join(problems) or "No iPhone found. Connect it by cable, unlock it and tap Trust. It needs iOS 17 or newer.")
+    return choose(ready, a.device, "iPhone")
+
+
 class Iphone:
     pages = "16 KB pages: every iPhone has them"
 
     def __init__(self, a, c):
         self.c, self.a = c, a
-        xcode(c)
+        xcode(a, c)
         self.team = team(a, c)
         if c.dry:
             c.show(["xcrun", "devicectl", "list", "devices", "--json-output", "FILE"])
             self.id = "DEVICE-ID"
             return
-        listed = self.json(["list", "devices"])
-        ready, problems = [], []
-        for d in listed.get("result", {}).get("devices", []):
-            hardware, connection, properties = d.get("hardwareProperties", {}), d.get("connectionProperties", {}), d.get("deviceProperties", {})
-            if hardware.get("platform") != "iOS" or hardware.get("reality", "physical") != "physical":
-                continue
-            label = properties.get("name", "") or hardware.get("marketingName", "")
-            udid = hardware.get("udid") or d["identifier"]
-            if a.device and a.device not in (udid, label):
-                continue
-            if connection.get("pairingState") != "paired":
-                problems.append("%s does not trust this Mac. Unlock it, connect it by cable and tap Trust." % label)
-            elif connection.get("tunnelState") == "unavailable":
-                problems.append("%s is known but not connected. Connect it by cable and unlock it." % label)
-            elif properties.get("developerModeStatus") == "disabled":
-                problems.append("%s has Developer Mode off. On the phone: Settings, Privacy & Security, Developer Mode, on; it restarts." % label)
-            else:
-                ready.append((udid, label))
-        if not ready:
-            raise Problem("\n".join(problems) or "No iPhone found. Connect it by cable, unlock it and tap Trust.")
-        self.id, self.label = choose(ready, a.device, "iPhone")
+        self.id, self.label = iphone(a, c)
         say("iPhone: " + self.label)
-
-    def json(self, args):
-        with tempfile.TemporaryDirectory() as folder:
-            file = Path(folder) / "out.json"
-            code, text = self.c.read(["xcrun", "devicectl", *args, "--json-output", file], 120)
-            if not file.is_file():
-                raise Problem("xcrun devicectl %s failed:\n%s" % (" ".join(args[:2]), text.strip()))
-            return json.loads(file.read_text(encoding="utf-8"))
 
     def app_id(self, level):
         # An identifier belongs to the first team that registers it, so the team is a part of it.
@@ -363,7 +450,7 @@ class Iphone:
 
     def install(self, level, out):
         derived, log = out / "DerivedData", self.a.work / "logs" / ("xcodebuild-%s.log" % level.lower())
-        say("Compiling and signing with Xcode")
+        say("Compiling and signing with Xcode. If the Mac asks for a password for codesign, type the one of your Mac account and choose Always Allow.")
         if self.c.run(["xcodebuild", "-project", out / self.built / "Unity-iPhone.xcodeproj", "-scheme", "Unity-iPhone", "-configuration", "Release",
                        "-destination", "id=" + self.id, "-derivedDataPath", derived, "-allowProvisioningUpdates", "CODE_SIGN_STYLE=Automatic",
                        "DEVELOPMENT_TEAM=" + self.team, "build"], log, 3600):
@@ -401,7 +488,7 @@ class Iphone:
         if code == 0:
             return None
         if re.search(r"explicitly trusted|invalid code signature|Security", text):
-            return "On the phone: Settings, General, VPN & Device Management, your Apple ID, Trust."
+            return "On the phone: Settings, General, VPN & Device Management, your Apple ID, Trust. The phone needs the internet for it."
         if re.search(r"[Ll]ocked", text):
             return "Unlock the phone."
         return "The app does not start. Unlock the phone, or open the app by hand. devicectl says: " + text.strip()[-600:]
@@ -409,7 +496,7 @@ class Iphone:
     def alive(self, app):
         """Whether the app's process exists, or None when devicectl does not say."""
         try:
-            running = self.json(["device", "info", "processes", "--device", self.id])["result"]["runningProcesses"]
+            running = devicectl(self.c, ["device", "info", "processes", "--device", self.id])["result"]["runningProcesses"]
         except (Problem, KeyError, ValueError):
             return None
         return any("/%s/" % self.bundle in urllib.parse.unquote(p.get("executable", "")) for p in running)
@@ -424,45 +511,56 @@ class Iphone:
 
 # ---------------------------------------------------------------- Android
 
+def find_adb(c, engines):
+    adb = engines / "AndroidPlayer/SDK/platform-tools/adb"
+    home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    choices = [adb] + ([Path(home) / "platform-tools/adb"] if home else []) + ([Path(shutil.which("adb"))] if shutil.which("adb") else [])
+    found = adb if c.dry else next((f for f in choices if f.is_file()), None)
+    if found is None:
+        raise Problem("No adb. In Unity Hub: Installs, the gear of this version, Add modules, Android SDK & NDK Tools. "
+                      "Or: " + brew("--cask android-platform-tools"))
+    return found
+
+
+def android_phone(a, c, adb):
+    """(id, model, API level) of the connected Android phone."""
+    code, text = c.read([adb, "devices", "-l"])
+    if c.dry:
+        return "SERIAL", "", ""
+    ready, problems = [], []
+    for line in text.splitlines():
+        m = re.match(r"(\S+)\s+(device|unauthorized|offline|no permissions)\b(.*)", line)
+        if not m or a.device and a.device != m.group(1):
+            continue
+        model = re.search(r"model:(\S+)", m.group(3))
+        if m.group(2) == "device":
+            ready.append((m.group(1), model.group(1) if model else ""))
+        elif m.group(2) == "unauthorized":
+            problems.append("%s does not trust this Mac. Unlock it and tap Allow for USB debugging." % m.group(1))
+        else:
+            problems.append("%s is %s. Disconnect the cable and connect it again." % (m.group(1), m.group(2)))
+    if not ready:
+        raise Problem("\n".join(problems) or "No Android phone found. On the phone: Settings, About phone, tap Build number 7 times; then "
+                      "Developer options, USB debugging, on. Connect it by cable and tap Allow. A cable that only charges does not work."
+                      + ("" if code == 0 else "\nadb says: " + text.strip()))
+    serial, model = choose(ready, a.device, "Android phone")
+    abis, sdk = (c.read([adb, "-s", serial, "shell", "getprop", p])[1].strip() for p in ["ro.product.cpu.abilist", "ro.build.version.sdk"])
+    if "arm64-v8a" not in abis:
+        raise Problem("%s has no arm64-v8a processor mode (it has %s)." % (model, abis))
+    if sdk.isdigit() and int(sdk) < 26:
+        raise Problem("%s has Android API %s; this app needs 26 (Android 8) or newer." % (model, sdk))
+    return serial, model, sdk
+
+
 class Android:
     pages = ""
 
     def __init__(self, a, c, engines):
         self.c, self.a = c, a
-        adb = engines / "AndroidPlayer/SDK/platform-tools/adb"
-        home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-        choices = [adb] + ([Path(home) / "platform-tools/adb"] if home else []) + ([Path(shutil.which("adb"))] if shutil.which("adb") else [])
-        self.adb = adb if c.dry else next((f for f in choices if f.is_file()), None)
-        if self.adb is None:
-            raise Problem("No adb. In Unity Hub: Installs, the gear of this version, Add modules, Android SDK & NDK Tools. "
-                          "Or: brew install --cask android-platform-tools")
-        code, text = c.read([self.adb, "devices", "-l"])
-        if c.dry:
-            self.id = "SERIAL"
-            return
-        ready, problems = [], []
-        for line in text.splitlines():
-            m = re.match(r"(\S+)\s+(device|unauthorized|offline|no permissions)\b(.*)", line)
-            if not m or a.device and a.device != m.group(1):
-                continue
-            model = re.search(r"model:(\S+)", m.group(3))
-            if m.group(2) == "device":
-                ready.append((m.group(1), model.group(1) if model else ""))
-            elif m.group(2) == "unauthorized":
-                problems.append("%s does not trust this Mac. Unlock it and tap Allow for USB debugging." % m.group(1))
-            else:
-                problems.append("%s is %s. Disconnect the cable and connect it again." % (m.group(1), m.group(2)))
-        if not ready:
-            raise Problem("\n".join(problems) or "No Android phone found. On the phone: Settings, About phone, tap Build number 7 times; then "
-                          "Developer options, USB debugging, on. Connect it by cable and tap Allow."
-                          + ("" if code == 0 else "\nadb says: " + text.strip()))
-        self.id, model = choose(ready, a.device, "Android phone")
-        abis, sdk = (self.shell("getprop", p).strip() for p in ["ro.product.cpu.abilist", "ro.build.version.sdk"])
-        if "arm64-v8a" not in abis:
-            raise Problem("%s has no arm64-v8a processor mode (it has %s)." % (model, abis))
-        if sdk.isdigit() and int(sdk) < 26:
-            raise Problem("%s has Android API %s; this app needs 26 (Android 8) or newer." % (model, sdk))
-        say("Android phone: %s, API %s" % (model, sdk))
+        self.adb = find_adb(c, engines)
+        self.id, model, sdk = android_phone(a, c, self.adb)
+        if not c.dry:
+            say("Android phone: %s, API %s" % (model, sdk))
 
     def shell(self, *args, timeout=60):
         return self.c.read([self.adb, "-s", self.id, "shell", *args], timeout)[1]
@@ -603,12 +701,103 @@ def build_and_run(a, c, platform):
     return 1 if failed else 0
 
 
+# ---------------------------------------------------------------- doctor
+
+def licence():
+    # Where Unity's manual says that its licence files are; a floating licence of a company may be elsewhere.
+    files = sorted((Path.home() / "Library/Unity/licenses").glob("*.xml")) + [Path("/Library/Application Support/Unity/Unity_lic.ulf")]
+    found = next((f for f in files if f.is_file()), None)
+    if not found:
+        raise Unsure("no licence file found. Open Unity Hub, sign in, and look at Settings, Licenses; a free Personal licence works.")
+    return "%s (whether it is still valid shows in the first build)" % found
+
+
+def first_launch(c):
+    if c.read(["xcodebuild", "-checkFirstLaunchStatus"])[0]:
+        raise Unsure("Xcode may not have finished its first start. Open Xcode once and let it install what it asks for, or: "
+                     "sudo xcodebuild -runFirstLaunch")
+    return "done"
+
+
+def ios_sdk(c):
+    code, text = c.read(["xcodebuild", "-showsdks"])
+    found = re.search(r"-sdk iphoneos([\d.]+)", text)
+    if not found:
+        raise Problem("Xcode has no iOS platform: xcodebuild -downloadPlatform iOS")
+    return "iOS " + found.group(1)
+
+
+def android_tools(engines):
+    missing = [n for n in ["SDK", "NDK", "OpenJDK"] if not (engines / "AndroidPlayer" / n).is_dir()]
+    if missing:
+        raise Problem("Unity's folder has no %s. In Unity Hub: Installs, the gear of this version, Add modules, Android SDK & NDK Tools and OpenJDK. "
+                      "Only if Unity's Settings, External Tools name others, go on without." % " and no ".join(missing))
+    return "SDK, NDK and OpenJDK"
+
+
+def disk(a):
+    folder = next(f for f in [a.work, *a.work.parents] if f.is_dir())
+    free = shutil.disk_usage(folder).free / 1e9
+    if free < 20:
+        raise Unsure("%.0f GB free at %s. Two Unity projects and four builds may need more than that (nobody has measured it)." % (free, folder))
+    return "%.0f GB free" % free
+
+
+def doctor(a, c):
+    """One line per thing that the other commands need, in the order in which they would miss it."""
+    platforms = [a.only] if a.only else ["ios", "android"]
+    count = {"OK": 0, "LOOK": 0, "FIX": 0}
+
+    def check(name, look):
+        try:
+            state, value, text = "OK", look(), None
+        except Unsure as e:
+            state, value, text = "LOOK", None, str(e)
+        except Problem as e:
+            state, value, text = "FIX", None, str(e)
+        count[state] += 1
+        shown = value[0] if isinstance(value, tuple) else value
+        say("%-5s %s: %s" % (state, name, " ".join((text or str(shown)).split())))
+        return value
+
+    editor = check("Unity", lambda: unity(a, platforms))
+    engines = editor[2] if editor else None
+    check("Unity licence", licence)
+    for name, look in prepare_needs(a, c, platforms, engines):
+        check(name, look)
+    if "ios" in platforms:
+        if check("Xcode", lambda: xcode(a, c)):
+            check("Xcode's first start", lambda: first_launch(c))
+            check("Xcode's iOS platform", lambda: ios_sdk(c))
+            check("Signing team", lambda: team(a, c))
+            check("iPhone", lambda: iphone(a, c)[1])
+        else:
+            say("      Signing team, iPhone: not looked at, they need Xcode")
+    if "android" in platforms:
+        if engines:
+            check("Unity's Android tools", lambda: android_tools(engines))
+        # Without Unity, an adb on the PATH can still look for the phone.
+        adb = check("adb", lambda: find_adb(c, engines or a.applications))
+        if adb:
+            check("Android phone", lambda: "%s, API %s" % android_phone(a, c, adb)[1:])
+        else:
+            say("      Android phone: not looked at, it needs adb")
+    check("Disk", lambda: disk(a))
+    if count["FIX"]:
+        say("\nDOCTOR: %d to fix, from the top. Then run phone.py doctor again." % count["FIX"])
+        return 2
+    prepared = all((a.work / p / "phone.json").is_file() for p in platforms)
+    say("\nDOCTOR: nothing to fix%s. Next: phone.py %s" % (
+        ", %d to look at" % count["LOOK"] if count["LOOK"] else "", " and phone.py ".join(platforms) if prepared else "prepare" + (" --only " + a.only if a.only else "")))
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["prepare", "ios", "android"])
+    p.add_argument("command", choices=["doctor", "prepare", "ios", "android"])
     p.add_argument("--work", type=Path, default=REPO.parent / "xlua-phone", help="the working folder (default: xlua-phone next to the repository)")
     p.add_argument("--unity", type=Path, help="the editor's folder (default: the newest in Unity Hub's folder, 6000.3 first)")
-    p.add_argument("--only", choices=["ios", "android"], help="prepare: one platform")
+    p.add_argument("--only", choices=["ios", "android"], help="doctor and prepare: one platform")
     p.add_argument("--run", help="prepare: the id of a run of native-build.yml whose libraries to use")
     p.add_argument("--artifacts", type=Path, help="prepare: a folder with the unpacked artifacts of such a run")
     p.add_argument("--team", help="ios: the signing team's id (default: the one in the keychain)")
@@ -618,18 +807,26 @@ def main():
     p.add_argument("--wait", type=float, default=15, help="minutes to wait for one app's result")
     p.add_argument("--stall", type=float, default=45, help=argparse.SUPPRESS)
     p.add_argument("--poll", type=float, default=3, help=argparse.SUPPRESS)
+    p.add_argument("--applications", type=Path, default=Path("/Applications"), help=argparse.SUPPRESS)
     p.add_argument("--dry-run", action="store_true", help="print each command, run nothing")
     a = p.parse_args()
+    if a.command == "doctor" and a.dry_run:
+        p.error("doctor builds, installs and changes nothing; it has no --dry-run")
     a.work = a.work.resolve()
     a.stripping = a.stripping or ["High", "Medium"]
     c = Commands(a.dry_run)
     try:
+        if a.command == "doctor":
+            return doctor(a, c)
         if a.command == "prepare":
             prepare(a, c)
             return 0
         return build_and_run(a, c, a.command)
     except Problem as e:
         say("\nPROBLEM: " + str(e))
+        return 2
+    except OSError as e:
+        say("\nPROBLEM: %s. %s" % (e, "Make room on the disk and run this again." if e.errno == errno.ENOSPC else "Send this line."))
         return 2
 
 
