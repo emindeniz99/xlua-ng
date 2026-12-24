@@ -928,13 +928,26 @@ static int plain_field(lua_State *L, field_table *t, field_name *name, TValue *v
 	return 0;
 }
 
+/* Puts t into the top slot of the stack. A path needs it: making its next name can start
+ * an emergency collection (an allocation that the system refused), which frees a table
+ * that only a weak table on the way holds. */
+static void hold_table(lua_State *L, field_table *t) {
+#if defined(USING_LUAJIT)
+	settabV(L, L->top - 1, t);
+#elif LUA_VERSION_NUM >= 504
+	sethvalue(L, s2v(running_top(L) - 1), t);
+#else
+	sethvalue(L, running_top(L) - 1, t);
+#endif
+}
+
 /* The name of the len characters at key, or NULL. It is on no stack: the caller uses it
  * before anything can collect garbage. */
 static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int path) {
 	char bytes[FIELD_KEY];
 	unsigned int all = 0;
 	int i, nul = 0;
-	if (len > FIELD_KEY) {
+	if (len < 0 || len > FIELD_KEY) {
 		return NULL;
 	}
 	for (i = 0; i < len; i++) {
@@ -947,9 +960,12 @@ static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int
 }
 
 /* Goes along the names of a path up to its last one, *key and *len. Returns 1 with the
- * table that has it, 0 when a value on the way is no table, or OTHER_WAY. */
+ * table that has it, also on the top of the stack, 0 when a value on the way is no table,
+ * or OTHER_WAY, both with nothing pushed. */
 XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t **key, int *len) {
 	int i = 0;
+	lua_pushnil(L);
+	hold_table(L, *t);
 	while (i < *len) {
 		TValue value;
 		field_name *name;
@@ -959,12 +975,15 @@ XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t
 		}
 		name = field_name_of(L, *key, i, 1);
 		if (name == NULL || !plain_field(L, *t, name, &value)) {
+			lua_pop(L, 1);
 			return OTHER_WAY;
 		}
 		*t = field_table_of(&value);
 		if (*t == NULL) {
+			lua_pop(L, 1);
 			return 0;
 		}
+		hold_table(L, *t);
 		*key += i + 1;
 		*len -= i + 1;
 		i = 0;
@@ -997,7 +1016,11 @@ LUA_API int xlua_ref_getfield(lua_State *L, int ref, const uint16_t *key, int le
 #endif
 	} else {
 		field_name *name = field_name_of(L, key, len, path);
-		if (name == NULL || !plain_field(L, t, name, &found)) {
+		const int plain = name != NULL && plain_field(L, t, name, &found);
+		if (path) {
+			lua_pop(L, 1); /* walk_path's; nothing collects before found is used or pushed */
+		}
+		if (!plain) {
 			return OTHER_WAY;
 		}
 	}
@@ -1049,7 +1072,14 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 	TValue v;
 	memcpy(&number, &value, sizeof number);
 	memset(&v, 0, sizeof v);
-	if (t == NULL || (path && walk_path(L, &t, &key, &len) != 1) || (name = field_name_of(L, key, len, path)) == NULL) {
+	if (t == NULL || (path && walk_path(L, &t, &key, &len) != 1)) {
+		return 0;
+	}
+	name = field_name_of(L, key, len, path);
+	if (path) {
+		lua_pop(L, 1); /* walk_path's; nothing below collects */
+	}
+	if (name == NULL) {
 		return 0;
 	}
 #if defined(USING_LUAJIT)

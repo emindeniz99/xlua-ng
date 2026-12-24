@@ -2175,6 +2175,39 @@ number, word = 5, "a string"
     run(state, "plain, class, object, middle, computed, through, bare, cycle, short, holder, number, word, calls = nil")
 
 
+def check_ref_path_weak(state):
+    """A path of xlua_ref_getfield and xlua_ref_setfield through a table that only a weak table
+    holds: making the next name can start an emergency collection, which freed that table
+    while the path was at it. Only an allocation that the system refuses does this."""
+    if is_luajit(state):
+        return
+    hooked = HookedState()
+    with hooked as L:
+        value, valid, U16 = C.c_int64(), C.c_int(), C.POINTER(C.c_uint16)
+        lib.luaL_ref.argtypes = [P, C.c_int]
+        lib.xlua_ref_getfield.argtypes = [P, C.c_int, U16, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_int64), C.POINTER(C.c_int)]
+        lib.xlua_ref_setfield.argtypes = [P, C.c_int, U16, C.c_int, C.c_int, C.c_int, C.c_int64]
+        for i, conv in enumerate((1, 0, -1, None)):
+            # The names are new, so that Lua allocates them; the last one is absent.
+            path = "weak.new_name_%d" % i
+            key = (C.c_uint16 * len(path))(*path.encode())
+            push_results(L, "return setmetatable({}, {__mode = 'v'})", 1)
+            ref = lib.luaL_ref(L, REGISTRY)
+            run(L, "collectgarbage() collectgarbage()")
+            lib.xlua_rawgeti(L, REGISTRY, ref)
+            lib.lua_setglobal(L, b"holder")
+            run(L, "holder.weak = {seen = 1} holder = nil")
+            hooked.countdown, hooked.left, hooked.refused = 1, 1, 0
+            if conv is None:
+                assert lib.xlua_ref_setfield(L, ref, key, len(path), 1, 1, 7) == 0
+            else:
+                assert lib.xlua_ref_getfield(L, ref, key, len(path), 1, conv, C.byref(value), C.byref(valid)) == 0
+                lib.lua_settop(L, lib.lua_gettop(L) - (conv == 0))
+            assert hooked.refused == 1 and lib.lua_gettop(L) == 0
+            # A length that no string has.
+            assert lib.xlua_ref_getfield(L, ref, key, -1, 0, 1, C.byref(value), C.byref(valid)) == -2
+
+
 def check_call_values(state):
     """The native calls that do the steps of a call between C# and Lua at once
     (2026-12-24): xlua_to_values (self and number or boolean arguments), xlua_method_prepare,
@@ -5915,7 +5948,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_path_weak", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
