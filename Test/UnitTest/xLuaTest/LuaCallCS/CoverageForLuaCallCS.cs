@@ -3803,7 +3803,7 @@ namespace Coverage
     }
 
     // Like UnityEngine.RaycastHit: no public field, and properties without a
-    // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.PackBytes).
+    // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.StructBytes).
     [GCOptimize]
     [LuaCallCSharp]
     public struct RayHit

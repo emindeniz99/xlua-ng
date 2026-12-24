@@ -2086,7 +2086,7 @@ namespace Game
             Same(new[] { "Engine.Color32", "Engine.Ray", "Engine.Vec", "Game.Empty", "Game.One" }, values(false), "packed structs");
             Same(new[] { "Engine.Auto", "Engine.Half", "Engine.Secret", "Game.Level", "Game.Outer", "Game.Two", "System.DateTime", "System.TimeSpan" }, values(true), "structs as bytes");
             string pack = run.Source(Emitter.PackFile);
-            Assert.Equal(8, Count(pack, "BindingApi.PackBytes(buff, ref field)"), "copies");
+            Assert.Equal(8, Count(pack, ">.Pack(buff, ref field)"), "copies");
             Assert.True(pack.Contains("TableToStruct(translator, L, idx, typeof(global::System.DateTime))") && !pack.Contains("TableToStruct(translator, L, idx, typeof(global::Engine.Secret))"),
                 "a table fills Secret in generated code, and DateTime as without [GCOptimize]");
             Assert.Diagnostics(run, "XLSG010:Warning", "XLSG010:Warning");

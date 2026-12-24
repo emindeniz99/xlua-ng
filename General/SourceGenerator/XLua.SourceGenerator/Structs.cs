@@ -41,7 +41,7 @@ namespace XLua.SourceGenerator
         public List<StructField> Fields;
         public List<List<StructField>> Groups;   // float fields packed together, or null
         public bool IsRoot;          // configured (not only a nested field type): has the table reader
-        public bool Bytes;           // copied as a block of bytes (BindingApi.PackBytes): Size is -1, but it is pushed as a packed one
+        public bool Bytes;           // copied as a block of bytes (BindingApi.StructBytes): Size is -1, but it is pushed as a packed one
         public string FromTable;     // with Bytes: why generated code cannot fill it from a table, or null
         public bool Own;             // configured by this assembly (or a [LuaCallCSharp] enum): always written and registered
     }
@@ -456,7 +456,7 @@ namespace XLua.SourceGenerator
             foreach (var s in gc) s.Own = cfg.Own.Contains(s.Clr);
             foreach (var s in enums) s.Own = true;
             var all = new List<StructType>();
-            bool canCopyBytes = !compilation.GetTypeByMetadataName("XLua.Binding.BindingApi").GetMembers("PackBytes").IsEmpty;
+            bool canCopyBytes = !compilation.GetTypeByMetadataName("XLua.Binding.BindingApi").GetTypeMembers("StructBytes").IsEmpty;
             var seen = new HashSet<string>();
             foreach (var s in gc.Concat(enums))
             {
@@ -662,7 +662,7 @@ namespace XLua.SourceGenerator
             }
             else
             {
-                w.Line("global::System.IntPtr buff = " + LuaAPI + ".xlua_pushstruct(L, " + (s.Bytes ? Api + ".BytesOf<" + cs + ">()" : s.Size.ToString()) + ", type_id);");
+                w.Line("global::System.IntPtr buff = " + LuaAPI + ".xlua_pushstruct(L, " + (s.Bytes ? Api + ".StructBytes<" + cs + ">.Size" : s.Size.ToString()) + ", type_id);");
                 w.Open("if (!" + pack + ".Pack(buff, 0, " + value + "))");
                 w.Line("throw " + Api + ".StructPackFailed(" + name + ", val, true);");
                 w.Close();
@@ -867,11 +867,11 @@ namespace XLua.SourceGenerator
                 {
                     w.Line();
                     w.Open("internal static bool Pack(global::System.IntPtr buff, int offset, " + cs + " field)");
-                    w.Line("return " + Api + ".PackBytes(buff, ref field);");
+                    w.Line("return " + Api + ".StructBytes<" + cs + ">.Pack(buff, ref field);");
                     w.Close();
                     w.Line();
                     w.Open("internal static bool UnPack(global::System.IntPtr buff, int offset, out " + cs + " field)");
-                    w.Line("return " + Api + ".UnPackBytes(buff, out field);");
+                    w.Line("return " + Api + ".StructBytes<" + cs + ">.UnPack(buff, out field);");
                     w.Close();
                     continue;
                 }

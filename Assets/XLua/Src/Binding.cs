@@ -61,9 +61,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Reflection;
-#if XLUA_GENERAL
-using System.Runtime.InteropServices;
-#else
+#if !XLUA_GENERAL
 using Unity.Collections.LowLevel.Unsafe;
 #endif
 
@@ -545,66 +543,68 @@ namespace XLua.Binding
         // as UnityEngine.RaycastHit, goes to Lua as the bytes that this process
         // keeps it in. Nothing about the layout is decided when the code is
         // generated, so the Editor's cannot be mistaken for a player's.
-        static class StructBytes<T> where T : struct
-        {
-            internal static readonly int Size = check();
-
-            static int check()
-            {
-#if XLUA_GENERAL
-                return MemoryMarshal.AsBytes(new Span<T>(new T[1])).Length; // throws when T has a reference inside
+        // mcs, Mono's old compiler, knows no "unmanaged" constraint, but Mono has
+        // Span<T>; the .NET Framework has no Span<T>.
+#if __MonoCS__
+        public static unsafe class StructBytes<T> where T : struct
 #else
-                // Lua aligns the block to 8 bytes. That T has no reference inside is
-                // the compiler's own answer (ITypeSymbol.IsUnmanagedType).
+        public static unsafe class StructBytes<T> where T : unmanaged
+#endif
+        {
+            public static readonly uint Size = check();
+
+            static uint check()
+            {
+#if !XLUA_GENERAL
+                // Lua aligns the block to 8 bytes.
                 if (UnsafeUtility.AlignOf<T>() > 8)
                 {
                     throw new InvalidOperationException(typeof(T) + " cannot be copied to Lua: it needs more than 8 bytes of alignment. Leave out its [GCOptimize]");
                 }
-                return UnsafeUtility.SizeOf<T>();
+#endif
+#if __MonoCS__
+                return (uint)System.Runtime.InteropServices.MemoryMarshal.AsBytes(new Span<T>(new T[1])).Length;
+#else
+                return (uint)sizeof(T);
 #endif
             }
-        }
 
-        public static uint BytesOf<T>() where T : struct
-        {
-            return (uint)StructBytes<T>.Size;
-        }
-
-        // The data of a block that holds a T, else null. The block is build/xlua.c's
-        // CSharpStruct: -1, the length of the data, the data.
-        static unsafe byte* bytesOf<T>(IntPtr buff) where T : struct
-        {
-            byte* block = (byte*)buff;
-            return block != null && *(int*)block == -1 && *(uint*)(block + 4) == (uint)StructBytes<T>.Size ? block + 8 : null;
-        }
-
-        public static unsafe bool PackBytes<T>(IntPtr buff, ref T value) where T : struct
-        {
-            byte* data = bytesOf<T>(buff);
-            if (data == null) return false;
-#if XLUA_GENERAL
-            Span<T> block = MemoryMarshal.Cast<byte, T>(new Span<byte>(data, StructBytes<T>.Size));
-            block[0] = value;
-#else
-            UnsafeUtility.CopyStructureToPtr(ref value, data);
-#endif
-            return true;
-        }
-
-        public static unsafe bool UnPackBytes<T>(IntPtr buff, out T value) where T : struct
-        {
-            byte* data = bytesOf<T>(buff);
-            if (data == null)
+            // The data of a block that holds a T, else null. The block is build/xlua.c's
+            // CSharpStruct: -1, the length of the data, the data.
+            static byte* dataOf(IntPtr buff)
             {
-                value = default(T);
-                return false;
+                byte* block = (byte*)buff;
+                return block != null && *(int*)block == -1 && *(uint*)(block + 4) == Size ? block + 8 : null;
             }
-#if XLUA_GENERAL
-            value = MemoryMarshal.Read<T>(new ReadOnlySpan<byte>(data, StructBytes<T>.Size));
+
+            public static bool Pack(IntPtr buff, ref T value)
+            {
+                byte* data = dataOf(buff);
+                if (data == null) return false;
+#if __MonoCS__
+                Span<T> block = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, T>(new Span<byte>(data, (int)Size));
+                block[0] = value;
 #else
-            UnsafeUtility.CopyPtrToStructure(data, out value);
+                *(T*)data = value;
 #endif
-            return true;
+                return true;
+            }
+
+            public static bool UnPack(IntPtr buff, out T value)
+            {
+                byte* data = dataOf(buff);
+                if (data == null)
+                {
+                    value = default(T);
+                    return false;
+                }
+#if __MonoCS__
+                value = System.Runtime.InteropServices.MemoryMarshal.Read<T>(new ReadOnlySpan<byte>(data, (int)Size));
+#else
+                value = *(T*)data;
+#endif
+                return true;
+            }
         }
 
         // A Lua table for such a struct that generated code cannot fill: as for
