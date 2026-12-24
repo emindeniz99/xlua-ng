@@ -928,8 +928,15 @@ def check_struct_bounds(state):
     C.memset(liar + 8, 0, 4)
     lib.xlua_rawgeti(state, REGISTRY, meta)
     lib.lua_setmetatable(state, -2)
-    assert lib.xlua_tostructbuffer(state, -1, 5) is None
+    lib.xlua_tostruct.argtypes, lib.xlua_tostruct.restype = [P, C.c_int, C.c_int], P
+    assert lib.xlua_tostructbuffer(state, -1, 5) is None and lib.xlua_tostruct(state, -1, 5) is None
     lib.lua_setglobal(state, b"liar")
+    # Shorter than the header: xlua_tostruct gave the address behind the block.
+    push_userdata(state, 2)
+    lib.xlua_rawgeti(state, REGISTRY, meta)
+    lib.lua_setmetatable(state, -2)
+    assert lib.xlua_tostruct(state, -1, 5) is None
+    lib.lua_settop(state, 0)
     # A 24-byte block whose header says only 4 bytes follow: the header limits the fields.
     roomy = push_userdata(state, 24)
     C.memset(roomy, 0, 24)
