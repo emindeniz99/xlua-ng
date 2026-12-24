@@ -106,6 +106,7 @@ namespace CSObjectWrapEditor
 #if !XLUA_GENERAL
             checkAsmdefReferences(problems);
             checkLuaResources(problems);
+            problems.AddRange(XLua.TargetPluginCheck.Problems());
 #endif
             if (hotfixEnabled)
             {

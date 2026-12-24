@@ -106,10 +106,14 @@ mistakes, four faults of the setup and the
 
 Left alone, since the error in the game already names the remedy: `[Hotfix]`
 without `HOTFIX_ENABLE`, and a delegate without `[CSharpCallLua]`. Two limits
-remain. Unity does not run new Editor code while scripts have compile errors, so in
+remained. Unity does not run new Editor code while scripts have compile errors, so in
 an upgrade the menu cannot help with `Assets/XLua/Gen` before the project
-compiles [U]. And it looks at the Editor's library only: one that is missing for
-the phone is not named.
+compiles [U]. And it looked at the Editor's library only. Since the same day it also
+reads Unity's list of plugins for the active build target, and warns when no plugin
+with `xlua` in its file name is enabled for it, when the player has ARM64 or ARMv7
+and no library is set to that CPU, and when a 64-bit Android library is not
+aligned to 16 KB. The build itself does not check this. **No Unity Editor has run
+any of the checks in this section** [U]: Unity's calls were stand-ins.
 
 ## Found on the way
 

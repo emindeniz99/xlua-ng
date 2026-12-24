@@ -971,6 +971,8 @@ alike:
   or `.lua.bytes` from there), says what is wrong with a missing or wrong
   native library in the words of `new LuaEnv()`, and reports a list whose code
   throws where it used to stop with that exception.
+  It also warns when the active build target has no xlua library, and on
+  Android when one lacks a CPU of the player or the 16 KB alignment.
 - **LuaCATS** definitions are generated for LuaLS; see
   [LuaCATS.md](../Assets/XLua/Doc/LuaCATS.md).
 - **XLua/Project Layout** is new: Use Assembly-CSharp (no asmdefs) and Use
