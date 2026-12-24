@@ -560,6 +560,27 @@ namespace XLua.SourceGenerator
                 && m.MethodKind != MethodKind.Destructor && !IsStaticVirtual(m));
         }
 
+        // Utils.InheritedOverloads: the public methods that the base classes add
+        // to the overloads of the names the type declares, nearest base first.
+        // The method table of a type hides those of its base classes, while C#
+        // sees an override as no new member and an inherited overload next to
+        // the declared ones. Not those that the type or a nearer base
+        // redeclares with the same parameters.
+        static List<IMethodSymbol> InheritedOverloads(INamedTypeSymbol type)
+        {
+            var found = new List<IMethodSymbol>();
+            if (IsInterface(type) || type.BaseType == null) return found;
+            var names = new HashSet<string>(DeclaredMethods(type).Where(m => !IsSpecialName(m) && m.CanBeReferencedByName).Select(m => m.Name));
+            if (names.Count == 0) return found;
+            Func<IMethodSymbol, string> key = m => m.Name + "`" + m.Arity + "," + string.Join(",", m.Parameters.Select(ParameterTypeName));
+            var taken = new HashSet<string>(type.GetMembers().OfType<IMethodSymbol>().Where(m => names.Contains(m.Name)).Select(key), StringComparer.Ordinal);
+            for (var parent = type.BaseType; parent != null; parent = parent.BaseType)
+            {
+                found.AddRange(DeclaredMethods(parent).Where(m => !IsSpecialName(m) && names.Contains(m.Name) && taken.Add(key(m))));
+            }
+            return found;
+        }
+
         // A static abstract or static virtual interface member (C# 11), which C#
         // reaches through a type parameter only.
         static bool IsStaticVirtual(ISymbol s)
@@ -720,12 +741,16 @@ namespace XLua.SourceGenerator
             var extensionMethods = IsInterface(type) ? new List<IMethodSymbol>() : ExtensionMethodsOf(type);
             var extensionSet = new HashSet<IMethodSymbol>(extensionMethods, SymbolEqualityComparer.Default);
 
+            var inheritedMethods = InheritedOverloads(type);
+            var inherited = new HashSet<IMethodSymbol>(inheritedMethods, SymbolEqualityComparer.Default);
+
             var candidates = DeclaredMethods(type)
                 .Where(m => !m.IsExtensionMethod || IsInterface(m.Parameters[0].Type))
                 .Where(m => !IsSpecialName(m)
                     || (((m.Name == "get_Item" && m.Parameters.Length == 1) || (m.Name == "set_Item" && m.Parameters.Length == 2))
                         && AcceptsString(m.Parameters[0].Type)))
                 .Where(m => IsSpecialName(m) || m.CanBeReferencedByName)
+                .Concat(inheritedMethods)
                 .Concat(extensionMethods)
                 .ToList();
             var fallbackMethods = new List<IMethodSymbol>();
@@ -746,7 +771,7 @@ namespace XLua.SourceGenerator
                 if (IsMethodBlackListed(m) || IsObsolete(m))
                 {
                     // Only the compiler cannot call it: reflection can (section 5.5).
-                    if (!IsObsolete(m) && !IsMethodExcluded(m) && !extensionSet.Contains(m) && m.MethodKind == MethodKind.Ordinary
+                    if (!inherited.Contains(m) && !IsObsolete(m) && !IsMethodExcluded(m) && !extensionSet.Contains(m) && m.MethodKind == MethodKind.Ordinary
                         && (!m.IsGenericMethod || IsSupportedGenericMethod(m)))
                         fallbackMethods.Add(m);
                     continue;
@@ -762,6 +787,8 @@ namespace XLua.SourceGenerator
                 bool isStatic = m.IsStatic && (!m.IsExtensionMethod || IsInterface(m.Parameters[0].Type));
                 string key = m.Name + (isStatic ? "_xlua_st_" : "");
                 var group = info.Methods.FirstOrDefault(g => g.Key == key);
+                // Without a declared overload that is bound, Lua finds the base class's method table.
+                if (group == null && inherited.Contains(m)) continue;
                 if (group == null)
                 {
                     group = new MethodGroup { Key = key, Name = m.Name, IsStatic = isStatic };

@@ -11,6 +11,10 @@ C# has, or the generator says why not: the script also checks the diagnostics.
 Generated code compiles with warnings as errors. The unit tests of the
 generator (Tools/build_source_generator.py --test) cover the same rules with
 C# 9 and the compiler of Unity 2021.3.
+
+Each build also runs the cases of Test/Native/BridgeRegression that depend on
+the wrappers (BRIDGE_CASES), which bridge_regression.py runs without the
+generator: the overloads a class inherits, and exceptions whose text throws.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -55,6 +59,8 @@ EXPECTED = [
     ("XLSG010", "GCOptimize type 'System.DateTime' keeps its value in fields that are not public"),
     ("XLSG010", "GCOptimize type 'System.TimeSpan' keeps its value in fields that are not public"),
 ]
+BRIDGE_CASES = {"OverrideKeepsBaseOverloads": "OverrideKeepsBaseOverloads", "ExceptionTextThrows": "ExceptionTextThrows",
+                "InheritedOverloadsAreScored": None}  # the last is in SourceGenEdges/BridgeCases.cs
 # (name, defines, with the source generator)
 BUILDS = [("wrappers", [], True), ("minimize", ["GEN_CODE_MINIMIZE"], True), ("minimal", ["XLUA_PRESET_MINIMAL"], True), ("no-generator", ["EDGES_REFLECTION"], False)]
 
@@ -112,7 +118,9 @@ def check(build):
     work = out / name
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
-    runtime, lib, test = work / "XLua.Mini.dll", work / "Lib.dll", work / "Edges.dll"
+    runtime, lib, test, bridge = work / "XLua.Mini.dll", work / "Lib.dll", work / "Edges.dll", work / "Bridge.dll"
+    bridge_sources = [REPO / "Test/Native/BridgeRegression/Program.cs", HERE / "BridgeCases.cs"] \
+        + [REPO / "Test/Native/BridgeRegression" / (f + ".cs") for f in BRIDGE_CASES.values() if f]
     use = ["-analyzer:" + str(analyzer)] if generate else []
     # Warnings in the generated code are errors in a project that asks for it.
     # XLSG014: the minimal preset wants [LuaCallCSharp] on the structs, too.
@@ -121,6 +129,7 @@ def check(build):
         compile_cs(runtime, RUNTIME, [], defines, ["-target:library", "-warn:0"])
         compile_cs(lib, [HERE / "Lib.cs"], [runtime], defines, ["-target:library"] + use + strict)
         compile_cs(test, [HERE / "Edges.cs"], [runtime, lib], ["EDGES_DEFINED", *defines], ["-target:exe"] + use + strict)
+        compile_cs(bridge, bridge_sources, [runtime], defines, ["-target:exe"] + use + strict)
     except RuntimeError as e:
         return name, str(e)
     problems = []
@@ -137,11 +146,20 @@ def check(build):
         env[key] = str(work) + os.pathsep + env.get(key, "")
     versions = [d.name for d in sdk.glob("shared/Microsoft.NETCore.App/*")]
     version = max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])
-    test.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
-        "tfm": pack.name, "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
+    for program in [test, bridge]:
+        program.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
+            "tfm": pack.name, "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
     code, output = run([dotnet, "exec", test], work, env)
     if code != 0 or "EDGES_PASS" not in output:
         problems.append("exit code %d\n%s" % (code, output[-6000:]))
+    for case in BRIDGE_CASES:
+        code, output = run([dotnet, "exec", bridge, case], work, env)
+        fails = [l for l in output.splitlines() if l.startswith("FAIL ")]
+        # Encoding.UTF8 is a UTF8EncodingSealed, a class that no wrapper can name: the minimal preset says so.
+        if name == "minimal" and code == 1 and fails and all("UTF8EncodingSealed is not public, so it has no generated bindings" in l for l in fails):
+            continue
+        if code != 0 or "XLUA_BRIDGE_CASE_PASS " + case not in output:
+            problems.append("%s: exit code %d\n%s" % (case, code, "\n".join(l for l in output.splitlines() if not l.startswith("ok "))[-3000:]))
     return name, "\n".join(problems)
 
 
