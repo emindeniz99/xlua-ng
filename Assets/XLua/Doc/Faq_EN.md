@@ -1,5 +1,31 @@
 # Frequently asked questions
 
+## Common errors
+
+The start of the message, as printed (`T`, `M` and numbers stand for yours), and what to do.
+
+| Message | Fix |
+| --- | --- |
+| `cannot load the native library xlua: it is missing, built for another platform or CPU` | Build or download the plugin for this platform and check its import settings ([native plugins](#where-is-the-native-plugin-source-and-how-do-i-build-it)). |
+| `wrong lib version expect:113 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
+| `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-delegateinterface-must-add-to-csharpcalllua-xxx)). |
+| `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
+| `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. |
+| `attempt to index a nil value (field 'X')` | The value before the next `.` is nil: a misspelt member or enum value, or an object that is null. |
+| `c# exception:System.NullReferenceException: ... call an instance method with ':'` | Write `obj:M(1)`, not `obj.M(1)`. Without that hint, the C# method itself threw; the stack trace after it says where. |
+| `invalid arguments to T.M! got (string)` | No overload takes these arguments; compare the types in the list with the C# signatures. |
+| `cannot set X, no such field` | The class has no public field or settable property `X`. An event is not assigned: call it (next row). |
+| `#3 need System.Action!` | Events are called: `obj:Changed('+', handler)` adds a handler and `obj:Changed('-', handler)` removes it. |
+| `can not assign nil to int: the table has no value for 'hp'` | `Get<int>` found nothing: check the name and that the script ran, or ask `ContainsKey("hp")` first. |
+| `module 'm' not found:` | The lines after it are the places `require` looked. Add a loader ([Loading Lua sources](Lua_Loaders.md)) or fix the name; use `a.b`, without the extension. |
+| `the Lua code is null` | The file or asset given to `DoString` was not found. |
+| `[string "chunk"]:3:` in front of a message | Line 3 of a chunk without a name. Pass one, `DoString(code, "@game/main.lua")`, to see the file. |
+| `try to dispose a LuaEnv with C# callback!` | Release the delegates first ([details](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)). |
+| `this lua env had disposed!` | Something used the env, or a table, function or delegate from it, after `Dispose`: dispose the env last. |
+| `this LuaEnv belongs to thread 1 but is used from thread 7` | Call Lua from one thread ([details](#how-do-i-diagnose-crashes-when-multiple-threads-use-xlua)). Release players do not check this. |
+
+Some mistakes give no error. A C# method with one overload converts its arguments: a string that is no number, or nil, becomes 0 for an `int`, and a value of another kind becomes null for a class or delegate. An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
+
 ## How do I use an xLua distribution package?
 
 Extract the distribution zip into your Unity project directory. For this fork, also follow the repository README and native plugin compatibility instructions in [build/README.md](../../../build/README.md); this repository ships no prebuilt native plugins, so build or download one for your runtime and platform.
