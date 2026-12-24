@@ -53,7 +53,13 @@ xLua-NG 是 [Tencent/xLua](https://github.com/Tencent/xLua) 的独立社区分�
    `Assets` 文件夹，再把编译得到的 `Plugins` 文件夹覆盖到 `Assets/Plugins`。请保留 `.meta` 文件，
    插件的导入设置在里面。
 
-3. **安装源生成器。** 需要 .NET SDK，版本见 [mise.toml](../mise.toml)：
+   ```sh
+   cp -R Assets/XLua Assets/Plugins <project>/Assets/
+   cp -R build/plugin_lua55/Plugins <project>/Assets/   # macOS: ../xlua-build/plugin_lua55/Plugins
+   ```
+
+3. **安装源生成器。** 需要 .NET SDK，版本见 [mise.toml](../mise.toml)（用
+   [mise](https://mise.jdx.dev) 时运行 `mise install dotnet`，`PATH` 里已有的 `dotnet` 也可以）：
 
    ```sh
    python3 Tools/build_source_generator.py --output ../xlua-sourcegen \
