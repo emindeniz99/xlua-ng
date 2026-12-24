@@ -808,6 +808,40 @@ namespace HotfixFixture
             env.Dispose();
         }
 
+        // A generic method and one of an Inline type call the patch in a session, which
+        // holds luaEnvLock from its start. A result that is missing or of another type
+        // throws, and the session has to end then: every other thread would wait for ever.
+        static void CheckFailedSessionsGiveTheLockBack()
+        {
+            var env = new LuaEnv();
+            var one = env.DoString("return function() return 'text' end")[0] as LuaFunction;
+            var bridge = (DelegateBridge)one.Cast<Action>().Target;
+            foreach (int pos in new[] { 0, 5 })  // a string for a DateTime, no result
+            {
+                string error = "none";
+                bridge.InvokeSessionStart();
+                bridge.Invoke(1);
+                try
+                {
+                    Calc result;
+                    if (pos == 0) { DateTime date; bridge.OutParam(0, out date); }
+                    else bridge.OutParam(pos, out result);
+                }
+                catch (Exception e)
+                {
+                    error = e.GetType().Name;
+                }
+                Check("OutParam " + pos + " fails", error, pos == 0 ? "InvalidCastException" : "InvalidOperationException");
+                var other = new Thread(() => env.DoString("return 1"));
+                other.IsBackground = true;
+                other.Start();
+                Check("OutParam " + pos + " gives the lock back", other.Join(5000), true);
+            }
+            one.Dispose();
+            bridge.Dispose();
+            env.Dispose();
+        }
+
         // Tencent/xLua#999: a hotfix bridge whose LuaEnv is disposed throws
         // ObjectDisposedException; the generated bridge passed NULL to
         // pcall_prepare and the process crashed. Dispose refuses while a hotfix
@@ -1199,6 +1233,7 @@ namespace HotfixFixture
             CheckOriginal("original");
             CheckSymbols();
             CheckFinalizersWhileLuaRuns();
+            CheckFailedSessionsGiveTheLockBack();
             if (args.Length > 0 && args[0] == "patch")
             {
                 var env = new LuaEnv();
