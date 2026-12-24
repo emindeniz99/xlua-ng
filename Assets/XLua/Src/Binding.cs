@@ -372,8 +372,9 @@ namespace XLua.Binding
                     case 'n':
                         if (type != LuaTypes.LUA_TNUMBER && !(type == LuaTypes.LUA_TSTRING && LuaAPI.lua_isnumber(L, index))) expected = "number";
                         break;
+                    // nil is false, as in Lua: SetActive(self.visible).
                     case 'b':
-                        if (type != LuaTypes.LUA_TBOOLEAN) expected = "boolean";
+                        if (type != LuaTypes.LUA_TBOOLEAN && type != LuaTypes.LUA_TNIL) expected = "boolean";
                         break;
                     case 'o':
                         if (type == LuaTypes.LUA_TNONE) expected = "value";
