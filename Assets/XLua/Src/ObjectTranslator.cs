@@ -272,6 +272,39 @@ namespace XLua
             }
         }
 
+        // On CoreCLR a code reload loads the new assemblies into a new
+        // AssemblyLoadContext, and the old ones can still be loaded: their unload
+        // waits for the collector, or something keeps them. AppDomain.GetAssemblies
+        // lists both, in no promised order, and FindType takes the first type with
+        // the name: `CS.Game.Player` could be the class of the old code. The
+        // assemblies of xLua's own context go first. By reflection: the API is not
+        // in every profile that Unity compiles against. Mono has one context.
+        static Assembly[] OwnContextFirst(Assembly[] all)
+        {
+            try
+            {
+                Type contextType = Type.GetType("Mono.Runtime") != null ? null : Type.GetType("System.Runtime.Loader.AssemblyLoadContext");
+                MethodInfo getLoadContext = contextType == null ? null : contextType.GetMethod("GetLoadContext", new Type[] { typeof(Assembly) });
+                if (getLoadContext == null)
+                {
+                    return all;
+                }
+                object own = getLoadContext.Invoke(null, new object[] { typeof(ObjectTranslator).Assembly });
+                var sorted = new List<Assembly>(all.Length);
+                var others = new List<Assembly>();
+                foreach (Assembly assembly in all)
+                {
+                    (ReferenceEquals(getLoadContext.Invoke(null, new object[] { assembly }), own) ? sorted : others).Add(assembly);
+                }
+                sorted.AddRange(others);
+                return sorted.ToArray();
+            }
+            catch (Exception)
+            {
+                return all;
+            }
+        }
+
         public ObjectTranslator(LuaEnv luaenv,RealStatePtr L)
 		{
             assemblies = new List<Assembly>();
@@ -280,7 +313,7 @@ namespace XLua
             var assemblies_usorted = Utils.GetAssemblies();
 #else
             assemblies.Add(Assembly.GetExecutingAssembly());
-            var assemblies_usorted = AppDomain.CurrentDomain.GetAssemblies();
+            var assemblies_usorted = OwnContextFirst(AppDomain.CurrentDomain.GetAssemblies());
 #endif
             addAssemblieByName(assemblies_usorted, "mscorlib,");
             addAssemblieByName(assemblies_usorted, "System,");

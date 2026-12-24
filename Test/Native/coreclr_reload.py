@@ -27,6 +27,10 @@ the env is finalized), threads (an env on each of four threads) and, with a
 plugin built with XLUA_LUASCRIPT=ON (--luascript), luascript (the dispatcher,
 the resolver and the watchdog thread).
 
+With --source-gen the payload is compiled with the xLua source generator:
+its bridges are then generated code, as in a Unity project, and the first
+LuaEnv of each context registers them.
+
 Everything is compiled with the .NET SDK at --langversion (default 14, the
 version Unity 7 compiles with) and without the SDK's own defines
 (NET5_0_OR_GREATER, NET10_0 and so on): Unity passes its own set, and which
@@ -54,6 +58,8 @@ p.add_argument("--dotnet", help="the dotnet executable (default: mise.toml's, el
 p.add_argument("--framework", help="target framework (default: the SDK's own, e.g. net10.0)")
 p.add_argument("--langversion", default="14", help="C# language version of all three assemblies")
 p.add_argument("--luascript", action="store_true", help="the plugin has XLUA_LUASCRIPT=ON: also run the luascript mode")
+p.add_argument("--source-gen", type=Path, help="XLua.SourceGenerator.dll (Tools/build_source_generator.py): compile "
+               "the payload with the source generator, so that its bridges are generated code and not emitted")
 p.add_argument("--define", action="append", default=[], help="another scripting define for the runtime and the payload")
 p.add_argument("--mode", action="append", help="run only this mode (repeatable)")
 p.add_argument("--keep", action="store_true", help="control: a context that is not collectible and never unloads")
@@ -119,7 +125,7 @@ for folder in (projects, bin_dir):
     folder.mkdir()
 
 
-def build(name, output_type, files, defines, references=()):
+def build(name, output_type, files, defines, references=(), analyzer=None):
     folder = projects / name
     folder.mkdir()
     (folder / (name + ".csproj")).write_text("""<Project Sdk="Microsoft.NET.Sdk">
@@ -145,9 +151,10 @@ def build(name, output_type, files, defines, references=()):
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
   <ItemGroup>
-%s%s  </ItemGroup>
+%s%s%s  </ItemGroup>
 </Project>
 """ % (framework, output_type, name, a.langversion, ";".join(defines), html.escape(str(bin_dir / name)),
+       ('    <Analyzer Include="%s" />\n' % html.escape(str(analyzer.resolve()))) if analyzer else "",
        "".join('    <Compile Include="%s" />\n' % html.escape(str(f)) for f in files),
        "".join('    <Reference Include="%s"><Private>false</Private></Reference>\n' % html.escape(str(r))
                for r in references)))
@@ -162,7 +169,8 @@ runtime_sources = [(project.parent / x.attrib["Include"].replace("\\", "/")).res
 defines = ["XLUA_GENERAL"] + (["XLUA_LUASCRIPT"] if a.luascript else []) + a.define
 fixtures = repo / "Test/Native/CoreClrReload"
 runtime = build("XLua.Mini", "Library", runtime_sources, defines)
-payload = build("CoreClrReloadPayload", "Library", [fixtures / "Payload.cs"], defines, [runtime])
+payload = build("CoreClrReloadPayload", "Library", [fixtures / "Payload.cs"],
+                defines + (["XLUA_RELOAD_SOURCE_GEN"] if a.source_gen else []), [runtime], a.source_gen)
 host = build("CoreClrReloadHost", "Exe", [fixtures / "Host.cs"], [])
 # The context loads both from one folder; the host does not reference them.
 load = bin_dir / "load"
@@ -171,6 +179,11 @@ shutil.copy(runtime, load)
 shutil.copy(payload, load)
 
 modes = a.mode or ["idle", "state", "bridge", "access", "throw", "twice", "threads", "forgotten", "linger"] + (["luascript"] if a.luascript else [])
+if a.source_gen and not a.mode:
+    # `access` is about emitted bridges. With generated bindings an internal
+    # [CSharpCallLua] interface has no bridge at all, on Mono too
+    # (docs/research/2026-12-24-independent-review.md).
+    modes.remove("access")
 failed = []
 for mode in modes:
     code, text = run([dotnet, host, load, plugin, mode, a.rounds] + (["keep"] if a.keep else []), out / ("reload-%s.log" % mode), check=False)

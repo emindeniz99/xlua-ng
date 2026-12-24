@@ -330,7 +330,10 @@ internal delegate int ReloadInternalMap(int x);
 
 internal class ReloadInternal
 {
+    // The source generator refuses a private type (XLSG002): only an emitted bridge can serve it.
+#if !XLUA_RELOAD_SOURCE_GEN
     [CSharpCallLua]
+#endif
     private delegate string PrivateJoin(string a, string b);
 
     int secret = 5;
@@ -350,6 +353,8 @@ internal class ReloadInternal
         if (env.Global.Get<int>("internal_sum") != 17) throw new Exception("check failed: private members");
         if (env.Global.Get<IReloadInternal>("internal_impl").Twice(21) != 42) throw new Exception("check failed: internal interface bridge");
         if (env.Global.Get<ReloadInternalMap>("internal_map")(1) != 101) throw new Exception("check failed: internal delegate bridge");
+#if !XLUA_RELOAD_SOURCE_GEN
         if (env.Global.Get<PrivateJoin>("private_join")("a", "b") != "ab") throw new Exception("check failed: private delegate bridge");
+#endif
     }
 }
