@@ -758,7 +758,7 @@ namespace XLua
 
         const int LongTable = 65536;
 
-        // Whether a table has enough entries for its length: more than half of what is
+        // Whether a table has enough entries for its length: at least half of what is
         // beyond LongTable. A __len that returns 2 billion, or # of a table with
         // t[1], t[2], t[4], t[8] and so on, made C# allocate that many elements
         // until the process died. Only a table with a hole at one of 32 random
@@ -778,7 +778,7 @@ namespace XLua
                 hole = LuaAPI.lua_isnil(L, -1);
                 LuaAPI.lua_pop(L, 1);
             }
-            int missing = hole ? (len - LongTable) / 2 : 0;
+            int missing = hole ? (len - LongTable + 1) / 2 : 0;
             LuaAPI.lua_pushnil(L);
             while (missing > 0 && LuaAPI.lua_next(L, idx) != 0)
             {

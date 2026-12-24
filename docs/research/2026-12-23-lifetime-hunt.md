@@ -122,7 +122,7 @@ array it first allocated that many elements. No Lua limit stops it, because C#
 runs. `#` alone can do the same without `__len`: for a table with `t[1]`,
 `t[2]`, `t[4]` and so on up to `t[2^30]`, Lua 5.3, 5.4 and LuaJIT give 2^30.
 
-Since 2026-12-24 a length over 65,536 needs entries: more than half of what is
+Since 2026-12-24 a length over 65,536 needs entries: at least half of what is
 beyond 65,536, else the conversion raises `InvalidCastException`, "the length
 of the table, N, is far larger than the number of its entries". Counting them
 costs a pass over the table, so 32 random places are read first, and only a
