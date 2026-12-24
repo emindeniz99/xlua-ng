@@ -235,6 +235,9 @@ jobs:
       - name: Check that DEPENDENCIES.md and sbom.cdx.json are current
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Tools/dependencies.py --check
+      - name: Check the verdict of gc_check.sh (without Unity)
+        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
+        run: python3 Test/UnityMatrix/test_gc_check.py
       - name: Check P/Invoke signatures against the C definitions (WebAssembly and WebAssembly64 ABI)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 -I Test/Native/check_pinvoke_abi.py
