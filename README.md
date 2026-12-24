@@ -210,7 +210,7 @@ throws a `LuaException` with the Lua traceback.
 | | Supported | Notes |
 | --- | --- | --- |
 | Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
-| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#install-the-source-generator)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Unity 6.7 LTS has not been tested. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
+| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#install-the-source-generator)). Built and run as IL2CPP code with 2021.3, 2022.3 and 6000.0, without the engine, on Linux ([results](docs/research/2026-12-24-il2cpp-older-unity.md)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Unity 6.7 LTS has not been tested. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
 | Scripting backends | IL2CPP and Mono | Players need the source generator for `[CSharpCallLua]` delegates and interfaces; only the Editor creates them without it |
 | Outside Unity | .NET and Mono applications | [General/README.md](General/README.md) |
 

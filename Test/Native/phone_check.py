@@ -16,6 +16,10 @@ defines of an iOS and an Android player; give it once per Unity version.
 Mono and Unity need: NetStandard/ref/2.1.0 of an editor, or ref/netstandard2.1 of
 the NuGet package NETStandard.Library.Ref 2.1.0.
 
+It compiles the same files with the defines of an IL2CPP player of Unity 2021.3 too
+and fails when the assemblies hold an IL instruction that its il2cpp cannot
+convert (Il2cppInstructions.cs), since that stops the build of the whole game.
+
 It also runs phone.py's own tests: its commands in --dry-run and its messages
 for each thing that can be missing (Test/MobileSmoke/test_phone.py).
 
@@ -113,6 +117,8 @@ for engine in a.unity_engine:
 
 versions = [d.name for d in sdk.glob("shared/Microsoft.NETCore.App/*")]
 version = max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])
+runtime_config = json.dumps({"runtimeOptions": {
+    "tfm": "net" + ".".join(version.split(".")[:2]), "framework": {"name": "Microsoft.NETCore.App", "version": version}}})
 hosts = [(".NET " + version, [dotnet, "exec"], net, SCRIPT)]
 if a.mono:
     mono = Path(shutil.which(a.mono) or sys.exit("no Mono executable: " + a.mono)).resolve()
@@ -128,8 +134,7 @@ for name, command, framework, defines in hosts:
     app = compile_app(work, framework + [stubs], defines, [REPO / "Test/Native/PhoneCheck/PhoneHost.cs"], ["-target:exe"])
     shutil.copy2(stubs, work)
     shutil.copy2(a.plugin, work / a.plugin.name)
-    app.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
-        "tfm": "net" + ".".join(version.split(".")[:2]), "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
+    app.with_suffix(".runtimeconfig.json").write_text(runtime_config)
     result = work / "persistent/xlua-phone-result.txt"
     env = dict(environment)
     for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
@@ -159,6 +164,16 @@ for name, command, framework, defines in hosts:
         if not crashed:
             print("%s: %s" % (name, lines_of(text, "XLUA_PHONE_RESULT")[0]), flush=True)
             print("\n".join("  " + l for l in lines_of(text, "BENCH ") + [l for l in lines_of(text, "PASS ") if "(" in l]), flush=True)
+
+player = compile_app(out / "il2cpp-2021", net + [out / "stubs/NET/UnityEngine.dll"], ["UNITY_IOS", "ENABLE_IL2CPP"] + SCRIPT, [],
+                     ["-target:library"])
+search = out / "Il2cppInstructions.dll"
+compile_cs(search, [REPO / "Test/Native/Il2cppInstructions.cs"], net, [], ["-target:exe", "-warn:0"])
+search.with_suffix(".runtimeconfig.json").write_text(runtime_config)
+code, output = run([dotnet, "exec", search] + sorted(player.parent.glob("*.dll")))
+print(output, end="", flush=True)
+if code != 0:
+    sys.exit("An IL2CPP player of Unity 2021.3 would not build.")
 
 code, output = run([sys.executable, REPO / "Test/MobileSmoke/test_phone.py"])
 if code != 0:
