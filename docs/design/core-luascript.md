@@ -4471,6 +4471,10 @@ table. The `.app` zip stands in for an IPA.
     support them, and IL2CPP 6000.3 miscompiles a method call on a
     `__refvalue` reference (avoided). They saved 21,184 bytes at Minimal
     stripping against the reader delegates. Accept, or go back to delegates?
+    **Found on 2026-12-24:** the il2cpp of Unity 2021.3 does not translate
+    `__refvalue` at all, so `LuaScript` did not build there. IL2CPP before
+    2022.1 uses `LuaConversions2021.cs` instead
+    ([research](../research/2026-12-24-il2cpp-older-unity.md)).
 
 80. **An Interrupt before the call begins does nothing** (section 8.14,
     finding 1). A host that starts a call and interrupts it from a timer
