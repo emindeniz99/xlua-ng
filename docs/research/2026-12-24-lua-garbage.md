@@ -80,6 +80,22 @@ within 10,000, each new handle would have to pay about 2.7 us, ten times what it
 
 The last two always go through reflection. That is xLua's, and generated code could avoid it.
 
+## Done since, on the same day
+
+Measured as above, before and after, on the same machine. [C]
+
+| Change | Before | After |
+|---|---|---|
+| `pairs` over a `List` of ten, without reflection | 2,838 bytes, 24.9 us | 96 bytes, 1.7 us |
+| `pairs` over a `Dictionary` of two | 1,776 bytes, 19.0 us | 223 bytes, 1.6 us |
+| a delegate with `[LuaCallCSharp]`, called from Lua | 78 bytes, 1.33 us | 0, 0.39 us |
+| a struct like `RaycastHit`, copied as bytes: the call that gives it | 64 bytes, 284 ns | 0, 268 ns (84 bytes in Lua in place of 36) |
+| reading its distance; its point | 121; 203 ns | 105; 197 ns |
+| ten such hits in each of 40,000 frames, longest frame | 20.6 ms, LuaJIT 17.8 ms | 1.6 ms, LuaJIT 1.8 ms |
+| their C# heap at its largest | 58.6 MB | 44.3 MB (32 MB is the ballast) |
+
+The longest frames are the means of two runs, which differ by up to 3.5 ms: 0.2 to 3.5 ms after the change, 17.6 to 21.5 ms before.
+
 ## Proposals, by what they save
 
 1. **Tell the author of a struct.** The source generator sees a `[LuaCallCSharp]` struct that qualifies for `[GCOptimize]` and does not have it, and can say so
