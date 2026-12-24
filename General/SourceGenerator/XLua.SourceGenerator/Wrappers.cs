@@ -1461,15 +1461,41 @@ namespace XLua.SourceGenerator
             }
         }
 
-        // `new T(arguments)`; required members, which C# wants set there, get their
-        // default, what reflection leaves in them.
-        static string New(ITypeSymbol type, string arguments, IMethodSymbol constructor = null)
+        // C# makes `new T(...)` set the required members of T (C# 11), which would
+        // overwrite what the constructor and the initializers give them.
+        // Such a constructor is called through reflection (BindingApi.Construct).
+        static bool NeedsReflection(ITypeSymbol type, IMethodSymbol constructor)
         {
-            var required = constructor != null && constructor.GetAttributes().Any(a => a.AttributeClass != null
-                && a.AttributeClass.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute")
-                ? new List<string>() : MemberContext.RequiredMembers(type);
-            return "new " + Names.Cs(type) + "(" + arguments + ")"
-                + (required.Count == 0 ? "" : " { " + string.Join(", ", required.Select(n => Escape(n) + " = default")) + " }");
+            return MemberContext.HasRequiredMembers(type) && !constructor.GetAttributes().Any(a => a.AttributeClass != null
+                && a.AttributeClass.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute");
+        }
+
+        // new T()
+        static string New(ITypeSymbol type)
+        {
+            string cs = Names.Cs(type);
+            return NeedsReflection(type, ((INamedTypeSymbol)type).InstanceConstructors.First(c => c.Parameters.Length == 0))
+                ? "(" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[0], null)" : "new " + cs + "()";
+        }
+
+        // var gen_ret = new T(arguments);
+        static void Construct(Writer w, INamedTypeSymbol type, Overload overload, int real)
+        {
+            string cs = Names.Cs(type);
+            var ps = overload.Parameters;
+            if (!NeedsReflection(type, overload.Method))
+            {
+                w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
+                return;
+            }
+            w.Line("var __args = new object[] { " + string.Join(", ", ps.Select((p, i) => i >= real ? DefaultLiteral(p) ?? "default(" + Names.Cs(p.Type) + ")"
+                : p.RefKind == RefKind.Out ? "null" : Local(p))) + " };");
+            w.Line("var gen_ret = (" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[] { "
+                + string.Join(", ", ps.Select(p => "typeof(" + Names.Cs(p.Type) + ")" + (p.RefKind == RefKind.None ? "" : ".MakeByRefType()"))) + " }, __args);");
+            for (int i = 0; i < real; i++)
+            {
+                if (ps[i].RefKind != RefKind.None) w.Line(Local(ps[i]) + " = (" + Names.Cs(ps[i].Type) + ")__args[" + i + "];");
+            }
         }
 
         // Before the call: a local for each argument. Lua passes nothing for an
@@ -1893,7 +1919,7 @@ namespace XLua.SourceGenerator
                     bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
                     int outNum = CountOut(ps);
                     ReadArguments(w, ps, real, 1, hasParams, c);
-                    w.Line("var gen_ret = " + New(type, Arguments(ps, real) + ExplicitDefaults(overload, real), overload.Method) + ";");
+                    Construct(w, type, overload, real);
                     if (outNum + 1 > 10) w.Line("global::XLua.Binding.BindingApi.EnsureStack(L, " + (outNum + 1) + ");");
                     w.Line(Push(type, "gen_ret", c) + ";");
                     PushResults(w, ps, real, 1, c);

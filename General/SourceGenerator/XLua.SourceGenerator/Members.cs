@@ -358,7 +358,7 @@ namespace XLua.SourceGenerator
         // The new() constraint.
         static bool MeetsNew(ITypeParameterSymbol p, ITypeSymbol t)
         {
-            return !p.HasConstructorConstraint || t.IsValueType || (!t.IsAbstract && RequiredMembers(t).Count == 0 && t is INamedTypeSymbol n
+            return !p.HasConstructorConstraint || t.IsValueType || (!t.IsAbstract && !HasRequiredMembers(t) && t is INamedTypeSymbol n
                 && n.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public));
         }
 
@@ -538,20 +538,19 @@ namespace XLua.SourceGenerator
 
         const string InitOnlyIndexer = "this[]: an init-only setter, which C# calls only in an object initializer";
 
-        // The required fields and properties (C# 11) that `new T(...)` must set.
+        // Whether C# makes `new T(...)` set members (C# 11 `required`).
         // Roslyn 4.4 added IsRequired; this is built against 4.3.1.
-        public static List<string> RequiredMembers(ITypeSymbol type)
+        public static bool HasRequiredMembers(ITypeSymbol type)
         {
-            var names = new List<string>();
             for (var t = type; t != null; t = t.BaseType)
             {
                 foreach (var member in t.GetMembers())
                 {
                     var property = member is IPropertySymbol ? PropertyIsRequired : member is IFieldSymbol ? FieldIsRequired : null;
-                    if (property != null && (bool)property.GetValue(member) && !names.Contains(member.Name)) names.Add(member.Name);
+                    if (property != null && (bool)property.GetValue(member)) return true;
                 }
             }
-            return names;
+            return false;
         }
 
         static readonly System.Reflection.PropertyInfo PropertyIsRequired = typeof(IPropertySymbol).GetProperty("IsRequired");

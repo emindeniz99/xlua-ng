@@ -275,6 +275,24 @@ namespace XLua.Binding
             translator.PushStruct(L, v);
         }
 
+        // Calls a constructor that generated C# cannot call without a side effect: `new T()`
+        // must set the required members of T (C# 11). `parameters` is empty for the
+        // constructor that every struct has, which GetConstructor does not find.
+        public static object Construct(Type type, Type[] parameters, object[] args)
+        {
+            var constructor = type.GetConstructor(parameters);
+            if (constructor == null) return Activator.CreateInstance(type);
+            try
+            {
+                return constructor.Invoke(args);
+            }
+            catch (System.Reflection.TargetInvocationException e)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+                throw;
+            }
+        }
+
         // Around a table that a generated reader converts to a class, whose fields can
         // lead back to the class (ObjectCasters.EnterTable): raises when too many tables
         // are in each other. LeaveTable belongs in a finally block.
