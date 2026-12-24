@@ -1188,6 +1188,8 @@ def check_core_sandbox_edges(lib):
             if fn_id == 1:  # the caller's stack is nearly full: resume a coroutine that yields 500000 values
                 s, c, _, err = co_call(lib, L, CALL_RESUME, fn=seen["co"])
                 seen["hold"] = (s, c.flags, err)
+            elif fn_id == 3:  # catches the stop of the running call, and enters Lua again and again
+                seen["insist"] = [co_call(lib, L, 0, name="spin")[0] for _ in range(3)]
             elif fn_id == 2:  # a full stack: xlua_core_handle cannot have its 8 slots
                 top = lib.lua_gettop(f.L)
                 # A request over the limit leaves the stack at its largest size (Lua's
@@ -1357,6 +1359,17 @@ def check_core_sandbox_edges(lib):
         s, c, _, err = co_call(lib, L, 0, name="bad_tostring_spin")
         assert lib.xlua_core_set_limits(L, 0, 0, 0) == 1
         assert s == LIMIT_INSTR and err == "instruction limit exceeded" and not c.error_ref, (s, err)
+
+        # A host function that catches the stop and enters Lua again: each entry is
+        # stopped, and the call around it keeps the traceback (review of #37; it had none).
+        expect(lib, L, "function spin() while true do end end function around() insist() end", OK)
+        assert lib.xlua_core_register(L, 0, b"insist", 6, 3, C.byref(C.c_int32())) == OK
+        assert lib.xlua_core_set_limits(L, 100000, 0, 0) == 1
+        s, c, _, err = co_call(lib, L, 0, name="around")
+        assert lib.xlua_core_set_limits(L, 0, 0, 0) == 1
+        assert s == LIMIT_INSTR and seen["insist"] == [LIMIT_INSTR] * 3, (s, seen["insist"])
+        trace = C.string_at(c.traceback, c.traceback_len) if c.traceback else b""
+        assert b"'insist'" in trace, (err, trace)
 
         # Handle operations. An iterator is a table handle too: its key slot set to
         # math.maxinteger ends an INEXT traversal instead of overflowing.

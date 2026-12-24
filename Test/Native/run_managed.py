@@ -134,9 +134,11 @@ def run(cmd, check=False, capture=False, **kwargs):
     try:
         out, _ = proc.communicate(timeout=a.timeout)
     except subprocess.TimeoutExpired:
-        if os.name == "posix" and str(cmd[0]) == a.mono:
-            dump_threads(proc)
-        kill_group(proc)
+        try:
+            if os.name == "posix" and str(cmd[0]) == a.mono:
+                dump_threads(proc)
+        finally:   # also after Ctrl-C while it waits for the dump
+            kill_group(proc)
         out, _ = proc.communicate()
         if out:
             head, title, stacks = out.partition("Full thread dump:")
@@ -406,6 +408,9 @@ def source_gen_pass(defines=(), suffix="", surface=True, reflection=False):
                                     + [{"type": "StaticPusherStructFlags", "field": f, "value": "uptrVar",
                                         "reason": "xLua does not convert nuint; the generator leaves such members out"}
                                        for f in ["getters", "setters"]]
+                                    # A hotfix can patch their property, so they go to Lua as bytes (Structs.cs PropertiesCanBePatched).
+                                    + [{"type": t, "field": "structs", "value": "size", "reason": "copied as bytes with HOTFIX_ENABLE"}
+                                       for t in ["Coverage.PropertyPoint", "Coverage.WithProperty", "Coverage.PickyProperty", "Coverage.HoldsPicky"] if "HOTFIX_ENABLE" in a.define]
                                     # MemoryForLuaCallCS.cs compiles these only with the memory diagnostics, which
                                     # the frozen surface was taken without (sanitize.sh defines them).
                                     + [{"type": "MemoryDiagnosticsHelpers", "field": "methods", "value": "static " + m,

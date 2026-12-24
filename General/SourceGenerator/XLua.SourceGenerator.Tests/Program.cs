@@ -544,6 +544,21 @@ namespace XLua.Binding { public static class BindingApi { public const int Versi
         Assert.Equal(fresh, withDep(), "the wrapper of Lib.Shop after a compilation without Dep");
     }
 
+    // The wrapper of a struct of another assembly says where its fields are packed, which
+    // the configuration of this one can change while that assembly stays the same.
+    public static void ModelCacheKeysThePackedFields()
+    {
+        var lib = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("Lib", new[]
+            { "namespace Lib { public struct Pair { public int A; public int B { get { return 1; } set { } } } }" })));
+        const string game = Usings + "[assembly: LuaCallCSharp(typeof(Lib.Pair))]\n[assembly: GCOptimize(typeof(Lib.Pair))]\n";
+        Func<string, string> wrapper = more => Harness.Generate(Harness.Compile("Game", new[] { game + more }, new[] { Harness.Runtime, lib }))
+            .Result.GeneratedSources.Single(s => s.HintName.StartsWith("W_Lib_Pair_")).SourceText.ToString();
+        Wrappers.ClearCache();
+        Contains(wrapper(""), "StructFields(L, \"i40 A;\")");
+        // B is the game's property, so nothing is read in xlua.c.
+        Assert.True(!wrapper("[assembly: AdditionalProperties(typeof(Lib.Pair), \"B\")]").Contains("StructFields"), "the wrapper kept the packing of before");
+    }
+
     public static void Xlsg009HotfixOfAnotherAssembly()
     {
         var run = Harness.Generate("Game", Usings + "[assembly: Hotfix(typeof(System.Text.StringBuilder))]\n[assembly: Hotfix(typeof(Shop))]\npublic class Shop { }");
@@ -2465,6 +2480,42 @@ namespace Game
         Assert.Diagnostics(run, "XLSG013:Warning");
         Assert.Compiles(run);
         Assert.True(WrapperFiles(run).All(s => s.Contains("MonoPInvokeCallback")), "plain wrappers for an XLua with XLUA_NO_GCM");
+    }
+
+    // A field that may not be aligned is read into a local: IL2CPP makes `out s.F` the
+    // address of an aligned one. Here and in a referenced assembly.
+    public static void UnalignedFieldsAreReadIntoLocals()
+    {
+        const string structs = @"
+namespace NS
+{
+    public struct Plain { public byte A; public double B; public long C; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Tight { public byte A; public double B; public long C; }
+    [StructLayout(LayoutKind.Explicit)] public struct Placed { [FieldOffset(0)] public byte A; [FieldOffset(1)] public double B; [FieldOffset(9)] public long C; }
+    [StructLayout(LayoutKind.Sequential, Pack = 8)] public struct Wide { public byte A; public double B; public long C; }
+}";
+        const string config = @"
+[assembly: GCOptimize(typeof(NS.Plain), typeof(NS.Tight), typeof(NS.Placed), typeof(NS.Wide))]
+[assembly: LuaCallCSharp(typeof(NS.Plain), typeof(NS.Tight), typeof(NS.Placed), typeof(NS.Wide))]
+";
+        string usings = Usings + "using System.Runtime.InteropServices;\n";
+        var lib = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("Lib", new[] { usings + structs })));
+        foreach (var run in new[] { Harness.Generate("Game", usings + config + structs), Harness.Generate(Harness.Compile("Game", new[] { usings + config }, new[] { Harness.Runtime, lib })) })
+        {
+            Assert.Compiles(run);
+            string text = run.Source("XLua.PackUnpack.g.cs");
+            foreach (var type in new[] { "Plain", "Tight", "Placed", "Wide" })
+            {
+                bool local = type == "Tight" || type == "Placed";
+                foreach (var name in new[] { "field", "val" })
+                {
+                    int start = text.IndexOf("out global::NS." + type + " " + name + ")");
+                    string body = text.Substring(start, text.IndexOf("internal static", start) is int end && end > 0 ? end - start : text.Length - start);
+                    Assert.True(body.Contains("out " + name + ".B") != local, type + " reads B through its address in UnPack(" + name + "): " + !local);
+                    Assert.True(body.Contains(name + ".B = __gen_B;") == local, type + " reads B into a local in UnPack(" + name + "): " + local);
+                }
+            }
+        }
     }
 
     // XLSG016: a [CSharpCallLua] delegate that Lua gets from a bound member and calls by reflection.
