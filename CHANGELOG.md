@@ -122,6 +122,9 @@ and the [documentation](https://emindeniz99.github.io/xlua-ng/) the guides.
   Windows, x64 on Linux). The Windows x86 library passed the check of its
   exports only.
 - **An iPhone.** The iOS players ran in the iOS Simulator only.
+- **Unity 6.7 LTS and Unity 7.** No editor of either has run xLua. For
+  Unity 7's CoreCLR editor, what plain .NET 10 can show was tested and fixed
+  (code reloads, callbacks, emitted bridges).
 - **Android phones with 16 KB pages.** The emulator with 16 KB pages passed,
   and so did a phone with 4 KB pages.
 - **Unity 6.7 LTS**, released on 9 December 2026. No xLua-NG test has run with
