@@ -416,6 +416,12 @@ namespace XLua
 			return key.IsByRef ? key.GetElementType() : key;
 		}
 
+		// The key at index 2 as type; an int key does not wrap (xlua_checkindex).
+		static object indexKey(ObjectTranslator translator, RealStatePtr L, Type type)
+		{
+			return type == typeof(int) ? LuaAPI.xlua_checkindex(L, 2) : translator.GetArgObject(L, 2, type);
+		}
+
 		// The indexer of props whose key type fits the key at index 2 best
 		// (OverloadScore), or -1; the first that matches when no two keys can
 		// match the same value with different costs.
@@ -512,7 +518,7 @@ namespace XLua
 					PropertyInfo prop = props[i];
 					try
 					{
-						object index = translator.GetArgObject(L, 2, params_type[i]);
+						object index = indexKey(translator, L, params_type[i]);
 						arg[0] = index;
 						object ret = prop.GetValue(obj, arg);
 						LuaAPI.lua_pushboolean(L, true);
@@ -560,7 +566,7 @@ namespace XLua
 					PropertyInfo prop = props[i];
 					try
 					{
-						arg[0] = translator.GetArgObject(L, 2, params_type[i]);
+						arg[0] = indexKey(translator, L, params_type[i]);
 						object val = translator.GetArgObject(L, 3, prop.PropertyType);
 						// Only nil writes null: a caster also gives null for a value it cannot convert.
 						if (val == null && (!LuaAPI.lua_isnil(L, 3) || (prop.PropertyType.IsValueType() && Nullable.GetUnderlyingType(prop.PropertyType) == null)))

@@ -2105,6 +2105,13 @@ namespace XLua.SourceGenerator
             return typeof(Compilation).Assembly.GetName().Version < new Version(4, 10);
         }
 
+        // The key of an indexer; an int key does not wrap (LuaDLLBridge.cs xlua_checkindex).
+        static string IndexKey(ITypeSymbol type, string variable, Compilation c)
+        {
+            if (Full(type, c) == "System.Int32") return Cs(type, c) + " " + variable + " = " + LuaAPI + ".xlua_checkindex(L, 2)";
+            return Cast(type, 2, variable, true, false, c);
+        }
+
         static void Indexer(Writer w, ClassInfo info, Compilation c)
         {
             var type = info.Type;
@@ -2121,7 +2128,9 @@ namespace XLua.SourceGenerator
                 w.Line("int gen_valid;");
                 if (!w.Gcm) w.Line("global::XLua.ObjectTranslator translator;");
                 w.Line("var gen_self = " + Api + ".GetSelfAndValues(L, out translator, 0x40, out gen_value0, out gen_value1, out gen_value2, out gen_valid) as " + Names.Cs(type) + ";");
-                w.Open("if (gen_self != null && gen_valid != 0)");
+                // An int key outside int goes the long way too, to raise.
+                bool isInt = Full(info.Indexers[0].Parameters[0].Type, c) == "System.Int32";
+                w.Open("if (gen_self != null && gen_valid != 0" + (isInt ? " && gen_value0 == unchecked((int)gen_value0)" : "") + ")");
                 w.Line(integer + " gen_key = unchecked((" + integer + ")gen_value0);");
                 w.Line(LuaAPI + ".lua_pushboolean(L, true);");
                 w.Line(Push(info.Indexers[0].ReturnType, IndexerGet(info.Indexers[0], "gen_self", "gen_key", c), c) + ";");
@@ -2144,7 +2153,7 @@ namespace XLua.SourceGenerator
                     Body = () =>
                     {
                         w.Line(Self(type, c) + ";");
-                        w.Line(Cast(key.Type, 2, "index", true, false, c) + ";");
+                        w.Line(IndexKey(key.Type, "index", c) + ";");
                         w.Line(LuaAPI + ".lua_pushboolean(L, true);");
                         w.Line(Push(getter.ReturnType, IndexerGet(getter, "gen_to_be_invoked", "index", c), c) + ";");
                         w.Line("return 2;");
@@ -2178,7 +2187,7 @@ namespace XLua.SourceGenerator
                     Body = () =>
                     {
                         w.Line(Self(type, c) + ";");
-                        w.Line(Cast(key.Type, 2, "key", true, false, c) + ";");
+                        w.Line(IndexKey(key.Type, "key", c) + ";");
                         if (IsStruct(valueType, c) || MemberContext.IsRefReadOnly(key))
                         {
                             w.Line(Cast(valueType, 3, "gen_value", true, false, c) + ";");
