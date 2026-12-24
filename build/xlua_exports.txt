@@ -65,6 +65,7 @@ luaopen_i64lib
 luaopen_xlua
 pcall_prepare
 xluaL_loadbuffer
+xlua_build_info
 xlua_check_registry_refs
 xlua_check_struct_accessors
 xlua_core_call XLUA_LUASCRIPT

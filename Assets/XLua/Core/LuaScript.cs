@@ -140,7 +140,7 @@ namespace XLua
             {
                 self.Free();
                 throw new NotSupportedException("this xlua native library has no LuaScript sandbox: build it with "
-                    + "XLUA_PRESET=core, or with XLUA_LUASCRIPT=ON for the legacy and minimal presets");
+                    + "XLUA_PRESET=core, or with XLUA_LUASCRIPT=ON for the legacy and minimal presets." + NativePlugin.Describe());
             }
             if (L == IntPtr.Zero)
             {

@@ -53,6 +53,23 @@ LUA_API int xlua_core_version(void) {
 	return XLUA_CORE_VERSION;
 }
 
+/* What this library was built with, as "<runtime>,<option>=<value>,...": C#
+ * names it in its errors, and its minimal preset asks whether the library is a
+ * minimal one (LuaEnv.RemoveUnsafeLibraries). CMakeLists.txt defines the
+ * options; the WebGL plugin (xlua_webgl.cpp) compiles the legacy preset's
+ * files itself. */
+#if !defined(XLUA_BUILD_INFO)
+#define XLUA_BUILD_INFO "preset=unknown"
+#endif
+#if defined(USING_LUAJIT)
+#define XLUA_BUILD_RUNTIME "LuaJIT 2.1"
+#else
+#define XLUA_BUILD_RUNTIME LUA_RELEASE
+#endif
+LUA_API const char *xlua_build_info(void) {
+	return XLUA_BUILD_RUNTIME "," XLUA_BUILD_INFO;
+}
+
 #if !defined(USING_LUAJIT)
 /* The allocator of core states (core-luascript.md, section 3.4). Lua passes a
  * type tag, not a size, in osize when ptr is NULL. A growth over the limit is
