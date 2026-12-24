@@ -1651,7 +1651,20 @@ namespace Upstream
             new Holder { Callback = env.Global.Get<Action>("noop") };
         }
 
+        // An old address on some stack can keep the bridge alive while its holder is finalized (IL2CPP, 2026-12-24). C#
+        // then holds a live delegate and Dispose is right to refuse, so make another one.
         public static string CheckResurrected()
+        {
+            string result = null;
+            for (int i = 0; i < 10; i++)
+            {
+                result = CheckResurrectedOnce();
+                if (!result.StartsWith("Dispose refused")) break;
+            }
+            return result;
+        }
+
+        static string CheckResurrectedOnce()
         {
             var env = new LuaEnv();
             env.DoString("function noop() end");
