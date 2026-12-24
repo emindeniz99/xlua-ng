@@ -1248,7 +1248,8 @@ version 1"; compile it again.
   to right hand of - operator, need T!", also when the left operand was
   wrong ([#1187](https://github.com/Tencent/xLua/issues/1187)). They now say
   "left hand" when the left operand is not of the wrapped type and "right
-  hand" otherwise. Regenerate code.
+  hand" otherwise. Regenerate code. In every binding mode the message ends
+  in what the operand was, such as "need UnityEngine.Vector3! got nil".
 - **Hotfix:** the injector takes the bridges from
   `XLua.CSObjectWrap.DelegatesGensBridge` and calls them as static methods.
   The fields it adds still hold a `DelegateBridge`. IntKey and direct bridge
