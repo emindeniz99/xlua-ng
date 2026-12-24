@@ -604,9 +604,13 @@ alike:
   still goes through C#. A script that reads the getter tables of a type with the
   `debug` library finds a userdata there in place of a function. Rebuild the
   plugins with the C# update.
+- **Native bridge version 119 (2026-12-25):** `xlua_ref_getfield` and
+  `xlua_ref_setfield` of version 118 also take a number in place of the text. A plugin
+  of version 118 would crash there, so rebuild the plugins with the C# update.
 - **Native bridge version 118 (2026-12-24):** the plugin adds `xlua_ref_getfield` and
   `xlua_ref_setfield`. `LuaTable.Get`, `Set`, `ContainsKey`, `GetInPath` and
-  `SetInPath` with a text key, and the properties of `[CSharpCallLua]` interfaces,
+  `SetInPath` with a text key, since version 119 `Get` and `Set` with an `int` key, and the properties of
+  `[CSharpCallLua]` interfaces,
   read and write the table itself when no Lua function has to run, in half the time or
   less ([research/2026-12-24-table-reads.md](research/2026-12-24-table-reads.md)).
   Values, errors, `__index` and `__newindex` are as before. A `debug.sethook` hook with

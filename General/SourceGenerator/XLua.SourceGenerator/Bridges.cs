@@ -746,6 +746,15 @@ namespace XLua.SourceGenerator
                 w.Open("set");
                 LockOpen(w, "this");
                 w.Line("global::System.IntPtr L = global::XLua.Binding.BindingApi.State(this);");
+                var scalarValue = ScalarArg(p.Type, "value", c);
+                if (scalarValue != null)
+                {
+                    w.Line(Api + ".SetProperty(this, L, " + Names.Literal(p.Name) + ", " + scalarValue.Item1 + ", " + scalarValue.Item2 + ");");
+                    LockClose(w);
+                    w.Close();
+                    w.Close();
+                    return;
+                }
                 if (!JustLuaType(p.Type, c))
                 {
                     w.Line("int oldTop = " + LuaAPI + ".lua_gettop(L);"); // for ClosePushes
