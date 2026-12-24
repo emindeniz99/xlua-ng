@@ -914,7 +914,11 @@ static int plain_field(lua_State *L, field_table *t, field_name *name, TValue *v
 			return 1;
 		}
 #if defined(USING_LUAJIT)
-		index = lj_meta_fast(L, tabref(t->metatable), MM_index);
+		{ /* lj_meta_fast, which adds two kinds of enum: an error in some builds */
+			GCtab *meta = tabref(t->metatable);
+			index = meta == NULL || (meta->nomm & (1u << MM_index)) != 0 ? NULL
+				: lj_meta_cache(meta, MM_index, strref(G(L)->gcroot[(int)GCROOT_MMNAME + (int)MM_index]));
+		}
 #else
 		index = fasttm(L, t->metatable, TM_INDEX);
 #endif
@@ -935,10 +939,17 @@ static int plain_field(lua_State *L, field_table *t, field_name *name, TValue *v
 static void hold_table(lua_State *L, field_table *t) {
 #if defined(USING_LUAJIT)
 	settabV(L, L->top - 1, t);
-#elif LUA_VERSION_NUM >= 504
-	sethvalue(L, s2v(running_top(L) - 1), t);
 #else
-	sethvalue(L, running_top(L) - 1, t);
+	/* sethvalue, whose cast from Table * asks for more alignment on 32-bit ARM */
+#if LUA_VERSION_NUM >= 504
+	TValue *slot = s2v(running_top(L) - 1);
+	slot->tt_ = ctb(LUA_VTABLE);
+#else
+	TValue *slot = running_top(L) - 1;
+	slot->tt_ = ctb(LUA_TTABLE);
+#endif
+	slot->value_.gc = (GCObject *)(void *)t;
+	lua_assert(ttistable(slot));
 #endif
 }
 
@@ -1121,7 +1132,11 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 #if LUA_VERSION_NUM >= 505
 	{
 		TValue old; /* luaH_psetshortstr may put a new key into a table without a metatable */
-		return !tagisempty(luaH_getshortstr(t, name, &old)) && luaH_psetshortstr(t, name, &v) == HOK;
+		if (tagisempty(luaH_getshortstr(t, name, &old))) {
+			return 0;
+		}
+		luaH_psetshortstr(t, name, &v); /* HOK, as the key has a value */
+		return 1;
 	}
 #else
 	{
