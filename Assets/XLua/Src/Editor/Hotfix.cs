@@ -814,6 +814,8 @@ namespace XLua
         // bridge nor DelegateBridge.InParam<T> can take it.
         static string whyNotInjectable(MethodDefinition method)
         {
+            // __arglist: no delegate has the calling convention, and the source generator writes no bridge for it.
+            if (method.CallingConvention == MethodCallingConvention.VarArg) return "it takes variable arguments (__arglist)";
             var returnType = withoutModifiers(method.ReturnType);
             if (returnType.IsByReference) return "it returns by reference";
             var reason = whyNotBridged(returnType);
