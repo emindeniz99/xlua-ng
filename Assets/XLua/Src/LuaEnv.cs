@@ -821,6 +821,19 @@ namespace XLua
 
         private static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
 
+        /// <summary>
+        /// Registers the generated bindings of an assembly loaded while the game
+        /// runs, such as a hot-update assembly. xLua finds them by itself from
+        /// <see cref="AppDomain.AssemblyLoad"/>; call this after loading the
+        /// assembly on a runtime that does not raise that event. Calling it twice
+        /// does no harm.
+        /// </summary>
+        public static void RegisterAssembly(System.Reflection.Assembly assembly)
+        {
+            if (assembly == null) throw new ArgumentNullException("assembly");
+            Binding.BindingRegistry.RegisterAssembly(assembly);
+        }
+
         public static void AddIniter(Action<LuaEnv, ObjectTranslator> initer)
         {
             lock (initers)

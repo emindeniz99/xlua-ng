@@ -4,7 +4,8 @@
 
 Compiles Test/Native/SourceGenEdges (C# 14: extension operators, nuint,
 [OverloadResolutionPriority], __arglist, ref structs, tuples, internal
-bridges, [GCOptimize] structs with fields that are not public) against the
+bridges, [GCOptimize] structs with fields that are not public, an assembly
+loaded after the first LuaEnv) against the
 runtime of General/vs2013/XLua.Mini.csproj, with the source generator, also with
 GEN_CODE_MINIMIZE and the minimal preset, and without it, and runs each. Lua gets the value that
 C# has, or the generator says why not: the script also checks the diagnostics.
@@ -55,8 +56,8 @@ EXPECTED = [
     ("XLSG010", "GCOptimize type 'Edges.Half' has the field 'secret', which is not public"),
     ("XLSG010", "GCOptimize type 'Edges.Opt' has the public field 'Level' of type System.Nullable`1[System.Int32]"),
     ("XLSG010", "GCOptimize type 'Edges.Pos' keeps the property 'X' " + FIELD),
-    ("XLSG010", "GCOptimize type 'Edges.Tabled' keeps the property 'P' " + FIELD),
     ("XLSG010", "GCOptimize type 'Edges.Sized' has the field 'hidden', which is not public"),
+    ("XLSG010", "GCOptimize type 'Edges.Tabled' keeps the property 'P' " + FIELD),
     ("XLSG010", "GCOptimize type 'System.DateTime' keeps its value in fields that are not public"),
     ("XLSG010", "GCOptimize type 'System.TimeSpan' keeps its value in fields that are not public"),
 ]
@@ -119,7 +120,7 @@ def check(build):
     work = out / name
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
-    runtime, lib, test, bridge = work / "XLua.Mini.dll", work / "Lib.dll", work / "Edges.dll", work / "Bridge.dll"
+    runtime, lib, late, test, bridge = work / "XLua.Mini.dll", work / "Lib.dll", work / "Late.dll", work / "Edges.dll", work / "Bridge.dll"
     bridge_sources = [REPO / "Test/Native/BridgeRegression/Program.cs", HERE / "BridgeCases.cs"] \
         + [REPO / "Test/Native/BridgeRegression" / (f + ".cs") for f in BRIDGE_CASES.values() if f]
     use = ["-analyzer:" + str(analyzer)] if generate else []
@@ -129,6 +130,7 @@ def check(build):
     try:
         compile_cs(runtime, RUNTIME, [], defines, ["-target:library", "-warn:0"])
         compile_cs(lib, [HERE / "Lib.cs"], [runtime], defines, ["-target:library"] + use + strict)
+        compile_cs(late, [HERE / "Late.cs"], [runtime, lib], defines, ["-target:library"] + use + strict)
         compile_cs(test, [HERE / "Edges.cs"], [runtime, lib], ["EDGES_DEFINED", *defines], ["-target:exe"] + use + strict)
         compile_cs(bridge, bridge_sources, [runtime], defines, ["-target:exe"] + use + strict)
     except RuntimeError as e:
@@ -150,9 +152,10 @@ def check(build):
     for program in [test, bridge]:
         program.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
             "tfm": pack.name, "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
-    code, output = run([dotnet, "exec", test], work, env)
-    if code != 0 or "EDGES_PASS" not in output:
-        problems.append("exit code %d\n%s" % (code, output[-6000:]))
+    for args in [[], ["early"]] if generate else [[]]:
+        code, output = run([dotnet, "exec", test, *args], work, env)
+        if code != 0 or "EDGES_PASS" not in output:
+            problems.append("%s exit code %d\n%s" % (" ".join(args), code, output[-6000:]))
     for case in BRIDGE_CASES:
         code, output = run([dotnet, "exec", bridge, case], work, env)
         fails = [l for l in output.splitlines() if l.startswith("FAIL ")]

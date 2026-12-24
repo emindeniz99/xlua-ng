@@ -174,8 +174,22 @@ namespace XLua
             return true;
         }
 
+        internal int appliedIniters = -1; // of BindingRegistry's; -1 until the env runs them (LuaEnv's constructor)
+
+        // Called where a type, delegate type or interface is new to this env: its
+        // bindings can be in an assembly loaded after the env (BindingRegistry.RegisterLate).
+        void registerLateBindings()
+        {
+            Binding.BindingRegistry.RegisterLate();
+            if (appliedIniters >= 0 && appliedIniters != Binding.BindingRegistry.IniterCount)
+            {
+                Binding.BindingRegistry.ApplyTo(luaEnv, this);
+            }
+        }
+
         void loadType(RealStatePtr L, Type type, bool again)
         {
+            registerLateBindings();
             Utils.EnsureStack(L, Utils.RegisterStack);
             LuaAPI.luaL_newmetatable(L, Utils.MetatableKey(type)); //Create the metatable first; loading may need it.
             LuaAPI.lua_pop(L, 1);
@@ -694,6 +708,7 @@ namespace XLua
         {
             // Generated bindings first (XLua.Binding.AssemblyBindings.Delegate),
             // keyed by the delegate type.
+            registerLateBindings();
             DelegateBridge generatedBridge = bridge as DelegateBridge;
             Func<DelegateBridge, Delegate> generatedCreator;
             if (generatedBridge != null && Binding.BindingRegistry.TryGetDelegateCreator(delegateType, out generatedCreator))
@@ -928,6 +943,7 @@ namespace XLua
         {
             Func<int, LuaEnv, LuaBase> creator;
 
+            registerLateBindings();
             if (!interfaceBridgeCreators.TryGetValue(interfaceType, out creator)
                 && !Binding.BindingRegistry.TryGetInterfaceBridge(interfaceType, out creator))
             {
@@ -1091,6 +1107,7 @@ namespace XLua
             // name, which finds it even after an obfuscator renamed it, and needs no
             // search through every assembly. Types without an entry are looked up
             // by their current name.
+            Binding.BindingRegistry.RegisterLate();
             Type named = Binding.BindingRegistry.TypeByName(className);
             if (named != null)
             {
