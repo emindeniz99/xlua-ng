@@ -1149,11 +1149,17 @@ static int co_body(lua_State *L, call_args *a, lua_State *co) {
 static int call_body(lua_State *L) {
 	call_args *a = (call_args *)lua_touserdata(L, 1);
 	xlua_core_call_t *c = a->c;
+	const xlua_core_t *xc = xlua_core_of(L);
 	lua_State *co = NULL;
 	int i, n, nstr = 0, kind = c->kind & ~XLUA_CALL_START;
 	lua_rawgetp(L, LUA_REGISTRYINDEX, &anchors_key);  /* 2 */
-	lua_pushboolean(L, 0);
-	lua_rawsetp(L, LUA_REGISTRYINDEX, &trace_key);
+	/* A host function that caught the stop of the running call and enters Lua again is
+	 * stopped at once, without a traceback of its own (xlua_core_stop_described): the
+	 * first one stays, for the call around it. */
+	if (!(xc->entry_active && xc->stop_described)) {
+		lua_pushboolean(L, 0);
+		lua_rawsetp(L, LUA_REGISTRYINDEX, &trace_key);
+	}
 	if (xlua_core_push_ref(L, c->env) != LUA_TTABLE) {  /* 3 */
 		return call_fail(L, a, XLUA_ERRHANDLE, "invalid environment handle");
 	}

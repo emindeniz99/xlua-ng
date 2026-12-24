@@ -544,6 +544,21 @@ namespace XLua.Binding { public static class BindingApi { public const int Versi
         Assert.Equal(fresh, withDep(), "the wrapper of Lib.Shop after a compilation without Dep");
     }
 
+    // The wrapper of a struct of another assembly says where its fields are packed, which
+    // the configuration of this one can change while that assembly stays the same.
+    public static void ModelCacheKeysThePackedFields()
+    {
+        var lib = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("Lib", new[]
+            { "namespace Lib { public struct Pair { public int A; public int B { get { return 1; } set { } } } }" })));
+        const string game = Usings + "[assembly: LuaCallCSharp(typeof(Lib.Pair))]\n[assembly: GCOptimize(typeof(Lib.Pair))]\n";
+        Func<string, string> wrapper = more => Harness.Generate(Harness.Compile("Game", new[] { game + more }, new[] { Harness.Runtime, lib }))
+            .Result.GeneratedSources.Single(s => s.HintName.StartsWith("W_Lib_Pair_")).SourceText.ToString();
+        Wrappers.ClearCache();
+        Contains(wrapper(""), "StructFields(L, \"i40 A;\")");
+        // B is the game's property, so nothing is read in xlua.c.
+        Assert.True(!wrapper("[assembly: AdditionalProperties(typeof(Lib.Pair), \"B\")]").Contains("StructFields"), "the wrapper kept the packing of before");
+    }
+
     public static void Xlsg009HotfixOfAnotherAssembly()
     {
         var run = Harness.Generate("Game", Usings + "[assembly: Hotfix(typeof(System.Text.StringBuilder))]\n[assembly: Hotfix(typeof(Shop))]\npublic class Shop { }");
