@@ -812,8 +812,7 @@ namespace XLua
 
                     if (LuaAPI.lua_pcall(_L, 0, -1, errFunc) == 0)
                     {
-                        LuaAPI.lua_remove(_L, errFunc);
-                        return translator.popValues(_L, oldTop);
+                        return translator.popValues(_L, errFunc);
                     }
                     else
                         ThrowExceptionFromError(oldTop);
@@ -911,8 +910,7 @@ namespace XLua
                     }
                     if (LuaAPI.lua_pcall(_L, args.Length, -1, errFunc) == 0)
                     {
-                        LuaAPI.lua_remove(_L, errFunc);
-                        return translator.popValues(_L, oldTop);
+                        return translator.popValues(_L, errFunc);
                     }
                 }
                 ThrowExceptionFromError(oldTop);

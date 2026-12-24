@@ -731,6 +731,8 @@ namespace XLua
     public class ObjectCasters
     {
         Dictionary<Type, ObjectCast> castersMap = new Dictionary<Type, ObjectCast>();
+        // GetCaster(typeof(object)), which every result of LuaFunction.Call needs.
+        internal ObjectCast objectCaster;
         ObjectTranslator translator;
 
         // #t of a table converted to an array or a list. A __len metamethod runs
@@ -856,7 +858,7 @@ namespace XLua
             castersMap[typeof(decimal)] = decimalCaster;
             castersMap[typeof(bool)] = getBoolean;
             castersMap[typeof(string)] =  getString;
-            castersMap[typeof(object)] = getObject;
+            castersMap[typeof(object)] = objectCaster = getObject;
             castersMap[typeof(byte[])] = getBytes;
             castersMap[typeof(IntPtr)] = getIntptr;
             //special type
@@ -1381,6 +1383,7 @@ namespace XLua
         public void AddCaster(Type type, ObjectCast oc)
         {
             castersMap[type] = oc;
+            if (type == typeof(object)) objectCaster = oc;
             refusingArgCasters.Clear(); // they keep the caster they wrap
             translator.ClearTypeOps();
         }

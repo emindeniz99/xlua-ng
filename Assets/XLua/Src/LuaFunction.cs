@@ -181,14 +181,13 @@ namespace XLua
                 int nArgs = 0;
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
                 if (args != null && args.Length > Utils.UncheckedPushes)
                 {
                     Utils.EnsureStack(L, args.Length + 2);
                 }
 
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 if (args != null)
                 {
                     nArgs = args.Length;
@@ -209,11 +208,10 @@ namespace XLua
                 if (error != 0)
                     luaEnv.ThrowExceptionFromError(oldTop);
 
-                LuaAPI.lua_remove(L, errFunc);
                 if (returnTypes != null)
-                    return translator.popValues(L, oldTop, returnTypes);
+                    return translator.popValues(L, errFunc, returnTypes);
                 else
-                    return translator.popValues(L, oldTop);
+                    return translator.popValues(L, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
