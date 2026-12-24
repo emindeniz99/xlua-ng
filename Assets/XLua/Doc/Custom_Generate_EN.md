@@ -36,7 +36,7 @@ The helpers of `TemplateCommon.lua.txt`, such as `ForEachCsList`, went with the 
 
 ## Where the generator's output is
 
-The source generator writes no files into the project: the compiler adds its sources to each compilation of an assembly that uses xLua. Outside Unity, `csc -generatedfilesout:<folder>` writes them to disk (see [General/README.md](../../../General/README.md#optional-code-generation)). For each assembly they are in the namespace `XLua.Generated.<assembly>_<hash>`:
+The source generator writes no files into the project: the compiler adds its sources to each compilation of an assembly that uses xLua. Outside Unity, `csc -generatedfilesout:<folder>` writes them to disk (see [General/README.md](../../../General/README.md#generated-code)). For each assembly they are in the namespace `XLua.Generated.<assembly>_<hash>`:
 
 | File | Contents |
 |---|---|
