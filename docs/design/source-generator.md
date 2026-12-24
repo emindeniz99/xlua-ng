@@ -1650,7 +1650,8 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   sees all assemblies at once, so it needs no such rule.
 - **xLua's defaults:** `SysGenConfig`'s lists (UnityEngine vectors, `Color`,
   `Quaternion`, `Ray`, `Bounds`, `Ray2D` and three `AdditionalProperties`
-  entries; since 2026-12-24 also `Rect`, `Vector2Int`, `Vector3Int` and `Color32`) are repeated as assembly attributes, as M1 planned. In the asmdef
+  entries; since 2026-12-24 also `Rect`, `Vector2Int`, `Vector3Int` and
+  `Color32`) are repeated as assembly attributes, as M1 planned. In the asmdef
   layout the generator then writes their pushers into `XLua.dll` too
   (`asmdef_compile_check.py --source-gen` checks `Push_UnityEngine_Vector3_`
   there, against 2021.3, 6000.3 and 6000.6).

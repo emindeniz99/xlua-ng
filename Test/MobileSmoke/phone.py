@@ -129,6 +129,13 @@ def explain(log, known, what):
     return problem
 
 
+def write_state(file, state):
+    """Whole or not at all: after a full disk the same command must still find what was there."""
+    new = file.with_suffix(".new")
+    new.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    os.replace(new, file)
+
+
 def errors_in(text):
     return [l for l in text.splitlines() if re.search(r"\berror\b|XLUA_NG_.*FAIL|Exception:", l, re.I)]
 
@@ -271,6 +278,10 @@ def has_luascript(library):
     return b"luascript=on" in data
 
 
+def wants_luajit(a):
+    return any(app.engine == "luajit" for app in a.apps)
+
+
 def libraries(a, c, platform, engines):
     """{engine: library file}, built here or taken from an artifact. LuaJIT may be missing: its app is then left out."""
     if a.run or a.artifacts:
@@ -303,7 +314,7 @@ def libraries(a, c, platform, engines):
                              "sudo xcode-select -s /Applications/Xcode.app"),
                             (r"CMake [\d.]+ or higher is required", "cmake is too old: brew upgrade cmake")], "The native build for " + platform)
     found = {"lua55": a.work / "native/plugin_lua55" / LIBRARY[platform]}
-    if any(app.engine == "luajit" for app in a.apps):
+    if wants_luajit(a):
         say("Building the same with LuaJIT")
         log = a.work / "logs" / ("native-%s-luajit.log" % platform)
         if c.run([REPO / "build" / ("make_%s_luajit.sh" % platform)], log, 1800, env):
@@ -358,8 +369,8 @@ def prepare(a, c, platforms):
                                  "the .NET SDK is missing. brew install mise, then in this folder: mise trust && mise install dotnet")],
                           "prepare.py for " + p)
         if not c.dry:
-            (project / "phone.json").write_text(json.dumps({"unity": version, "editor": str(engines), "luascript": script, "source": source(),
-                                                          "libraries": libraries_from(a)}) + "\n")
+            write_state(project / "phone.json", {"unity": version, "editor": str(engines), "luascript": script, "source": source(),
+                                                 "libraries": libraries_from(a), "luajit_tried": bool(a.run or a.artifacts or wants_luajit(a))})
             if not script["lua55"]:
                 say("NOTE: this library has no LuaScript, so its 4 checks will say NOT RUN. A local build (without --run) has it.")
     say("PREPARED: %s" % a.work)
@@ -370,10 +381,12 @@ def libraries_from(a):
 
 
 def prepared(a, platform):
-    """What phone.json says, or None when there is no project of this source with these libraries."""
+    """What phone.json says, or None when there is no project of this source with these libraries.
+    One made without LuaJIT will do when it could not be had, not when that run did not ask for it (--app on)."""
     file = a.work / platform / "phone.json"
     state = json.loads(file.read_text()) if file.is_file() else {}
-    return state if state.get("source") == source() and state.get("libraries") == libraries_from(a) else None
+    return state if state.get("source") == source() and state.get("libraries") == libraries_from(a) \
+        and (state.get("luajit_tried") or not wants_luajit(a)) else None
 
 
 # ---------------------------------------------------------------- iPhone
@@ -405,6 +418,7 @@ def xcode(a, c):
 
 def team(a, c):
     if a.team:
+        a.private.append(a.team)
         return a.team
     if c.dry:
         c.show(["security", "find-certificate", "-a", "-c", "Apple Development", "-p"])
@@ -418,6 +432,7 @@ def team(a, c):
         if found and r.returncode == 0:
             name = re.search(r"\bO ?= ?([^,/]+)", r.stdout)
             teams[found.group(1)] = name.group(1).strip() if name else ""
+    a.private += [*teams, *teams.values()]
     if not teams:
         raise Problem("No signing team found. In Xcode: Settings, Accounts, add your Apple ID (a free one works), then Manage Certificates, "
                       "+, Apple Development. Or give the team: --team ABCDE12345")
@@ -455,6 +470,7 @@ def iphone(a, c):
             continue
         label = properties.get("name", "") or hardware.get("marketingName", "")
         udid = hardware.get("udid") or d["identifier"]
+        a.private += [udid, label]
         system = properties.get("osVersionNumber", "")
         if a.device and a.device not in (udid, label):
             continue
@@ -487,9 +503,6 @@ class Iphone:
             return
         self.id, self.label = iphone(a, c)
         say("iPhone: " + self.label)
-
-    def private(self):
-        return [self.id, self.label, self.team]
 
     def app_id(self, name):
         # An identifier belongs to the first team that registers it, so the team is a part of it.
@@ -581,6 +594,7 @@ def android_phone(a, c, adb):
         m = re.match(r"(\S+)\s+(device|unauthorized|offline|no permissions)\b(.*)", line)
         if not m or a.device and a.device != m.group(1):
             continue
+        a.private.append(m.group(1))
         model = re.search(r"model:(\S+)", m.group(3))
         if m.group(2) == "device":
             ready.append((m.group(1), model.group(1) if model else ""))
@@ -611,9 +625,6 @@ class Android:
         self.label = ""
         if not c.dry:
             say("Android phone: %s, API %s" % (model, sdk))
-
-    def private(self):
-        return [self.id]
 
     def shell(self, *args, timeout=60):
         return self.c.read([self.adb, "-s", self.id, "shell", *args], timeout)[1]
@@ -705,7 +716,7 @@ class Report:
     def __init__(self, a, platform):
         self.a, self.platform = a, platform
         self.file = a.work / ("xlua-ng-phone-%s.txt" % platform)
-        self.private, self.problems, self.unity, self.results = [], [], "", {}
+        self.problems, self.unity, self.results = [], "", {}
 
     def problem(self, e):
         text = str(e)
@@ -735,7 +746,7 @@ class Report:
         for app, r in done:
             lines += ["", "=" * 20 + " " + app.title, r["text"].strip()]
         self.a.work.mkdir(parents=True, exist_ok=True)
-        self.file.write_text(scrub("\n".join(lines) + "\n", self.private), encoding="utf-8")
+        self.file.write_text(scrub("\n".join(lines) + "\n", self.a.private), encoding="utf-8")
 
 
 def speed(texts):
@@ -839,12 +850,18 @@ def run_apps(a, c, platform, report):
     report.write()
     # The phone first: a missing one shows before the long build.
     phone = Iphone(a, c) if platform == "ios" else Android(a, c, engines)
-    report.private += phone.private()
+    for r in saved.values():
+        # What another phone said is no result of this one. The build is the same.
+        if r.get("phone") != phone.id:
+            for name in ["text", "seconds", "pages"]:
+                r.pop(name, None)
+            r["phone"] = phone.id
     failed = False
     for app in a.apps:
         r = saved[app.name]
         if app.engine not in state["luascript"]:
             say("\nLeft out: %s (no library)" % app.title)
+            failed = failed or bool(a.app)   # asked for by name
             continue
         if re.search(r"^XLUA_PHONE_RESULT PASS", r.get("text", ""), re.M):
             say("\nAlready done: %s (--again repeats it)" % app.title)
@@ -882,7 +899,7 @@ def run_apps(a, c, platform, report):
 def save(c, folder, platform, app, r):
     if not c.dry:
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / ("%s-%s.json" % (platform, app.name))).write_text(json.dumps(r, indent=1), encoding="utf-8")
+        write_state(folder / ("%s-%s.json" % (platform, app.name)), r)
 
 
 def build_app(a, c, app, build, project, out, exe, phone, version, luascript):
@@ -1022,6 +1039,7 @@ def main():
         p.error("doctor builds, installs and changes nothing; it has no --dry-run")
     a.work = a.work.resolve()
     a.apps = [app for app in APPS if not a.app or app.name in a.app]
+    a.private = []   # what the report leaves out: added where it is read, since the next line may already fail and name it
     c = Commands(a.dry_run)
     try:
         if a.command == "doctor":

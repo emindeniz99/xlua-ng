@@ -792,7 +792,11 @@ functions with a callback?
   alone does not bound time: a script at its memory limit runs a full
   collection for every allocation (1,000,000 instructions took 36 s with a
   16 MB limit in a program that recurses until memory is refused); the time
-  limit is the bound for that. Not run: a watchdog thread from C#, Windows,
+  limit is the bound for that. It is late by what is left of the collection
+  that runs at the deadline, since nothing stops one inside; where no watchdog
+  thread runs (WebGL), the clock is read only every 10,000 instructions,
+  about 0.36 s in that program. [C from `core_hook` and `CLOCK_SLICE`; the delay
+  itself was not measured] Not run: a watchdog thread from C#, Windows,
   macOS, AArch64, players. [C for the numbers; U elsewhere]
 
 ## Still open

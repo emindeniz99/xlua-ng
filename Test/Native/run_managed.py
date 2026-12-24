@@ -134,9 +134,11 @@ def run(cmd, check=False, capture=False, **kwargs):
     try:
         out, _ = proc.communicate(timeout=a.timeout)
     except subprocess.TimeoutExpired:
-        if os.name == "posix" and str(cmd[0]) == a.mono:
-            dump_threads(proc)
-        kill_group(proc)
+        try:
+            if os.name == "posix" and str(cmd[0]) == a.mono:
+                dump_threads(proc)
+        finally:   # also after Ctrl-C while it waits for the dump
+            kill_group(proc)
         out, _ = proc.communicate()
         if out:
             head, title, stacks = out.partition("Full thread dump:")
