@@ -110,7 +110,7 @@ class G:
         for i in range(s.r.randint(0,2)):
             t=s.ty(); f="s%d_%d"%(k,i); body+="  public static %s %s = Fz.Mk<%s>();\n"%(t,f,t)
             s.call("CS.%s.%s"%(name,f)); 
-            for _ in range(3): v=s.lv(t); s.call("CS.%s.%s = %s local r = CS.%s.%s CS.%s.%s = nil return r"%(name,f,v,name,f,name,f),stmt=True)
+            for _ in range(3): v=s.lv(t); s.call("local old = CS.%s.%s CS.%s.%s = %s local r = CS.%s.%s CS.%s.%s = old return r"%(name,f,name,f,v,name,f,name,f),stmt=True)
         for i in range(s.r.randint(0,2)):
             t=s.ty(); f="p%d_%d"%(k,i); acc=s.r.choice(["{ get { Fz.L(\"get %s\"); return Fz.Mk<%s>(); } set { Fz.L(\"set %s\", value); } }"%(f,t,f)]*3+["{ get { return Fz.Mk<%s>(); } }"%t,"{ set { Fz.L(\"set %s\", value); } }"%f]); body+="  public %s %s %s\n"%(t,f,acc); fields.append((f,t))
         for f,t in fields:
