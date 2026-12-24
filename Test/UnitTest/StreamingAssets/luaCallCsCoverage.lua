@@ -2379,9 +2379,8 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexerByInteger(self)
 end
 
 -- An index outside int is refused. It was cut to 32 bits: a[2^32] read and wrote
--- element 0. The same for an int key of an indexer, in every way to bind it:
--- ByInt has generated code where the pass has any, the types without
--- [LuaCallCSharp] are emitted, and an internal type goes through reflection.
+-- element 0. The same for the position in a list, in every way to bind it. The
+-- int of any other indexer is a key and wraps: a hash or a colour is ordinary there.
 function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
     local C = CS.Coverage
     local outside = { 2^31, 2^32, -2^32, 2^40 + 1, 2^53, -2^31 - 1 }
@@ -2410,31 +2409,38 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
         ASSERT_EQ(next(a, math.maxinteger), nil)
     end
 
-    local indexed = { C.ByInt() }
-    if not CS.LuaTestCommon.NoReflection() then
-        indexed[2] = C.ShapesIndexerReflected()
-        indexed[3] = C.ReflectedCalls.Ints()
-        indexed[4] = CS.Upstream.EnvReflectionCache.Make()
-        for i = 2, 4 do indexed[i][0] = 5 end
+    local reflection = not CS.LuaTestCommon.NoReflection()
+    local lists = { C.ListGenerated() }
+    if reflection then
+        lists[2], lists[3], lists[4] = C.ListEmitted(), C.Keyed.Reflected(), C.ReflectedCalls.Ints()
     end
-    for n, o in ipairs(indexed) do
+    for _, o in ipairs(lists) do
+        if o.Count == 0 then o:Add(4) end
+        o[0] = 5
         for _, i in ipairs(outside) do
             local text = "index " .. string.format("%.0f", i) .. " is outside the range of int"
             expectError(text, function() return o[i] end)
-            expectError(text, function() o[i] = n == 1 and "x" or 7 end)
+            expectError(text, function() o[i] = 7 end)
         end
-        if n > 1 then ASSERT_EQ(o[0], 5) end
+        ASSERT_EQ(o[0], 5)
     end
-    ASSERT_EQ(indexed[1].Name, "member")
-    ASSERT_EQ(indexed[1][-2^31], "at -2147483648")
 
-    -- this[int] and this[double]: a float outside int is for the double, an integer
-    -- (every such number on LuaJIT) is for the int, which refuses it.
-    if not CS.LuaTestCommon.NoReflection() then
-        local integer = math.tointeger and math.tointeger(2^32) or 2^32
-        expectError("index 4294967296 is outside the range of int", function() return CS.OverloadPick()[integer] end)
-        if rawget(_G, "jit") == nil then ASSERT_EQ(CS.OverloadPick()[2^32], "double") end
-        ASSERT_EQ(CS.OverloadPick()[3], "int")
+    if not CS.BridgeHardening.Defines.StrictIntRange() then
+        local colour, signed = 0xFF8800FF, 0xFF8800FF - 2^32
+        ASSERT_EQ(C.ByInt()[colour], "at " .. string.format("%.0f", signed))
+        if reflection then
+            for _, o in ipairs({ C.ShapesIndexerReflected(), CS.Upstream.EnvReflectionCache.Make() }) do
+                o[colour] = 3
+                ASSERT_EQ(o[signed], 3)
+                ASSERT_EQ(o[colour], 3)
+            end
+            local d = C.Keyed.Dictionary()
+            d[colour] = "red"
+            ASSERT_EQ(d[signed], "red")
+            local keyed = C.Keyed()
+            keyed:Add(string.format("%.0f", signed))
+            ASSERT_EQ(keyed[colour], string.format("%.0f", signed))
+        end
     end
 end
 

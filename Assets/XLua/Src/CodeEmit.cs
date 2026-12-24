@@ -2354,9 +2354,9 @@ namespace XLua
                         il.Emit(OpCodes.Ldc_I4_M1);
                         il.Emit(OpCodes.Beq, endOfGetValue);
                     }
-                    if (isIndexer && j == 0 && paramRawType == typeof(int))
+                    if (isIndexer && j == 0 && paramRawType == typeof(int) && Utils.IndexIsPosition(method.DeclaringType))
                     {
-                        // An int key does not wrap.
+                        // A position does not wrap.
                         il.Emit(OpCodes.Ldloc, L);
                         il.Emit(OpCodes.Ldc_I4, luaPos++);
                         il.Emit(OpCodes.Call, LuaAPI_xlua_checkindex);

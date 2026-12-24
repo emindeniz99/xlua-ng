@@ -2105,10 +2105,22 @@ namespace XLua.SourceGenerator
             return typeof(Compilation).Assembly.GetName().Version < new Version(4, 10);
         }
 
-        // The key of an indexer; an int key does not wrap (LuaDLLBridge.cs xlua_checkindex).
-        static string IndexKey(ITypeSymbol type, string variable, Compilation c)
+        // The int of a list's indexer is a position and does not wrap
+        // (Utils.cs IndexIsPosition, LuaDLLBridge.cs xlua_checkindex).
+        static bool IsPosition(IMethodSymbol accessor, Compilation c)
         {
-            if (Full(type, c) == "System.Int32") return Cs(type, c) + " " + variable + " = " + LuaAPI + ".xlua_checkindex(L, 2)";
+            var type = accessor.ContainingType;
+            return Full(accessor.Parameters[0].Type, c) == "System.Int32"
+                && accessor.OriginalDefinition.Parameters[0].Type.TypeKind != TypeKind.TypeParameter
+                && new[] { type }.Concat(type.AllInterfaces).Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IList_T
+                    || Full(i, c) == "System.Collections.IList");
+        }
+
+        // The key of an indexer.
+        static string IndexKey(IMethodSymbol accessor, string variable, Compilation c)
+        {
+            var type = accessor.Parameters[0].Type;
+            if (IsPosition(accessor, c)) return Cs(type, c) + " " + variable + " = " + LuaAPI + ".xlua_checkindex(L, 2)";
             return Cast(type, 2, variable, true, false, c);
         }
 
@@ -2128,9 +2140,9 @@ namespace XLua.SourceGenerator
                 w.Line("int gen_valid;");
                 if (!w.Gcm) w.Line("global::XLua.ObjectTranslator translator;");
                 w.Line("var gen_self = " + Api + ".GetSelfAndValues(L, out translator, 0x40, out gen_value0, out gen_value1, out gen_value2, out gen_valid) as " + Names.Cs(type) + ";");
-                // An int key outside int goes the long way too, to raise.
-                bool isInt = Full(info.Indexers[0].Parameters[0].Type, c) == "System.Int32";
-                w.Open("if (gen_self != null && gen_valid != 0" + (isInt ? " && gen_value0 == unchecked((int)gen_value0)" : "") + ")");
+                // A position outside int goes the long way too, to raise.
+                bool position = IsPosition(info.Indexers[0], c);
+                w.Open("if (gen_self != null && gen_valid != 0" + (position ? " && gen_value0 == unchecked((int)gen_value0)" : "") + ")");
                 w.Line(integer + " gen_key = unchecked((" + integer + ")gen_value0);");
                 w.Line(LuaAPI + ".lua_pushboolean(L, true);");
                 w.Line(Push(info.Indexers[0].ReturnType, IndexerGet(info.Indexers[0], "gen_self", "gen_key", c), c) + ";");
@@ -2153,7 +2165,7 @@ namespace XLua.SourceGenerator
                     Body = () =>
                     {
                         w.Line(Self(type, c) + ";");
-                        w.Line(IndexKey(key.Type, "index", c) + ";");
+                        w.Line(IndexKey(getter, "index", c) + ";");
                         w.Line(LuaAPI + ".lua_pushboolean(L, true);");
                         w.Line(Push(getter.ReturnType, IndexerGet(getter, "gen_to_be_invoked", "index", c), c) + ";");
                         w.Line("return 2;");
@@ -2187,7 +2199,7 @@ namespace XLua.SourceGenerator
                     Body = () =>
                     {
                         w.Line(Self(type, c) + ";");
-                        w.Line(IndexKey(key.Type, "key", c) + ";");
+                        w.Line(IndexKey(setter, "key", c) + ";");
                         if (IsStruct(valueType, c) || MemberContext.IsRefReadOnly(key))
                         {
                             w.Line(Cast(valueType, 3, "gen_value", true, false, c) + ";");

@@ -416,9 +416,9 @@ namespace XLua.LuaDLL
             return (int)value;
         }
 
-        // The int key of an indexer (List<T>, Dictionary<int, V>, this[int]): as
-        // xlua_checkint32, but a key outside int raises instead of wrapping,
-        // which would read or write another element.
+        // The position in a list (Utils.IndexIsPosition): as xlua_checkint32,
+        // but one outside int raises instead of wrapping, which would read or
+        // write another element.
         public static int xlua_checkindex(IntPtr L, int index)
         {
             long value = xlua_checkinteger(L, index);
