@@ -89,7 +89,10 @@ so the same numbers give other sequences now; the unit tests keep the cases.
 
 - **LuaJIT: C stack overflow in pure Lua recursion through `string.gsub`** [C].
   LuaJIT counts only C# functions, and `gsub` takes 8 KB of C stack for each
-  level. Plain LuaJIT crashes the same way without xLua.
+  level. Plain LuaJIT crashes the same way without xLua. Fixed on 2026-12-24,
+  with the same crash in nested coroutines and, on a stack of 1 MB, in
+  `table.sort`, `load`, `tostring` and `string.format`
+  ([LUA_PATCHES.md](../../build/LUA_PATCHES.md)).
 - **LuaJIT: an error in a coroutine that runs inside a debug hook** [C] breaks an
   assumption of LuaJIT itself (assert in `lj_dispatch.c`, "active hook flag
   removed"). The fuzzer leaves hooks out on LuaJIT.

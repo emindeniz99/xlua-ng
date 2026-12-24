@@ -27,6 +27,9 @@ static LJ_AINLINE void lj_state_checkstack(lua_State *L, MSize need)
     lj_state_growstack(L, need);
 }
 
+/* xlua-ng: raises an error when little C stack is left (build/xlua_core.c). */
+LJ_DATA void (*xlua_cstack_check)(lua_State *L, void *resumed);
+
 LJ_FUNC lua_State *lj_state_new(lua_State *L);
 LJ_FUNC void LJ_FASTCALL lj_state_free(global_State *g, lua_State *L);
 #if LJ_64 && !LJ_GC64 && !(defined(LUAJIT_USE_VALGRIND) && defined(LUAJIT_USE_SYSMALLOC))

@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -38,6 +38,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 
 lib = C.CDLL(str(Path(sys.argv[1]).resolve()))
 P = C.c_void_p
@@ -1522,6 +1523,79 @@ def check_luajit_upstream_fixes(state):
         assert(not loadstring("# comment\\nreturn 1"))
         assert(loadstring("# 100\\nreturn debug.getinfo(1, 'l').currentline")() == 100)
     """)
+
+
+def check_nested_c_calls(state):
+    """Endless recursion through functions that C calls: replacement functions of
+    string.gsub, table.sort comparators, metamethods, load's reader, coroutines. Lua 5.x
+    counts nested C calls and stops at 200. LuaJIT counts nothing, and the C stack
+    overflowed (SIGSEGV) in gsub and in coroutines, and on a stack of 1 MB (the main
+    thread on Windows and iOS) in most of the others: cstack_check (build/xlua_core.c)
+    now raises an error before that. The error also has to pass LuaEnv's message handler,
+    and a recursion that ends must still work."""
+    code = """
+        local kinds, depth = {}, 0
+        local function meta(event, f) return setmetatable({}, {[event] = f}) end
+        function kinds.gsub(f) return (("x"):gsub(".", f)) end
+        function kinds.gsub_index(f) return (("x"):gsub(".", meta("__index", f))) end
+        function kinds.sort(f) table.sort({3, 2, 1}, function() f() return false end) end
+        function kinds.sort_lt(f)
+            local lt = {__lt = function() f() return false end}
+            table.sort({setmetatable({}, lt), setmetatable({}, lt)})
+        end
+        function kinds.tostring(f) return (tostring(meta("__tostring", function() f() return "x" end))) end
+        function kinds.load(f)
+            local ok, message = load(function() f() end)
+            if not ok then error(message, 0) end
+        end
+        function kinds.wrap(f) coroutine.wrap(f)() end
+        function kinds.resume(f)
+            local ok, message = coroutine.resume(coroutine.create(f))
+            if not ok then error(message, 0) end
+        end
+        function kinds.wrap_gsub(f) coroutine.wrap(function() return (("x"):gsub(".", f)) end)() end
+        for name, call in pairs(kinds) do
+            local limit
+            local function recurse()
+                depth = depth + 1
+                if not limit or depth < limit then call(recurse) end
+            end
+            limit, depth = 40, 0
+            recurse()
+            assert(depth >= 40, name)
+            for _ = 1, 2 do
+                limit, depth = nil, 0
+                local handler
+                local ok, message = xpcall(recurse, function(m)
+                    handler = ("x"):gsub(".", function() return "called" end)
+                    return m
+                end)
+                assert(not ok and tostring(message):find("stack overflow", 1, true), name .. ": " .. tostring(message))
+                assert(depth > 40, name .. ": " .. depth)
+                assert(handler == "called", name)
+            end
+        end
+    """
+    lib.get_error_func_ref.argtypes = [P]
+
+    def check():
+        reference = lib.get_error_func_ref(state)
+        lib.xlua_rawgeti(state, REGISTRY, reference)
+        assert lib.luaL_loadstring(state, code.encode()) == 0
+        status = lib.lua_pcall(state, 0, 0, -2)
+        failures.extend([lib.lua_tolstring(state, -1, None).decode()] if status else [])
+        lib.lua_settop(state, 0)
+
+    failures = []
+    check()
+    if is_luajit(state):
+        lib.lua_settop(state, 0)
+        before = threading.stack_size(1 << 20)
+        thread = threading.Thread(target=check)
+        thread.start()
+        thread.join()
+        threading.stack_size(before)
+    assert not failures, failures
 
 
 def check_call_chain(state):
@@ -4645,7 +4719,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
