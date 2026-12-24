@@ -2866,6 +2866,7 @@ folders. `--stripping` takes the four levels of the Player Settings:
 python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.0.85f1 \
     --plugin build/libxlua.so --output O --stripping High
 python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityMatrix/Il2cppLinux/Stripped.cs
+python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --define XLUA_PRESET_MINIMAL   # with a minimal plugin
 ```
 
 The first command keeps the suite's own types, as a game does with
