@@ -1114,6 +1114,9 @@ namespace XLua
         }
 
 #if !XLUA_NO_LUASCRIPT_EXTRAS  // ToDictionary, IPairs, the tuple calls, Register with 3 or 4 arguments
+#if !(XLUA_NO_TYPED_REFERENCE || (ENABLE_IL2CPP && !UNITY_2022_1_OR_NEWER))  // else LuaConversions2021.cs
+        static void DisposeRead<T>(T value) { DisposeResult(__makeref(value)); }
+
         // Disposes the handles a result holds, on the error path of the tuple reads.
         static void DisposeResult(TypedReference value)
         {
@@ -1147,6 +1150,7 @@ namespace XLua
                 }
             }
         }
+#endif
 
 #endif
         // ---- iteration ----

@@ -95,7 +95,7 @@ namespace Soak
             {
                 Env.Tick();
                 Env.FullGc();
-                return XLua.LuaDLL.Lua.lua_gc(Env.L, LuaGCOptions.LUA_GCCOUNT, 0) * 1024L;
+                return Env.Memroy * 1024L;
             }
         }
     }
@@ -315,15 +315,26 @@ namespace Soak
     public class Envs : Part
     {
         readonly Enemy player = new Enemy(1);
+        readonly List<LuaEnv> closing = new List<LuaEnv>();
 
         public override void Frame(int frame)
         {
             if (frame % 500 != 0) return;
-            using (var env = new LuaEnv())
-            {
-                Use(env, frame);
-                env.Tick();
-            }
+            var env = new LuaEnv();
+            Use(env, frame);
+            closing.Add(env);
+            closing.RemoveAll(Closed);
+            if (closing.Count > 10) throw new InvalidOperationException("10 environments do not close");
+        }
+
+        // IL2CPP's collector takes an old address on the stack for a reference, so a delegate that nobody has can keep its
+        // env open for a while. The next level closes it.
+        static bool Closed(LuaEnv env)
+        {
+            env.Tick();
+            try { env.Dispose(); }
+            catch (InvalidOperationException) { return false; }
+            return true;
         }
 
         // A delegate in a local variable would keep the env from closing.

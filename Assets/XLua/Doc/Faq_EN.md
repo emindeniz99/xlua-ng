@@ -128,7 +128,7 @@ The historical UWP instructions require the **Universal Windows Platform develop
 
 ## How do I fix "please install the Tools"?
 
-Hotfix injection needs `Tools/XLuaHotfixInject.exe` in a `Tools` directory next to `Assets`, at the Unity project root. The repository and the UPM package do not contain the program: extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
+Hotfix injection needs `XLuaHotfixInject.exe`. A released UPM package has it in `Tools~`. The repository, and a package built without `--hotfix-tools`, do not: then it belongs into a `Tools` directory next to `Assets`, at the Unity project root. Extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
 
 ## How do I fix "This delegate/interface must add to CSharpCallLua: XXX"?
 
@@ -205,6 +205,8 @@ With the supported allocation-free delegate, `LuaTable`, `LuaFunction`, and arra
 3. Structs whose fields contain only value types, including nested structs meeting the same condition.
 
 Configure enums and eligible structs with `GCOptimize`. This does not promise that all calling APIs or the surrounding application code are allocation-free.
+
+From C#, `LuaFunction.Call` with one to four arguments allocates nothing for them; a function that returns something gives a new `object[]`, with a box for each number. For more arguments, or for results, take a delegate once with `LuaTable.Get<T>` and keep it: it is also faster. `Call` compiles about 0.5 KB of IL2CPP code for each combination of value types it is called with, and about 2 KB for the first use of a value type.
 
 ## Can I use reflection on iOS?
 

@@ -125,13 +125,14 @@ memory before.
 
    "Add package from tarball..." in the Package Manager works up to Unity 6.6.
    Unity 6.7 blocks it by default, because the package has no signature.
-4. If you use hotfix, extract `xlua-tools_<tag>.tgz` into the project folder.
+4. Hotfix needs nothing more: the package has the injector. `xlua-tools_<tag>.tgz` is for projects that use the sources in
+   `Assets/`.
 
 ### Update
 
 Close Unity, which keeps the native library open. Delete
 `Packages/com.xlua-ng.xlua`, extract the new version in its place, and delete
-the hotfix tools of the old version too: C#, native libraries and tools belong
+hotfix tools of an older version in the project's `Tools/`, which win over the package's: C#, native libraries and tools belong
 together, and a `LuaEnv` refuses a library whose interface is another. Compile Lua
 bytecode again. What changed is in this file, newest version first.
 

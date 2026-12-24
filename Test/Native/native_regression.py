@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -740,6 +740,153 @@ assert(not pcall(xlua.structclone))
 tagged, untagged, plainmeta, object, lud = nil
 """)
     lib.lua_settop(state, 0)
+
+
+def check_c_function_result(state):
+    """A lua_CFunction returns an int, and the ABI of x64 leaves the upper half of the result
+    register undefined. LuaJIT's interpreter took all of it for the number of results and read
+    far outside the stack (build/LUA_PATCHES.md). Python's ctypes leaves such a value on Windows;
+    this callback returns one everywhere."""
+    lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+    lib.lua_pushcclosure.restype = None
+
+    @C.CFUNCTYPE(C.c_int64, P)
+    def answer(L):
+        lib.lua_pushnumber(L, 42.0)
+        return 0x7f5400000001
+    lib.lua_pushcclosure(state, C.cast(answer, P), 0)
+    lib.lua_setglobal(state, b"answer")
+    run(state, """
+        for i = 1, 200 do
+            local x, y = answer()
+            assert(x == 42 and y == nil)
+            assert(select("#", answer()) == 1)
+        end
+    """)
+
+
+def check_struct_finalizer(state):
+    """LuaJIT keeps xLua's structs out of its list of userdata (build/LUA_PATCHES.md), where
+    the collector looks for __gc. A metatable with __gc that a struct gets later, through
+    debug.setmetatable, must put it back at any point of a collection, and nothing may be
+    lost or freed twice. The rules are PUC Lua's, so every runtime runs the same checks: a
+    __gc counts when it is in the metatable at that moment, not when it is added later."""
+    for name, args, res in [("lua_pushcclosure", [P, P, C.c_int], None), ("luaL_openlibs", [P], None),
+                            ("lua_setfield", [P, C.c_int, C.c_char_p], None), ("lua_pushvalue", [P, C.c_int], None)]:
+        getattr(lib, name).argtypes = args
+        getattr(lib, name).restype = res
+    meta = tagged_meta(state, 5)
+
+    @CSFunction
+    def push(L):
+        lib.xlua_pushstruct(L, 12, meta)
+        return 1
+    lib.lua_pushcclosure(state, C.cast(push, P), 0)
+    lib.lua_setglobal(state, b"push")
+    lib.xlua_rawgeti(state, REGISTRY, meta)
+    lib.lua_setglobal(state, b"meta")
+    run(state, """
+local get, set = xlua.genaccessor(0, 4)
+local function clean() collectgarbage() collectgarbage() end
+clean()
+local before = collectgarbage("count")
+for i = 1, 100000 do push() end
+clean()
+assert(collectgarbage("count") < before + 100, "dead structs stay")
+
+-- A finalizer runs once for each struct that got one, and sees the struct, at every step of the collector.
+local expected, seen, wrong, kept = 0, {}, 0, {}
+local finalized = {__gc = function(s)
+    local id = get(s)
+    if id == 0 or seen[id] then wrong = wrong + 1 end
+    seen[id] = true
+end}
+local held = {}
+for i = 1, 200 do held[i] = push() set(held[i], 0) end
+for round = 1, 20 do
+    for i = 1, 2000 do
+        local s = i % 3 == 0 and xlua.structclone(held[i % 200 + 1]) or push()
+        set(s, 0)
+        if i % 7 == 0 then held[i % 200 + 1] = s end
+        if i % 5 == 0 then
+            local old = held[(i * 31) % 200 + 1] -- old, with a random color, and new
+            for _, x in ipairs({old, s}) do
+                if get(x) == 0 then
+                    expected = expected + 1
+                    set(x, expected)
+                    debug.setmetatable(x, finalized)
+                end
+            end
+            for k = 1, 200 do if get(held[k]) ~= 0 then held[k] = push() set(held[k], 0) end end
+        end
+        if i % 11 == 0 then collectgarbage("step", (i % 4)) end
+    end
+end
+clean() clean()
+local n = 0
+for _ in pairs(seen) do n = n + 1 end
+assert(wrong == 0, wrong .. " finalizers saw a wrong struct")
+assert(n == expected and n > 1000, n .. " of " .. expected .. " finalizers ran")
+
+-- A second metatable with __gc, a metatable without, and nil.
+local count = 0
+local other = {__gc = function() count = count + 1 end}
+for i = 1, 10 do
+    local s = push()
+    debug.setmetatable(s, {__gc = function() count = count + 100 end})
+    debug.setmetatable(s, other)
+    local t = push()
+    debug.setmetatable(t, other)
+    debug.setmetatable(t, {})
+    debug.setmetatable(push(), nil)
+end
+clean() clean()
+assert(count == 10, count)
+
+-- A __gc added to the metatable that structs already have counts for later ones.
+count = 0
+local early = push()
+meta.__gc = other.__gc
+early = nil
+clean() clean()
+assert(count == 0, "a __gc that came later ran")
+push()
+clean() clean()
+assert(count == 1, count)
+meta.__gc = nil
+
+-- One that is alive when the state closes.
+at_close = push()
+set(at_close, 77)
+debug.setmetatable(at_close, {__gc = function(s) if get(s) == 77 and closed then closed() end end})
+push, meta = nil
+""")
+    lib.lua_settop(state, 0)
+
+    # lua_close runs that finalizer and gives all memory back.
+    closing = lib.luaL_newstate()
+    lib.luaL_openlibs(closing)
+    lib.luaopen_xlua(closing)
+    closed = []
+
+    @CSFunction
+    def on_close(L):
+        closed.append(1)
+        return 0
+    meta = tagged_meta(closing, 5)
+    for i in range(1000):
+        lib.xlua_pushstruct(closing, 12, meta)
+        lib.lua_settop(closing, 0)
+    lib.lua_createtable(closing, 0, 0)
+    lib.lua_pushcclosure(closing, C.cast(on_close, P), 0)
+    lib.lua_setfield(closing, -2, b"__gc")
+    for i in range(3):
+        lib.xlua_pushstruct(closing, 12, meta)
+        lib.lua_pushvalue(closing, 1)
+        lib.lua_setmetatable(closing, -2)
+        lib.lua_setglobal(closing, b"s%d" % i)
+    lib.lua_close(closing)
+    assert len(closed) == 3, closed
 
 
 def check_struct_bounds(state):
@@ -5077,7 +5224,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

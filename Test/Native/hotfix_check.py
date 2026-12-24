@@ -57,6 +57,12 @@ source generator milestone M11.
    (Assets/Plugins/iOS/HotfixFlags.cpp) read while two threads grow them,
    under ThreadSanitizer.
 
+9. The Editor's step of a player build (Hotfix.cs, compiled as in the Editor
+   against HotfixEditorStep.cs, a stand-in for the few Unity calls it makes)
+   with a UPM package in a folder with a space: it takes the injector of the
+   package's Tools~, the project's own Tools/ when there is one, and says so
+   when it is out of date or there is none.
+
 Until M11, steps 2 to 5 used Generate Code's bridges, steps 4 and 5 checked that
 an assembly without them fell back to field mode and took the bridges from the
 assembly next to it, and step 1 compared the two generators' bridges.
@@ -439,6 +445,92 @@ if "HotfixShared.Keyed" not in id_map.read_text() or '["<assembly>"]' in id_map.
 shared_fixture("patch", id_map)
 print("HOTFIX_SHARED_LIST_PASS (Inline IntKey types and a generic method through HotfixDelegateBridge.Set; "
       "calls while a thread patches, Set from four threads)", flush=True)
+
+
+
+def editor_step():
+    """9. The Editor's step of a player build, with the injector of the UPM package."""
+    print("== the Editor's hotfix step with the package's Tools~", flush=True)
+    base = out / "editor step"  # a space: the step quotes the path of the injector
+    shutil.rmtree(base, ignore_errors=True)
+    package, project = base / "cache/com.xlua-ng.xlua", base / "project"
+    # The package as released, but without plugins and generator, which this step does not read.
+    run([sys.executable, repo / "Tools/make_upm_package.py", "--output", package, "--no-samples", "--no-webgl",
+         "--hotfix-tools", tools])
+    if "Mono.Cecil 0" not in (package / "Third Party Notices.md").read_text(encoding="utf-8"):
+        raise SystemExit("the package has Mono.Cecil and not its licence")
+    stray = [f for f in package.rglob("Mono.Cecil*") if f.parent.name != "Tools~"]
+    if stray:
+        raise SystemExit("Mono.Cecil where Unity imports it, next to its own: %s" % stray)
+
+    # What Unity has loaded, and the player's copies of it, which the step injects.
+    loaded, staging = project / "Library/ScriptAssemblies", project / "Temp/Managed"
+    loaded.mkdir(parents=True)
+    run([a.compiler, "-target:library", "-unsafe", "-define:" + ";".join(DEFINES), "-out:" + str(loaded / "XLua.dll")] + xlua_sources())
+    game = loaded / "HotfixFixture.Game.exe"
+    builder.compile(game, FIXTURE, refs=[loaded / "XLua.dll"], defines=DEFINES)
+    shutil.copytree(loaded, staging)
+
+    # The two files as the Editor compiles them; Generator.cs gives them the folder of the id map.
+    editor = []
+    for name in ["Hotfix.cs", "SetupValidator.cs"]:
+        source = base / name
+        source.write_text("#undef XLUA_GENERAL\n" + (package / "Editor" / name).read_text(encoding="utf-8-sig"), encoding="utf-8")
+        editor.append(source)
+    exe = loaded / "XLua.Editor.exe"
+    run([a.compiler, "-out:" + str(exe), "-r:System.Core", "-r:" + str(loaded / "XLua.dll"),
+         "-define:" + ";".join(DEFINES + ["UNITY_5_6_OR_NEWER", "UNITY_2019_1_OR_NEWER", "UNITY_2022_1_OR_NEWER"])]
+        + editor + [repo / "Assets/XLua/Src/Editor" / name for name in ["Generator.cs", "LuaCATSGenerator.cs", "ConfigMigration.cs"]]
+        + [repo / "Test/Native/HotfixEditorStep.cs"])
+    unity = base / "Editor/Unity"
+    (base / "Editor/Data/MonoBleedingEdge/bin").mkdir(parents=True)
+    mono = Path(shutil.which(a.mono)).resolve()
+    shutil.copy2(mono, unity)
+    # A distribution keeps mono/config in /etc, Homebrew beside its bin.
+    places = [mono.parents[1] / "etc", Path(shutil.which(a.mono)).parents[1] / "etc", Path("/etc")]
+    mono_etc = next((d for d in places if (d / "mono/config").is_file()), None)
+    if mono_etc is None:
+        raise SystemExit("no mono/config in " + ", ".join(map(str, places)))
+    (base / "Editor/Data/MonoBleedingEdge/bin/mono").symlink_to(mono)
+
+    def step():
+        env["XLUA_TEST_PACKAGE"] = str(package)
+        # The copy of mono does not find the class library and the configuration by its own path. Without the
+        # configuration it does not find its native library either: "DllNotFoundException: System.Native".
+        step_env = dict(env, MONO_PATH=str(a.mono_api or mono.parents[1] / "lib/mono/4.5"), MONO_CFG_DIR=str(mono_etc))
+        print("+ the Editor's step", flush=True)
+        result = subprocess.run([str(unity), str(exe), str(game), str(staging)], cwd=project, env=step_env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, timeout=600)
+        print(result.stdout, flush=True)
+        return result.stdout
+
+    log = step()
+    if "TOOLS: %s/Tools~/" % package not in log or "inject finish!" not in log or "ERROR" in log or "WARNING" in log:
+        raise SystemExit("the Editor's step did not inject with the package's tools")
+    id_map = project / "Gen/Resources/hotfix_id_map.lua.txt"
+    shutil.copy2(a.plugin, staging / a.plugin.name)
+    fixture(staging / game.name, "patch", id_map)
+
+    # A build of the project's own wins, and the step says when it is an old one.
+    (project / "Tools").mkdir()
+    for f in (package / "Tools~").iterdir():
+        shutil.copy2(f, project / "Tools" / f.name)
+    manifest = project / "Tools/XLuaHotfixInject.manifest"
+    manifest.write_text(re.sub("hotfix-source-sha256=.*", "hotfix-source-sha256=0", manifest.read_text()))
+    log = step()
+    if "TOOLS: ./Tools/" not in log or "had injected!" not in log or "was built from a different Hotfix.cs" not in log:
+        raise SystemExit("the Editor's step did not take the project's own tools, or not say that they are old")
+
+    # With neither it says where the injector comes from and leaves the assemblies.
+    shutil.rmtree(project / "Tools")
+    (package / "Tools~/XLuaHotfixInject.exe").unlink()
+    log = step()
+    if "ERROR: Hotfix: HOTFIX_ENABLE is defined, but" not in log or "injected" in log or "finish" in log:
+        raise SystemExit("the Editor's step without an injector did not say so")
+    print("HOTFIX_EDITOR_STEP_PASS (the package's Tools~, the project's Tools/, neither)", flush=True)
+
+
+editor_step()
 
 # 8. The iOS flags behind that list (Assets/Plugins/iOS/HotfixFlags.cpp) under ThreadSanitizer.
 run([sys.executable, repo / "Test/Native/hotfix_flags_race.py", "--output", out / "flags-race"])

@@ -23,9 +23,12 @@ what the macOS editor of 2021.3 has.
 
 --no-source-gen builds the package without the generator, --main FILE compiles
 FILE, which has `static class Game { public static void Run() }`, instead of
-the suite: Il2cppLinux/Stripped.cs checks at Medium and High what xLua keeps
+the suite; repeat it for more files. Il2cppLinux/Stripped.cs checks at Medium and High what xLua keeps
 for a game that marks nothing. --link-only stops after stripping; the assemblies are in
 DIR/linked. The first C++ build takes about half an hour with two jobs.
+
+--ninja compiles with clang and ninja, and ccache where it is installed, in place
+of Unity's driver (il2cpp_compile.py). 2021.3 needs it: its driver does not end.
 """
 import argparse
 import os
@@ -40,6 +43,7 @@ here = Path(__file__).resolve().parent
 repo = here.parents[1]
 sys.path.insert(0, str(here))
 sys.path.insert(0, str(repo / "Tools"))
+import il2cpp_compile  # noqa: E402
 import il2cpp_suite  # noqa: E402
 import presets  # noqa: E402
 
@@ -53,11 +57,14 @@ p.add_argument("--output", type=Path, required=True)
 p.add_argument("--stripping", choices=RULE_SETS, default="Minimal")
 p.add_argument("--define", action="append", default=[])
 p.add_argument("--no-source-gen", action="store_true")
-p.add_argument("--main", type=Path)
+p.add_argument("--main", type=Path, action="append")
 p.add_argument("--link-only", action="store_true")
 p.add_argument("--csc", type=Path)
 p.add_argument("--tools", type=Path)
+p.add_argument("--keep-game", action="store_true", help="with --main: keep every member of its files")
+p.add_argument("--ninja", action="store_true")
 p.add_argument("--jobs", type=int, default=2)
+p.add_argument("--incremental", type=int, metavar="MS", help="the time slice of Unity's incremental collector, which its projects turn on; without it a collection is done at once")
 p.add_argument("--timeout", type=int, default=1800, help="seconds the program may run")
 a = p.parse_args()
 
@@ -135,7 +142,7 @@ def cs(folder, skip="Editor"):
 compile_assembly("XLua.Core", cs(package / "Core"), analyze=False)
 generated = [compile_assembly("XLua", cs(package / "Runtime"), ["XLua.Core"])]
 if a.main:
-    sources = [a.main.resolve()]
+    sources = [f.resolve() for f in a.main]
 else:
     project = fresh("project")
     shutil.copytree(repo / "Test/UnitTest/xLuaTest", project / "Assets/xLuaTest")
@@ -154,7 +161,7 @@ for f in list(managed.glob("*.dll")) + list(aot.glob("*.dll")) + list((aot / "Fa
 xmls = [out / "host.xml"]
 # The suite reaches most of its fixtures through reflection, which a game keeps with [ReflectionUse].
 xmls[0].write_text('<linker><assembly fullname="Host" preserve="all"/><assembly fullname="Assembly-CSharp" %s</assembly></linker>\n'
-                   % ('><type fullname="Game" preserve="all"/>' if a.main else 'preserve="all">'))
+                   % ('><type fullname="Game" preserve="all"/>' if a.main and not a.keep_game else 'preserve="all">'))
 for folder in generated:
     for f in folder.rglob("*LinkXml*.cs"):
         xml = re.search(r'const string Xml = @"(.*)";', f.read_text(encoding="utf-8"), re.S).group(1).replace('""', '"')
@@ -190,11 +197,16 @@ if not baselib.is_file():
     run(["ar", "rcs", baselib] + sorted(objects.glob("*.elf")))
 fresh("cpp")
 build = out / "build"
-run(tool("il2cpp") + ["--convert-to-cpp", "--compile-cpp", "--libil2cpp-static", "--directory=%s" % linked,
-                      "--generatedcppdir=%s" % (out / "cpp"), "--data-folder=%s" % (build / "Data"), "--outputpath=%s" % (build / "app"),
-                      "--cachedirectory=%s" % (out / "cache"), "--dotnetprofile=unityaot-linux", "--platform=Linux", "--architecture=x64",
-                      "--configuration=Release", "--emit-null-checks", "--enable-array-bounds-check", "--jobs=%d" % a.jobs],
-    log=out / "il2cpp.log")
+if a.ninja and a.incremental:
+    sys.exit("--incremental needs il2cpp's own compiler run, without --ninja")
+run(tool("il2cpp") + ["--convert-to-cpp", "--directory=%s" % linked, "--generatedcppdir=%s" % (out / "cpp"),
+                      "--data-folder=%s" % (build / "Data"), "--dotnetprofile=unityaot-linux", "--platform=Linux",
+                      "--architecture=x64", "--emit-null-checks", "--enable-array-bounds-check"]
+    + ([] if a.ninja else ["--compile-cpp", "--libil2cpp-static", "--outputpath=%s" % (build / "app"), "--configuration=Release",
+                           "--cachedirectory=%s" % (out / "cache"), "--jobs=%d" % a.jobs])
+    + (["--incremental-g-c-time-slice=%d" % a.incremental] if a.incremental else []), log=out / "il2cpp.log")
+if a.ninja and il2cpp_compile.compile_program(data / "il2cpp", out / "cpp", build, a.jobs, out / "il2cpp.log"):
+    sys.exit("the C++ did not compile; see %s" % (out / "il2cpp.log"))
 shutil.copy2(a.plugin, build / "libxlua.so")
 run(["cc", "-O1", "-shared", "-fPIC", here / "Il2cppLinux/Icalls.c", "-o", build / "libxlua_host.so", "-ldl"])
 (out / "data").mkdir(exist_ok=True)

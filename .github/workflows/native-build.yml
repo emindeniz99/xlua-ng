@@ -568,6 +568,9 @@ jobs:
           python3 Test/Native/native_regression.py "$plugin"
           python3 Test/Native/run_core.py --bridge --retry-stop-latency --timeout 600 --plugin "$plugin" \
             --output "$RUNNER_TEMP/core-bridge"
+          # The conversions that IL2CPP of Unity 2021.3 needs (Core/LuaConversions2021.cs).
+          python3 Test/Native/run_core.py --bridge --retry-stop-latency --timeout 600 --plugin "$plugin" \
+            --runtime dotnet --define XLUA_NO_TYPED_REFERENCE --output "$RUNNER_TEMP/core-bridge-2021"
       - name: Run the bridge regressions that need a process of their own (bridge_regression.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10

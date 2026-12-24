@@ -77,7 +77,8 @@ luaenv.AddLoader((ref string module) =>
 #endif
 ```
 
-Add `/Assets/LuaBytecode*` to your `.gitignore`: the files are made again in every build.
+Add `/Assets/LuaBytecode*` to your `.gitignore`: the files are made again in every build. When you delete or rename a source,
+delete that folder too: until the next build, the Editor would still find the old bytecode.
 
 ## What to know
 

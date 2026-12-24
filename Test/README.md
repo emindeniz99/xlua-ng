@@ -423,6 +423,11 @@ Mono runs such IL, IL2CPP does not convert it (Tencent/xLua#1064). It also calls
 `LuaFunction` references, which must return (a watchdog ends the run after
 30 seconds). It checks the original results, the results after
 `xlua.hotfix`, and the original results again after `xlua.hotfix(..., nil)`.
+Its last case runs the Editor's step of a player build itself (`Hotfix.cs`,
+compiled as in the Editor against `Test/Native/HotfixEditorStep.cs`, a stand-in
+for the few Unity calls) with a package in a folder with a space: it takes the
+injector of the package's `Tools~`, or the project's `Tools/` when there is one,
+and says when that is old or when there is none. No Unity editor ran it yet.
 This runs for an assembly with a portable `.pdb`, with the `.mdb` that
 `mcs -debug` writes, without symbols, and with an unreadable `.pdb`; line
 numbers must survive injection, and a second injection must print
@@ -2884,6 +2889,13 @@ python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityM
 python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --define XLUA_PRESET_MINIMAL   # with a minimal plugin
 ```
 
+`--ninja` compiles with clang, ninja and ccache in place of Unity's driver.
+2021.3 needs it, with `--tools` and `--csc` as the script's help says. More
+programs for `--main` in `Il2cppLinux`: `Examples.cs` (with `--keep-game`),
+`LuaScriptTypes.cs` and `Soak.cs` (both with `--define XLUA_LUASCRIPT` and a
+library that has `LuaScript`). Results for 2021.3 and 2022.3:
+[2026-12-24-il2cpp-older-unity.md](../docs/research/2026-12-24-il2cpp-older-unity.md).
+
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
@@ -2891,6 +2903,7 @@ The program contains Unity's libil2cpp, so keep it on your machine.
 
 [Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
 it starts: the first `LuaEnv`, the first types, the first Lua. It is a measurement, not a test.
+[Test/FrameGarbage](FrameGarbage/README.md) measures in the same way what a script leaves for the collectors in each frame.
 
 ## Unity editor tests
 

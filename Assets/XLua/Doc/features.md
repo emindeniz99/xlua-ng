@@ -33,7 +33,7 @@ The original upstream feature list stated support for all Unity3D versions and l
 - Lazy loading avoids the cost of types that are not used.
 - Mapping Lua functions to C# delegates and Lua tables to interfaces can avoid C# GC allocations at the interface boundary.
 - Generated conversion paths can pass primitive value types, enums, and eligible structs without C# GC allocations. Structs require the field restrictions and `GCOptimize` configuration described in the [GC optimization guide](GC_Optimization.md).
-- `LuaTable` and `LuaFunction` provide typed APIs that avoid C# GC allocations on supported paths; this does not apply to every API. For example, `LuaFunction.Call` returns an allocated object array.
+- `LuaTable` and `LuaFunction` provide typed APIs that avoid C# GC allocations on supported paths; this does not apply to every API. For example, `LuaFunction.Call` takes up to four arguments without an allocation, but returns an allocated object array.
 - Static analysis during code generation produces optimized code.
 - Supports passing pointers between C# and Lua.
 - Automatically releases references to destroyed `UnityEngine.Object` instances.

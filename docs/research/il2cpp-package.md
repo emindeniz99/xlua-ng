@@ -74,4 +74,5 @@ With 6000.0.85f1, Lua 5.5.1, Linux x64, `batch/2026-12-24-b` at `44661ad`. [C]
 ## Not checked
 
 The engine, players, the editor's own steps, phones, Windows, macOS, WebGL,
-2022.3, 2021.3 beyond compiling and stripping, hotfix, Unity 7. [U]
+hotfix, Unity 7. [U] 2021.3 and 2022.3 ran later:
+[2026-12-24-il2cpp-older-unity.md](2026-12-24-il2cpp-older-unity.md).

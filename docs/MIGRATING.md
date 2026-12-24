@@ -219,7 +219,11 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A C# method called with `.` instead of `:` (or a static one with `:`), arguments that no overload takes, an event called without `'+'` or `'-'` | `c# exception:System.NullReferenceException: ...`, `invalid arguments to T.M!`, `#3 need System.Action!` | The same start, then a hint to use `:` or `.`, the types of the arguments Lua passed (`invalid arguments to T.M! got (string, number)`) or the event's syntax, in every binding mode. In `GEN_CODE_MINIMIZE` builds the hint on `NullReferenceException` needs the wrapper's name in the stack trace | `fix(runtime): say what Lua passed when a C# call is refused` |
 | `LuaTable.Get<T>`, `GetInPath<T>`, `Cast<T>` and the result of `LuaFunction.Func`, with a class `T` that no C# code creates, in a player stripped at Medium or High | null, without an error: the linker had removed the constructor | A new `T` with the table's values. The linker still cannot see classes that a table reaches another way: the type of a field, the elements of a list, a delegate's result. Create one in C#, or use `[Preserve]` or `[ReflectionUse]` | `fix(runtime): keep what only Lua reaches in stripped players` |
 | `CS.XLua.Cast.Int32(1)` and the other `XLua.Cast` types, in a player stripped at Medium or High | `No such type: XLua.Cast.Int32` | Work as in the Editor | `fix(runtime): keep what only Lua reaches in stripped players` |
+| A method without generated bindings that has a Nullable enum parameter with a default (`Kind(Color? c = Color.Red)`), called from Lua without that argument, in an IL2CPP player of Unity 2021.3 or 2022.3 | C# got a random number: libil2cpp boxes memory that it did not write | "invalid arguments": the value cannot be read there, so Lua passes the argument, or the type gets generated bindings. Unity 6 and other runtimes pass the default | `fix(runtime): refuse a default that IL2CPP cannot tell` |
 | A method with an `in` parameter through a reflection wrapper, in a player stripped at High | The argument came back as one more result, as for `ref`: the linker had removed the attribute that tells `in` from `ref` | No extra result, as in the Editor | `fix(runtime): keep what only Lua reaches in stripped players` |
+| A short text that C# reads from Lua again: `SetFloat("speed", v)`, `LuaTable.Get<string>` | A new `string` object for each read | The same object from the third read on, for ASCII texts of up to 32 bytes, so nothing is allocated. Only code that compares string references or locks on such a string can see it. Each `LuaEnv` keeps up to 512 of them: 8 KB for their places, and up to about 50 KB of strings | `perf(runtime): make no new string for a name that C# has read before` |
+| `LuaFunction.Call` with one to four arguments | `params object[]`: an array and a box for each number | The generic overloads `Call<T1>` to `Call<T1, T2, T3, T4>`, which C# prefers when the code is compiled again. Lua gets the same values, and the results are the same `object[]`. An array of references (`string[]`, `object[]`) is still the list of the arguments, and an `int[]` still one argument. Different in two rare cases: generic code of your own that passes a `T[]` without `where T : class` now passes an array of references as the list; a type with an implicit conversion to `object[]` is now one argument. A project that added a `Call` with the same type parameters to the partial class `LuaFunction` removes its own | `perf(runtime): pass arguments of LuaFunction.Call without boxes` |
+| LuaJIT: `__gc` for a C# struct in Lua (`Vector3`) | The collector looked at every userdata, so a `__gc` that a script added to the metatable of a struct type ran for the structs that were there already | As on Lua 5.x: a `__gc` counts for a struct when it is in the metatable at the time the struct gets it, when C# pushes the struct or through `debug.setmetatable`. In return the collector no longer stops for each struct that has died: the longest frame of a game with many positions went from 9 to 2 ms | `perf(lua): keep structs out of LuaJIT's list of userdata` |
 
 ## Opt-in defines (no change unless defined)
 
@@ -1409,9 +1413,12 @@ Installing and using the package:
 - **Defines** such as `HOTFIX_ENABLE` and `GEN_CODE_MINIMIZE` go into Player
   Settings or `Assets/csc.rsp`, as before; Unity applies both to the
   package's assemblies.
-- **Hotfix:** the injector stays in your project's `Tools/` folder, as in
-  the Assets layout: extract the release file `xlua-tools_<tag>.tgz` into
-  the project folder, or run `python3 Tools/build_tools.py` from a clone.
+- **Hotfix:** a released package has the injector and Mono.Cecil in its
+  `Tools~` folder, which Unity does not import, so Cecil does not meet
+  another copy in the project. An `XLuaHotfixInject.exe` in your project's
+  `Tools/` folder wins; delete an old one, or keep it for a build of your
+  own. The Console and **XLua > Validate Setup** say when it was built from
+  another `Hotfix.cs`.
 - **`XLUA_CORE_ONLY`** leaves out `XLua` and `XLua.Editor`; `XLua.Core`
   ([LuaScript](../Assets/XLua/Doc/LuaScript.md)) still compiles. The release
   package's default plugins are built without `XLUA_LUASCRIPT`, so

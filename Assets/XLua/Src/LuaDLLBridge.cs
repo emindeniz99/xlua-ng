@@ -569,13 +569,78 @@ namespace XLua.LuaDLL
             IntPtr str = lua_tolstring(L, index, out strlen);
             if (str != IntPtr.Zero)
 			{
-                return DecodeLuaString(str, strlen.ToInt32());
+                int len = strlen.ToInt32();
+                return len <= ShortStringMax && len > 0 ? shortString(L, str, len) : DecodeLuaString(str, len);
             }
             else
 			{
                 return null;
 			}
 		}
+
+        // Names go to C# again and again ("speed" in each frame), and every read
+        // made a new string. Each LuaEnv has ShortStringSlots places for strings of
+        // up to ShortStringMax bytes, found by the address of Lua's bytes
+        // (docs/research/2026-12-24-frame-garbage.md). The address only says where
+        // to look: Lua uses it again for other strings, so all characters are
+        // compared. A kept string has as many chars as Lua's had bytes, so it is
+        // ASCII or has a U+FFFD, which is equal to no byte.
+        internal const int ShortStringMax = 32, ShortStringSlots = 512;
+
+        // Key is the length and the last three bytes. A text that is new in its place
+        // leaves only its key, and is kept when it comes a second time: a text that
+        // changes in each frame costs no look at an old string and keeps none alive.
+        internal struct ShortString
+        {
+            internal int Key;
+            internal string Text;
+        }
+
+        static unsafe string shortString(IntPtr L, IntPtr str, int len)
+        {
+            ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
+            if (translator == null)
+            {
+                return DecodeLuaString(str, len);
+            }
+            byte* p = (byte*)str;
+            int key = len | p[len - 1] << 8;
+            if (len > 2)
+            {
+                key |= p[len - 2] << 16 | p[len - 3] << 24;
+            }
+            long address = str.ToInt64();
+            ShortString[] places = translator.shortStrings;
+            int place = (int)((address >> 4) ^ (address >> 13)) & (ShortStringSlots - 1);
+            if (places[place].Key != key)
+            {
+                places[place].Key = key;
+                places[place].Text = null;
+                return DecodeLuaString(str, len);
+            }
+            string text = places[place].Text;
+            if (text != null && text.Length == len)
+            {
+                fixed (char* c = text)
+                {
+                    int i = 0;
+                    while (i < len && c[i] == p[i])
+                    {
+                        i++;
+                    }
+                    if (i == len)
+                    {
+                        return text;
+                    }
+                }
+            }
+            text = DecodeLuaString(str, len);
+            if (text.Length == len)
+            {
+                places[place].Text = text;
+            }
+            return text;
+        }
 
         // Lua strings are bytes with an explicit length. Every build decodes
         // them here, as UTF-8: invalid bytes (GBK text, binary data) become
@@ -588,29 +653,35 @@ namespace XLua.LuaDLL
             {
                 return string.Empty;
             }
-            // ASCII, the usual case, is one char per byte: widened on the stack
-            // and copied into the new string, without the decoder
+            // ASCII, the usual case, is one char per byte: widened into the new
+            // string, which nobody else has yet, without the decoder
             // (docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30). Any other
             // byte goes to the decoder below.
             if (len <= AsciiDecodeMax)
             {
                 byte* p = (byte*)str;
-                char* c = stackalloc char[len];
                 int i = 0;
                 while (i < len && p[i] < 0x80)
                 {
-                    c[i] = (char)p[i];
                     i++;
                 }
                 if (i == len)
                 {
-                    return new string(c, 0, len);
+                    string ascii = new string('\0', len);
+                    fixed (char* c = ascii)
+                    {
+                        for (i = 0; i < len; i++)
+                        {
+                            c[i] = (char)p[i];
+                        }
+                    }
+                    return ascii;
                 }
             }
             return Encoding.UTF8.GetString((byte*)str, len);
         }
 
-        // The longest string DecodeLuaString widens on the stack (512 bytes).
+        // The longest string DecodeLuaString widens itself.
         const int AsciiDecodeMax = 256;
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]

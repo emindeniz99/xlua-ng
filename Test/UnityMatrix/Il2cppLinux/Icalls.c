@@ -57,6 +57,7 @@ void xlua_host_register(const char *streaming_assets, const char *data_path)
     add("UnityEngine.Object::GetOffsetOfInstanceIDInCPlusPlusObject()", native_offset);
     add("UnityEngine.GameObject::Internal_CreateGameObject(UnityEngine.GameObject,System.String)", create);
     add("UnityEngine.GameObject::Internal_CreateGameObject_Injected(UnityEngine.GameObject,UnityEngine.Bindings.ManagedSpanWrapper&)", create_span);
+    add("UnityEngine.MonoBehaviour::ConstructorCheck(UnityEngine.MonoBehaviour)", nothing);
     add("UnityEngine.Object::GetName(UnityEngine.Object)", name);
     add("UnityEngine.Object::GetName_Injected(System.IntPtr,UnityEngine.Bindings.ManagedSpanWrapper&)", name_span);
     add("UnityEngine.Application::get_platform()", linux_player);

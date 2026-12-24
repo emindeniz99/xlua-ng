@@ -38,8 +38,9 @@ static class Host
                     {
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();
                         method.Invoke(null, null);
+                        long ticks = System.Diagnostics.Stopwatch.GetTimestamp() - start;
                         Console.WriteLine("XLUA_HOST_INITIALIZE " + type.FullName + "." + method.Name + " "
-                            + (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000000 / System.Diagnostics.Stopwatch.Frequency + " us");
+                            + ticks * 1000000 / System.Diagnostics.Stopwatch.Frequency + " us");
                     }
         }
         try
