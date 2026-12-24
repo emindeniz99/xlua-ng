@@ -161,24 +161,80 @@ and Linux ships Roslyn 3.9.0, which cannot load the source generator (found
     `Test/Examples/prepare.py` and the others) from 6000.3.21f1; both old
     6.3 editors are removed. Most size and phone measurements so far used
     6000.3.21f1, so the next measurement rebuilds its baseline too.
-  - When 6.7 LTS ships, it replaces 6000.6 (it is then both the newest LTS
-    and the newest release).
+  - 6.7 LTS replaces 6000.6 (it is both the newest LTS and the newest
+    release since it shipped on 2026-12-09). Not installed yet.
   - The 6.x editors share one Android SDK, NDK r27c and OpenJDK 17
     (`/Volumes/T7Data/Unity/Shared/Android-6000`); 2021.3 and 2022.3 bundle
     other NDK and JDK versions.
-- Unity 6.7 LTS (not released yet; Mono, C# 9 by default): add it to
-  `unity-matrix.yml` and the local editor runs when it ships, and note the
+- Unity 6.7 LTS (released 2026-12-09; Mono, C# 9 by default): not run yet.
+  Add it to `unity-matrix.yml` and the local editor runs, and note the
   Roslyn version it bundles. Try its experimental CoreCLR player and the
   experimental IL2CPP iOS player with the Unity smoke test.
-- Unity 7.0 (CoreCLR, .NET 10, C# 14 planned): check Reflection.Emit in the
-  CoreCLR editor and players, native callbacks (`MonoPInvokeCallback`, and
-  whether function pointers or `UnmanagedCallersOnly` are needed), the
-  `NET_*` defines that guard emit, and that `Hotfix` injection still works.
+- Unity 7.0 (CoreCLR editor and desktop players, .NET 10, C# 14): no Unity 7
+  editor has run xLua. What plain .NET 10 can show was checked on
+  2026-12-24, see the next section; the rest of the list there needs an
+  editor.
 - Projects that raise the C# version with `csc.rsp`: the editor tests with
   `-langversion:latest` passed in 6000.6.6f1 with the source generator
   (`prepare.py --langversion latest`, 2026-10-28). Left: check C# 13/14
   member shapes (for example `params` spans and extension
   members) in the generator and LuaCATS.
+
+## Unity 7 (CoreCLR): checked on plain .NET, 2026-12-24
+
+Unity 7's editor and desktop players run on CoreCLR instead of Mono
+([Unity's upgrade guide](https://discussions.unity.com/t/path-to-coreclr-2026-upgrade-guide/1714279)).
+The points of that guide were read against the code and, where plain .NET
+can show them, tested with `Test/Native/coreclr_reload.py`
+([Test/README.md](Test/README.md#code-reloads-on-coreclr)) and the managed
+suite on .NET 10 (`coverage_cs_dotnet.py`: 565 tests in each of reflection,
+`sourcegen` and `sourcegen-minimize`, compiled as C# 14).
+
+Checked, with what was found:
+
+| Point of the guide | Result |
+|---|---|
+| Code reload unloads a collectible `AssemblyLoadContext` | Fixed: a context that had made a `LuaEnv` could never unload (a strong `GCHandle` per pushed callback), nor one that had used a `LuaScript` time limit (a watchdog thread that never ended). Now every mode of the test unloads and loads again, three rounds in one process |
+| Delegates given to native code | Fixed: a Unity build kept no reference to them, which CoreCLR punishes with "A callback was made on a garbage collected delegate" and the end of the process. The runtime now keeps them wherever it is not Mono or IL2CPP. `LuaScript`'s dispatcher and resolver were already in static fields; the native side keeps their pointers across a reload, and the new code sets them again on first use |
+| Static fields are not reset on play | Two runs in one context, and an env left in a static field, pass. xLua has no state that needs a reset; the fast-enter-play-mode variant of the editor suite covers the same on Mono |
+| `AppDomain.DomainUnload`, `ProcessExit`, `Assembly.Location`, Mono libraries, `BinaryFormatter`, `Thread.Abort` | Not used by the runtime or the Editor code |
+| Static constructors on other threads | The first use of xLua in a context on a background thread passes |
+| An exception that leaves a managed callback ends the process | Of the 42 native callbacks all but `Panic` (below) catch everything and hand the error to Lua. An exception from more than 20 kinds of callback was thrown under `pcall` and without: each became a Lua error and a C# exception. C# never raises a Lua error with `longjmp` through managed frames (`csharp_function_wrap`) |
+| Reflection.Emit | Works in a collectible context. Fixed: a bridge for an internal interface failed on CoreCLR (access checks that Mono does not make), and the runtime needed one of the .NET SDK's own defines to compile |
+| `AppDomain.GetAssemblies` may list assemblies that are unloading | Fixed for type lookup by name: xLua's own load context goes first. The `[CSharpCallLua]` scan and the generated bindings' registration still read the whole list |
+| C# 14 (spans change overload binding) | The runtime, the suite and the generated bindings compile as C# 14 and pass; no difference from C# 12 was seen |
+| `IntPtr.ToInt32` throws on overflow | Three uses, each for a string length that Lua limits below 2 GB |
+
+Only a Unity 7 editor can show:
+
+- Which scripting defines it sets. The runtime decides "Mono or not" at run
+  time (`Type.GetType("Mono.Runtime")`), not with a define, so the three
+  fixes above need none; `UNITY_EDITOR` still selects Reflection.Emit.
+- Whether the Unity build (without `XLUA_GENERAL`) behaves as the
+  `XLUA_GENERAL` build tested here. The code paths differ in the string
+  marshalling of a few imports and in `print`.
+- Where Unity loads the `XLua` and `XLua.Core` assemblies when xLua is a
+  package: if they stay loaded while the scripts reload, the bindings that
+  the scripts registered (`BindingRegistry`, the `[CSharpCallLua]` scan's
+  cache) keep the old assemblies alive and answer with the old types. A
+  cleanup with Unity's `[BeforeCodeUnloading]` or `[AutoStaticsCleanup]`
+  would be needed then.
+- A `LuaEnv` that is still alive at a reload: its finalizer closes the Lua
+  state on the finalizer thread, as today, and `LuaEnv.Dispose` in
+  `OnDestroy` stays the rule.
+- `Panic` (`StaticLuaCallbacks.cs`) throws from a native callback, and its
+  delegate is not kept. Lua calls it only for an error outside a protected
+  call, after which Lua aborts the process anyway; on Mono the exception
+  used to reach C#. Not changed, because no test can reach it.
+- Hotfix injection: the injector runs on Mono or .NET outside the editor
+  and rewrites IL with Mono.Cecil, which does not depend on the runtime;
+  that the editor's build callbacks still run it, and that CoreCLR's
+  stricter IL verification accepts every injected method, needs an editor
+  (the review of 2026-12-24 lists injected IL that .NET 10 rejects).
+- The source generator under the editor's Roslyn version, the C# 14 member
+  shapes (extension blocks, `field`, `params` spans) in generated code and
+  LuaCATS, and IL2CPP players built by Unity 7.
+- The experimental CoreCLR player of Unity 6.7.
 
 ## Dependencies and tooling
 

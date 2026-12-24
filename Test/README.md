@@ -1519,6 +1519,46 @@ What it does not measure:
   (the hotfix runtime) and `luacats_check.py --validate` (`SetupValidator.cs`)
   test those files, but they show 0% here.
 
+### Code reloads on CoreCLR
+
+`Test/Native/coreclr_reload.py --plugin <libxlua> --output <dir>` runs xLua on
+plain .NET the way a CoreCLR editor (Unity 7) treats it across code reloads.
+A host (`Test/Native/CoreClrReload/Host.cs`) loads `XLua.Mini.dll` and a
+payload (`Payload.cs`) from bytes into a collectible `AssemblyLoadContext`,
+runs one mode of the payload, unloads the context, fails unless the garbage
+collector frees it, and loads both again: three rounds per mode in one
+process. `libxlua` stays loaded for the whole process, as a native plugin
+does in Unity. The modes:
+
+| Mode | What it runs |
+|---|---|
+| `idle`, `state` | The harness itself: no xLua code, then one empty `LuaEnv` |
+| `bridge` | Scripts, reflection calls, emitted delegate and interface bridges, delegates both ways, objects, three collections with calls between them (a callback that only Lua points at must survive) |
+| `access` | Emitted bridges for an internal interface and internal and private delegate types |
+| `throw` | An exception from each kind of C# callback (method, static method, constructor, getter, setter, indexer, operator, event, `ToString`, enumerator, delegate, generic method, static constructor, loader, `template`, `xlua.load_assembly`, `xlua.cast`), under `pcall` and without: each must become a Lua error or a C# exception, and the env must go on working |
+| `twice` | Two runs in one context without a reload: static state that is not reset |
+| `threads` | An env on each of four threads, the first use of xLua on a background thread; at the same time only with `--define THREAD_SAFE` |
+| `forgotten` | An env that is never disposed and stays in a static field |
+| `linger` | The first context stays loaded while later ones run: names must find the new code's types |
+| `luascript` (`--luascript`, a plugin with `XLUA_LUASCRIPT=ON`) | The process-wide dispatcher and resolver, a host function and a resolver that throw, the time limit and its watchdog thread |
+
+The three assemblies are compiled at `--langversion` (default 14) and without
+the .NET SDK's own defines (`DisableImplicitFrameworkDefines`), because Unity
+passes its own set. `--source-gen <XLua.SourceGenerator.dll>` compiles the
+payload with the source generator, so that the bridges are generated code;
+`access` is left out then. `--keep` uses a context that cannot unload, the
+control for a failure that is not about unloading. Each process runs in its
+own process group under `--timeout` seconds. The script is not in a workflow
+yet.
+
+Recorded on 2026-12-24 (Linux x64, .NET SDK 10.0.401, Lua 5.5.1 with
+`XLUA_LUASCRIPT=ON`): all ten modes pass with emitted bridges and nine with
+`--source-gen`. Before the fixes of that day no context that had made a
+`LuaEnv` was ever collected, the runtime did not compile without the SDK's
+defines, `access` failed with `TypeLoadException`, and `linger` with
+`--source-gen` bound a name to the old code's class. What the script cannot
+show is in [ROADMAP.md](../ROADMAP.md#unity-7-coreclr-checked-on-plain-net-2026-12-24).
+
 ### Branch coverage on .NET
 
 `Test/Native/coverage_cs_dotnet.py --plugin <libxlua> --output <empty dir>`
