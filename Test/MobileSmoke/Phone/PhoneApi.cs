@@ -32,6 +32,9 @@ public class PhoneApi
     public static int Sum(params int[] values) { int s = 0; foreach (var v in values) s += v; return s; }
     public static bool Divide(int a, int b, out int quotient, ref int calls) { quotient = a / b; calls++; return a % b == 0; }
     public static string OnlyByReflection(string s) { return "reflected:" + s; }
+    public static long Largest() { return long.MaxValue; }
+    public static ulong LargestUnsigned() { return ulong.MaxValue; }
+    public static bool IsLargest(ulong v) { return v == ulong.MaxValue; }
     public static long Big(long v) { return v; }
     public static ulong BigUnsigned(ulong v) { return v; }
     public static decimal Money(decimal v) { return v + 0.1m; }

@@ -1421,14 +1421,28 @@ python3 Test/Native/phone_check.py --plugin BUILD/libxlua.so --output DIR
 It compiles the app of `Test/MobileSmoke/Phone` with xLua as Unity does, on a
 stub of UnityEngine, and runs it on .NET: every check passes, the screen, the
 file and the copied text agree, and a check that ended the last run counts as
-failed and is left out. The plugin needs LuaScript (`-DXLUA_LUASCRIPT=ON`).
+failed and is left out. The timed lines and the frames of the small game run too. The
+plugin has LuaScript (`-DXLUA_LUASCRIPT=ON`) or is a LuaJIT one, for the third app.
 `--mono mono` also runs it on Mono, and `--unity-engine DIR` compiles it against
 real `UnityEngine*.dll` with the defines of iOS and Android players; both need
 `--netstandard DIR`. Then `Test/MobileSmoke/test_phone.py` runs `phone.py`
-against stand-ins for Unity, Xcode, `devicectl` and `adb`: both builds, a crash,
-the message for each thing that can be missing, and `phone.py doctor` on a Mac
-that gets one thing after the other. IL2CPP, stripping and the
-real programs run only on the Mac with the phones.
+against stand-ins for Unity, Xcode, `devicectl` and `adb`: the three builds, a crash,
+the message for each thing that can be missing, going on after it, the report and
+what it leaves out, and `phone.py doctor` on a Mac
+that gets one thing after the other.
+
+The checks, the timed lines and the small game also run as IL2CPP code, with
+Unity's stripping and incremental collector, but without the engine
+([il2cpp_linux.py](UnityMatrix/il2cpp_linux.py) says what `DATA` is):
+
+```sh
+PHONE_SCRIPTS=$PWD/Test python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA \
+    --unity-version 6000.0.85f1 --plugin BUILD/libxlua.so --output DIR --stripping High --incremental 3 \
+    --define XLUA_STRICT_ARGUMENTS --define XLUA_LUASCRIPT --main Test/Native/PhoneCheck/PhoneIl2cpp.cs \
+    --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
+```
+
+The app itself, the real programs and ARM run only on the Mac with the phones.
 
 ## Lua's official test suites
 

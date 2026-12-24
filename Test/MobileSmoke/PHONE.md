@@ -1,82 +1,108 @@
 # The phone test
 
-On a Mac, in this repository, with your iPhone and your Android phone.
+On a Mac, in this repository, with your iPhone and your Android phone. Three
+steps, and one file to send for each phone.
 
-0. **Look what is missing**, as often as you like:
+1. **Look what is missing**, as often as you like:
 
    ```sh
    python3 Test/MobileSmoke/phone.py doctor
    ```
 
-   It takes a few seconds, changes nothing and prints a line for each thing.
-   `FIX` says what to do, `LOOK` is something it cannot tell for certain. Go from
-   the top and run it again until it ends with `DOCTOR: nothing to fix`. It asks
-   for:
+   It takes a few seconds, changes nothing and prints a line for each thing: `OK`,
+   `FIX` with what to do, or `LOOK` for something it cannot tell for certain. Go
+   from the top and run it again until its last line is `DOCTOR: nothing to fix`.
+   For one phone only, add `--only ios` or `--only android`. It asks for:
 
    - Unity 2021.3 or newer (best 6000.3) from Unity Hub, signed in, with the iOS
      and Android modules (with SDK, NDK and OpenJDK);
    - Xcode 15 or newer, opened once, with your Apple ID (Settings, Accounts; a
      free one works) and its signing certificate (Manage Certificates);
    - `cmake` and the .NET SDK (`mise install dotnet`);
-   - the phones, on iOS 17 and Android 8 or newer, as in step 2.
+   - the phones, connected by cable and unlocked, on iOS 17 and Android 8 or newer.
+     iPhone: tap Trust, and turn on Settings, Privacy & Security, Developer Mode
+     (the switch appears when Xcode is open and has seen the phone). Android: turn
+     on USB debugging in Developer options and tap Allow.
 
-   On a new Mac, install Xcode first: `git` and `python3` come with it. Every
-   other command ends with `PROBLEM:` and the same sentences when something is
-   missing.
+   On a new Mac, install Xcode first: `git` and `python3` come with it.
 
-1. **Prepare**, once: builds the native libraries and makes two Unity projects
-   in `../xlua-phone`.
-
-   ```sh
-   python3 Test/MobileSmoke/phone.py prepare
-   ```
-
-   It works when it ends with `PREPARED: ...`. Without `cmake`, add `--run ID`,
-   a run of `native-build.yml`; its libraries have no LuaScript, so 4 checks
-   then say NOT RUN and the result `PASS, 4 not run`. For one platform only, add `--only ios` or `--only android`.
-
-2. **Phones**: connect them by cable and unlock them. iPhone: tap Trust, and
-   turn on Settings, Privacy & Security, Developer Mode (the switch appears when
-   Xcode is open and has seen the phone). Android: turn on USB debugging in
-   Developer options and tap Allow. No Low Power Mode or battery saver. The
-   iPhone needs the internet when you trust your own app on it.
-
-3. **iPhone**:
+2. **iPhone**. No Low Power Mode, and with the internet: the phone needs it when
+   you trust your own app.
 
    ```sh
    python3 Test/MobileSmoke/phone.py ios
    ```
 
-4. **Android**:
+3. **Android**. No battery saver.
 
    ```sh
    python3 Test/MobileSmoke/phone.py android
    ```
 
-   Steps 3 and 4 build, install and start two apps, `xLua High` and `xLua
-   Medium` (the stripping levels), one after the other. Leave the phone unlocked.
-   `ACTION NEEDED:` says when you have to tap something; the command goes on by
-   itself. The Mac may ask for a password for `codesign`: type the one of your
-   Mac account and choose Always Allow, or the build waits. On the
-   phone, each check is a line, PASS or FAIL, with a large PASS or FAIL on top at
-   the end. It works when the command prints, for each app:
+Send the file that the last line names, one for each phone:
 
-   ```text
-   XLUA_PHONE_RESULT PASS: 22 passed, 0 failed, stripping High, <phone>, build <id>
-   ```
+```text
+SEND THIS FILE: /Users/you/xlua-ng-phone/xlua-ng-phone-ios.txt
+```
 
-5. **Send** the four files that the commands name at the end (in
-   `../xlua-phone/results`), or a photo of each app's last screen. On the phone,
-   **Copy the result** copies the same text.
+It is there also when something went wrong, so send it then, too. Your home
+folder, the phone's name and id, your signing team and mail addresses are left
+out of it.
 
-With a free Apple ID a phone holds 3 apps that you signed yourself, and
-MoonSharp's phone test has two more: delete the apps of one test before you
-run the other.
+## What happens in steps 2 and 3
+
+The command builds xLua's native libraries, makes a Unity project in
+`~/xlua-ng-phone`, and builds, installs and starts three apps, one after the
+other:
+
+| App | Lua | Incremental collector | Stripping |
+|---|---|---|---|
+| `xLua on` | 5.5 | on | High: Unity's defaults |
+| `xLua off` | 5.5 | off | Medium |
+| `xLua luajit` | LuaJIT | on | High |
+
+- The Unity builds take longest. `The phone is needed now` says when it is.
+- Leave the phone unlocked. `ACTION NEEDED:` says when you have to tap something;
+  the command goes on by itself.
+- The Mac may ask for a password for `codesign`: type the one of your Mac account
+  and choose Always Allow, or the build waits.
+- `PROBLEM:` ends the command and says what to do. The same command then goes on
+  from there: what is built and what has passed is not done again. `--again`
+  forgets the results.
+- On the phone, each check is a line, PASS or FAIL. The app shows a large PASS or
+  FAIL at the end, and **Copy the result** copies the same text. LuaJIT has no
+  limits and no LuaScript, so 6 checks say NOT RUN there.
 
 A check that ends the app counts as FAIL: the app starts again, leaves that
-check out and runs the others. The BENCH lines are the time of one call from Lua
-to C#: the median, then the lowest and highest of 7 runs. Since 2026-12-24 the app has
-`XLUA_STRICT_ARGUMENTS`, as the quick start sets it, which checks the arguments of each call: do
-not compare with older results. To print the commands
-without running them, add `--dry-run`. To clean up, delete the two apps and
-`../xlua-phone`.
+check out and runs the others.
+
+With a free Apple ID a phone holds 3 apps that you signed yourself: delete the
+apps of another test, such as MoonSharp's, before you run this one. To run one
+app only, add `--app on`, `--app off` or `--app luajit`.
+
+## The numbers in the file
+
+Under `SPEED` the apps stand side by side, with their ratio to the first one.
+
+- **`BENCH`**: nanoseconds, the median of 5 runs of about 40 ms, then the lowest
+  and the highest. `static`, `instance`, `property` and `struct` are calls from Lua
+  into C# with generated code; `instance through reflection` is one without. `C#
+  calls Lua` is `LuaFunction.Call`, `as Func` a delegate with two numbers.
+- **`game_`**: nine small programs in plain Lua ([games.lua](games.lua)), one
+  operation each. MoonSharp's phone test runs the same text, so these lines and
+  their mean can be compared.
+- **`FRAMES`**: a small game with 60 objects takes one step in each frame of the
+  app ([Test/FrameGarbage](../FrameGarbage/README.md)), for ten seconds as xLua's
+  examples write it, then for five so that it leaves little garbage. The garbage is
+  that of C#.
+
+LuaJIT compiles nothing on an iPhone, as iOS does not allow it: there it is an
+interpreter. The apps have `XLUA_STRICT_ARGUMENTS`, as the quick start sets it,
+which checks the arguments of each call.
+
+## Other options
+
+- Without `cmake`: `--run ID`, a run of `native-build.yml`, takes its libraries.
+  They have no LuaScript, so 4 checks say NOT RUN, and there is no LuaJIT app.
+- `--dry-run` prints the commands without running them.
+- To clean up, delete the apps and `~/xlua-ng-phone`.

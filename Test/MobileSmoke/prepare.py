@@ -242,6 +242,13 @@ if args.streaming_assets and not args.no_smoke:
 if args.phone:
     for source in Path(__file__).with_name("Phone").glob("*.cs"):
         shutil.copy2(source, output / "Assets" / source.name)
+    # The game of the FRAMES lines.
+    game = repo / "Test/FrameGarbage"
+    shutil.copy2(game / "World.cs", output / "Assets/World.cs")
+    (output / "Assets/Resources").mkdir(exist_ok=True)
+    for script in ["normal", "careful"]:
+        shutil.copy2(game / (script + ".lua"), output / ("Assets/Resources/phone-%s.txt" % script))
+    shutil.copy2(Path(__file__).with_name("games.lua"), output / "Assets/Resources/phone-games.txt")
     if args.ios_plugin:
         (output / "Assets/Plugins/iOS").mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(__file__).with_name("Phone") / "PhoneThermal.mm", output / "Assets/Plugins/iOS/PhoneThermal.mm")

@@ -167,7 +167,7 @@ for them. Unity's own libraries are in players of 2022.3.62f3, 6000.3.21f1 and 6
 2021.3.45f2 ([measured](Test/MobileSmoke/README.md#2026-10-29-16-kb-pages-empty-projects-against-xlua-players)).
 `python3 xlua-ng/Test/MobileSmoke/check_apk_16k.py YOUR.apk` checks an APK with everything in it, other plugins too.
 
-A test of xLua itself on your own phones is one command per platform: [PHONE.md](Test/MobileSmoke/PHONE.md).
+A test of xLua itself on your own phones is one command for each phone: [PHONE.md](Test/MobileSmoke/PHONE.md).
 
 ### Run a script you do not trust
 
