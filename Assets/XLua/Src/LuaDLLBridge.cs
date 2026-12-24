@@ -976,10 +976,28 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern bool xlua_unpack_int64_t(IntPtr buff, int offset, out long field);
 
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_pack_float(IntPtr buff, int offset, float field);
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_unpack_float(IntPtr buff, int offset, out float field);
+        public static unsafe bool xlua_pack_float(IntPtr buff, int offset, float field)
+        {
+            float* p = structFloats(buff, offset, 1);
+            if (p == null) return pack_float_native(buff, offset, field);
+            p[0] = field;
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_pack_float", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool pack_float_native(IntPtr buff, int offset, float field);
+
+        public static unsafe bool xlua_unpack_float(IntPtr buff, int offset, out float field)
+        {
+            float* p = structFloats(buff, offset, 1);
+            if (p == null) return unpack_float_native(buff, offset, out field);
+            field = p[0];
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_unpack_float", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool unpack_float_native(IntPtr buff, int offset, out float field);
+
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern bool xlua_pack_double(IntPtr buff, int offset, double field);
@@ -1124,19 +1142,102 @@ namespace XLua.LuaDLL
         //[DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         //public static extern void xlua_pushbuffer(IntPtr L, byte[] buff);
 
+        // Where the count floats at offset are in a struct userdata's block, which
+        // xlua_pushstruct and xlua_tostructbuffer give, or null for the native
+        // function to decide: for a block that is not a struct's, floats outside
+        // of it, and floats that are not aligned. The block is build/xlua.c's
+        // CSharpStruct: an int that is -1, the length of the data, the data.
+        // Copying a few floats does not need a call into native code.
+        static unsafe float* structFloats(IntPtr buff, int offset, int count)
+        {
+            byte* block = (byte*)buff;
+            if (block == null || offset < 0 || (((long)block + offset) & 3) != 0 || *(int*)block != -1
+                || *(uint*)(block + 4) < (uint)offset + (uint)count * sizeof(float))
+            {
+                return null;
+            }
+            return (float*)(block + 8 + offset);
+        }
+
         //These APIs optimize structs containing only floating-point fields, which are common in Unity.
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_pack_float2(IntPtr buff, int offset, float f1, float f2);
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_unpack_float2(IntPtr buff, int offset, out float f1, out float f2);
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_pack_float3(IntPtr buff, int offset, float f1, float f2, float f3);
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_unpack_float3(IntPtr buff, int offset, out float f1, out float f2, out float f3);
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_pack_float4(IntPtr buff, int offset, float f1, float f2, float f3, float f4);
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern bool xlua_unpack_float4(IntPtr buff, int offset, out float f1, out float f2, out float f3, out float f4);
+        public static unsafe bool xlua_pack_float2(IntPtr buff, int offset, float f1, float f2)
+        {
+            float* p = structFloats(buff, offset, 2);
+            if (p == null) return pack_float2_native(buff, offset, f1, f2);
+            p[0] = f1;
+            p[1] = f2;
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_pack_float2", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool pack_float2_native(IntPtr buff, int offset, float f1, float f2);
+
+        public static unsafe bool xlua_unpack_float2(IntPtr buff, int offset, out float f1, out float f2)
+        {
+            float* p = structFloats(buff, offset, 2);
+            if (p == null) return unpack_float2_native(buff, offset, out f1, out f2);
+            f1 = p[0];
+            f2 = p[1];
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_unpack_float2", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool unpack_float2_native(IntPtr buff, int offset, out float f1, out float f2);
+
+        public static unsafe bool xlua_pack_float3(IntPtr buff, int offset, float f1, float f2, float f3)
+        {
+            float* p = structFloats(buff, offset, 3);
+            if (p == null) return pack_float3_native(buff, offset, f1, f2, f3);
+            p[0] = f1;
+            p[1] = f2;
+            p[2] = f3;
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_pack_float3", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool pack_float3_native(IntPtr buff, int offset, float f1, float f2, float f3);
+
+        public static unsafe bool xlua_unpack_float3(IntPtr buff, int offset, out float f1, out float f2, out float f3)
+        {
+            float* p = structFloats(buff, offset, 3);
+            if (p == null) return unpack_float3_native(buff, offset, out f1, out f2, out f3);
+            f1 = p[0];
+            f2 = p[1];
+            f3 = p[2];
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_unpack_float3", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool unpack_float3_native(IntPtr buff, int offset, out float f1, out float f2, out float f3);
+
+        public static unsafe bool xlua_pack_float4(IntPtr buff, int offset, float f1, float f2, float f3, float f4)
+        {
+            float* p = structFloats(buff, offset, 4);
+            if (p == null) return pack_float4_native(buff, offset, f1, f2, f3, f4);
+            p[0] = f1;
+            p[1] = f2;
+            p[2] = f3;
+            p[3] = f4;
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_pack_float4", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool pack_float4_native(IntPtr buff, int offset, float f1, float f2, float f3, float f4);
+
+        public static unsafe bool xlua_unpack_float4(IntPtr buff, int offset, out float f1, out float f2, out float f3, out float f4)
+        {
+            float* p = structFloats(buff, offset, 4);
+            if (p == null) return unpack_float4_native(buff, offset, out f1, out f2, out f3, out f4);
+            f1 = p[0];
+            f2 = p[1];
+            f3 = p[2];
+            f4 = p[3];
+            return true;
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_unpack_float4", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern bool unpack_float4_native(IntPtr buff, int offset, out float f1, out float f2, out float f3, out float f4);
+
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern bool xlua_pack_float5(IntPtr buff, int offset, float f1, float f2, float f3, float f4, float f5);
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]

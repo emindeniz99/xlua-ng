@@ -301,6 +301,14 @@ namespace XLua.Binding
             return buff;
         }
 
+        // StructBuffer in one native call for the usual argument, a struct of the
+        // slot's type that this translator has seen; zero for everything else.
+        public static IntPtr TryStructBuffer(ObjectTranslator translator, RealStatePtr L, int index, int slot)
+        {
+            int[] ids = translator.bindingTypeIds;
+            return slot < ids.Length && ids[slot] != -1 ? LuaAPI.xlua_tostructbuffer(L, index, ids[slot]) : IntPtr.Zero;
+        }
+
         // The errors of the generated GCOptimize pushers, shared so that each
         // type does not carry its own copies of the messages (the legacy
         // LuaWrapPusher.tpl.txt wording, kept). push: from Push_, else Update_.

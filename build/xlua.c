@@ -1471,6 +1471,7 @@ typedef struct {
  * sizeof(int) + sizeof(unsigned int), so data must start right after the two
  * header fields. */
 _Static_assert(sizeof(unsigned int) == 4, "CSharpStruct.len holds the 32-bit uint size C# passes to xlua_pushstruct");
+/* C# reads and writes floats through this layout too (LuaDLLBridge.cs structFloats). */
 _Static_assert(offsetof(CSharpStruct, data) == sizeof(int) + sizeof(unsigned int),
                "CSharpStruct.data must follow the header, or the allocation misses the bytes C# packs");
 
