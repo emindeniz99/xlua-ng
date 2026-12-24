@@ -372,6 +372,17 @@ LUA_API lua_Number lua_tonumber (lua_State *L, int idx) {
 #define new_userdata(L, size) lua_newuserdata(L, size)
 #endif
 
+/* A struct needs no finalizer. LuaJIT walks all userdata in the one step of its
+ * collector that cannot be split, dead ones too: 7 to 8 ms in each cycle of a
+ * game that reads many positions (docs/research/2026-12-24-frame-garbage.md).
+ * The patched LuaJIT (build/LUA_PATCHES.md) keeps these out of that list. */
+#if LUA_VERSION_NUM == 501
+XLUA_INTERNAL void *xlua_newuserdata_plain(lua_State *L, size_t size);
+#define new_struct(L, size) xlua_newuserdata_plain(L, size)
+#else
+#define new_struct(L, size) new_userdata(L, size)
+#endif
+
 #if LUA_VERSION_NUM < 503
 #define lua_absindex(L, index) (((index) > 0 || (index) <= LUA_REGISTRYINDEX) ? (index) : lua_gettop(L) + (index) + 1)
 #endif
@@ -1551,7 +1562,7 @@ _Static_assert(offsetof(CSharpStruct, data) == sizeof(int) + sizeof(unsigned int
                "CSharpStruct.data must follow the header, or the allocation misses the bytes C# packs");
 
 LUA_API void *xlua_pushstruct(lua_State *L, unsigned int size, int meta_ref) {
-	CSharpStruct *css = (CSharpStruct *)new_userdata(L, size + sizeof(int) + sizeof(unsigned int));
+	CSharpStruct *css = (CSharpStruct *)new_struct(L, size + sizeof(int) + sizeof(unsigned int));
 	css->fake_id = -1;
 	css->len = size;
     lua_rawgeti(L, LUA_REGISTRYINDEX, meta_ref);
@@ -1568,7 +1579,7 @@ LUA_API void xlua_pushcstable(lua_State *L, unsigned int size, int meta_ref) {
 /* xlua_pushstruct and xlua_pushcstable for the bridge checks: see
  * set_registry_metatable. */
 LUA_API void *xlua_pushstruct_checked(lua_State *L, unsigned int size, int meta_ref) {
-	CSharpStruct *css = (CSharpStruct *)new_userdata(L, size + sizeof(int) + sizeof(unsigned int));
+	CSharpStruct *css = (CSharpStruct *)new_struct(L, size + sizeof(int) + sizeof(unsigned int));
 	css->fake_id = -1;
 	css->len = size;
 	set_registry_metatable(L, meta_ref);
@@ -1592,7 +1603,7 @@ LUA_API void *xlua_newstruct(lua_State *L, int size, int meta_ref) {
 		lua_pushnil(L);
 		return NULL;
 	}
-	css = (CSharpStruct *)new_userdata(L, (size_t)size + sizeof(int) + sizeof(unsigned int));
+	css = (CSharpStruct *)new_struct(L, (size_t)size + sizeof(int) + sizeof(unsigned int));
 	css->fake_id = -1;
 	css->len = size;
     lua_rawgeti(L, LUA_REGISTRYINDEX, meta_ref);
@@ -2121,7 +2132,7 @@ LUA_API int css_clone(lua_State *L) {
 		return luaL_error(L, "invalid c# struct!");
 	}
 	
-	to = (CSharpStruct *)new_userdata(L, from->len + sizeof(int) + sizeof(unsigned int));
+	to = (CSharpStruct *)new_struct(L, from->len + sizeof(int) + sizeof(unsigned int));
 	to->fake_id = -1;
 	to->len = from->len;
 	memcpy(&(to->data[0]), &(from->data[0]), from->len);
