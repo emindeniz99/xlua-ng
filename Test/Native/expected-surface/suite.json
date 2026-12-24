@@ -4888,6 +4888,24 @@
    "fallback": []
   },
   {
+   "type": "OverloadStruct",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "X"
+   ],
+   "setters": [
+    "X"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "PackAsTableStruct",
    "kind": "class",
    "constructors": [
