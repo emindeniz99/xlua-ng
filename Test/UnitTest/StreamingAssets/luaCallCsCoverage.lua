@@ -695,6 +695,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseEnvPerThread(self)
     ASSERT_EQ(CS.Coverage.CSharpApi.EnvPerThread(4, 3, 700), "")
 end
 
+-- Two threads dispose an env each at the same time.
+function CMyTestCaseLuaCallCSCoverage.CaseDisposeOnTwoThreads(self)
+    ASSERT_EQ(CS.Coverage.CSharpApi.DisposeOnTwoThreads(), "")
+end
+
 -- A __gc that passes strings to C# runs while C# passes one to Lua: LuaJIT
 -- collects before it copies the bytes of a string it is given.
 function CMyTestCaseLuaCallCSCoverage.CaseStringsAndFinalizers(self)

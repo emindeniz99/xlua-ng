@@ -897,8 +897,7 @@ namespace XLua
             options = options ?? new LuaMemorySnapshotOptions();
             if (options.CollectCSharpGarbage)
             {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
+                LuaEnv.CollectAndFinalize();
                 env.Tick();
             }
 #if THREAD_SAFE || HOTFIX_ENABLE

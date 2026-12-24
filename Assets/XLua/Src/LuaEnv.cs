@@ -1165,14 +1165,39 @@ namespace XLua
             }
             CheckNotRunning();
             FullGc();
+<<<<<<< HEAD
             ClearStackBelow();
             System.GC.Collect();
             System.GC.WaitForPendingFinalizers();
+=======
+            CollectAndFinalize();
+>>>>>>> fix/env-per-thread-hang
 
             Dispose(true);
 
+            CollectAndFinalize();
+        }
+
+        static readonly object finalizerGate = new object();
+
+        // One thread at a time waits for the finalizers. Mono (Unity's too, except on
+        // Windows) and IL2CPP wake one of the threads in GC.WaitForPendingFinalizers
+        // and leave the others waiting until something else wakes the finalizer thread:
+        // of two envs disposed at the same time on two threads, one could stay in
+        // Dispose for good. A finalizer that disposes an env does not wait there and
+        // must not wait here for the thread that waits for it, hence the time limit.
+        internal static void CollectAndFinalize()
+        {
             System.GC.Collect();
-            System.GC.WaitForPendingFinalizers();
+            bool entered = System.Threading.Monitor.TryEnter(finalizerGate, 1000);
+            try
+            {
+                System.GC.WaitForPendingFinalizers();
+            }
+            finally
+            {
+                if (entered) System.Threading.Monitor.Exit(finalizerGate);
+            }
         }
 
         // IL2CPP's collector (and Mono's, for the stack) takes every word on the
