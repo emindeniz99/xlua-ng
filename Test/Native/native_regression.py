@@ -1191,6 +1191,20 @@ local descriptor = getters.i4
 debug.setmetatable(getters, {__index = function() return descriptor end})
 refused(read)
 debug.setmetatable(getters, nil)
+-- Another value in the place of the tables, which gives a descriptor by its __index.
+debug.setmetatable(0, {__index = function() return descriptor end})
+for f, call in pairs({[read] = {real, "i4"}, [write] = {real, "i4", "no number"}}) do
+    for i = 1, 2 do
+        local name, members = debug.getupvalue(f, i)
+        if members == getters or members == setters then
+            debug.setupvalue(f, i, 5)
+            local ok, message = pcall(f, f == read and object or real, call[2], call[3])
+            assert(not ok and message:find("attempt to call a nil value"), message)
+            debug.setupvalue(f, i, members)
+        end
+    end
+end
+debug.setmetatable(0, nil)
 for _, other in ipairs({small, large}) do
     getters.odd = other
     local ok, message = pcall(read, real, "odd")
@@ -1348,9 +1362,15 @@ def check_struct_maths(state):
     # Functions that raise for every sample, as C# does for operands of another type.
     run(state, "raises1, raises2 = math.abs, math.floor")
     entries += ["raises1 n3;", "raises2 a3;"]
+    # For debug.setupvalue and for operands that are no structs.
+    function("odd_new", lambda *a: [r(x) for x in a], (0,) * 3, skip=1)
+    function("odd_add", lambda a, b: [r(x + y) for x, y in zip(a, b)], (3, 3))
+    function("odd_unm", lambda a, b=None: [-x for x in a], (3,), (3, 3))
+    function("odd_other", lambda *a: [r(x) for x in a], (0,) * 3, skip=1)
+    entries += ["odd_new c3;", "odd_add a3;", "odd_unm n3;", "odd_other c3;"]
     run(state, "script = function() end")
     # Not there, no C# function, no such operation: all left as they are.
-    text = "".join(entries) + "missing a3;script a3;math z3;"
+    text = "".join(entries) + "missing a3;script a3;math z3;math a0;math a5;"
     lib.lua_getglobal.argtypes = [P, C.c_char_p]
     lib.lua_getglobal(state, b"_G")
     half = len(entries) // 2
@@ -1409,7 +1429,7 @@ function native(f, i) local _, meta = debug.getupvalue(f, i) return type(meta) =
     samples = 14
     twice = {"mul2", "mul3", "mul4", "turn4"}
     for name, count in calls.items():
-        if not name.startswith("wrong"):
+        if not name.startswith(("wrong", "odd")):
             assert count == samples * (2 if name in twice else 1), (name, count)
     # A function that differs answers every call itself.
     for name, value in [("wrong_struct", [r(1.5 + r(0.1)), r(-2 + r(0.2)), 4.0]), ("wrong_number", dot(p, q[:3]) + 1e-12), ("wrong_boolean", False), ("wrong_type", 5.0)]:
@@ -1447,9 +1467,78 @@ end
 assert(not native(wrong_struct, 3) and not native(wrong_kind, 3) and (debug.getupvalue(script, 3)) == nil and missing == nil)
 for _, f in ipairs({add3, eq3, dot3, new3, turn4, same4}) do assert(native(f, 3) and native(f, 4)) end
 """)
+    # Operands that are no structs, at the first use: the samples got their metatables, so the
+    # finalizer of an io file or of a script's userdata ran on a sample, whose floats it took for its data.
+    run(state, """
+local finalized = 0
+local other = {__gc = function() finalized = finalized + 1 end}
+local file = io and io.stdout
+local bare = xlua.structclone(p3) -- a struct by its bytes, but none of xLua's
+debug.setmetatable(bare, {})
+for _, make in ipairs({function() return file end, function() return bare end, function() local u = xlua.structclone(p3) debug.setmetatable(u, other) return u end}) do
+    for _ = 1, 2 do
+        for _, call in ipairs({function(o) return odd_add(o, p3) end, function(o) return odd_add(p3, o) end, function(o) return odd_unm(o, o) end}) do
+            local operand = make()
+            if operand then call(operand) end
+        end
+    end
+end
+assert(not native(odd_add, 3) and not native(odd_unm, 3))
+collectgarbage() collectgarbage()
+assert(finalized == 6, finalized .. " finalizers for 6 userdata")
+""")
+    # A script can write another number into a type's metatable: the results got the metatable
+    # that the registry has there, here one with a finalizer of its own.
+    run(state, """
+local registry, meta = debug.getregistry(), debug.getmetatable(p3)
+local id, foreign = meta[1], {__gc = function() error("the finalizer of another type") end}
+registry[#registry + 1] = foreign
+for _, number in ipairs({#registry, 2 ^ 30, 0, "x"}) do
+    meta[1] = number
+    -- C#'s function does not know these operands; the samples must not have been tried.
+    odd_add(p3, p3)
+    meta[1] = id
+    for i = 3, 8 do debug.setupvalue(odd_add, i, nil) end
+end
+meta[1] = #registry
+for _ = 1, 2 do
+    local v = odd_other(_G, 1, 2, 3)
+    assert(debug.getmetatable(v) == meta, "a result has the metatable of another type")
+end
+meta[1] = id
+registry[#registry] = nil
+assert(debug.getmetatable(odd_add(p3, p3)) == meta and native(odd_add, 4))
+for i = 3, 8 do debug.setupvalue(odd_add, i, nil) end
+odd_other = nil
+""")
+    # Any value in the upvalues: the operation's code (sizes past the arrays), the metatable and the type's id.
+    run(state, """
+assert(floats(odd_new(_G, 1, 2, 3), 3) == floats(new3(_G, 1, 2, 3), 3) and native(odd_new, 4))
+local code, id = select(2, debug.getupvalue(odd_new, 2)), select(2, debug.getupvalue(odd_new, 7))
+local many = {}
+for i = 1, 200 do many[i] = i end
+for _, value in ipairs({0, 1, -1, 11, 14, 15, 255, 11 + 200 * 256, 200 * 256, 2 ^ 31, 2 ^ 53, 0.5, "x", true, {}, code}) do
+    debug.setupvalue(odd_new, 2, value)
+    for n = 0, 200 do pcall(odd_new, _G, (table.unpack or unpack)(many, 1, n)) end
+    for _, a in ipairs({p2, p3, p4, 2}) do pcall(odd_new, a, p3) pcall(odd_new, a, a) pcall(odd_new, a) end
+    -- and with the samples
+    for i = 3, 6 do debug.setupvalue(odd_new, i, nil) end
+    for _, a in ipairs({p2, p3, p4, 2}) do pcall(odd_new, a, p3) pcall(odd_new, a, a) pcall(odd_new, a) end
+    pcall(odd_new, _G, 1, 2, 3)
+end
+debug.setupvalue(odd_new, 2, code)
+debug.setupvalue(odd_new, 3, {})
+for _, value in ipairs({5, "x", true, print, p3}) do
+    debug.setupvalue(odd_new, 4, value)
+    debug.setupvalue(odd_new, 7, 2 ^ 30)
+    local v = odd_new(_G, 1, 2, 3)
+    assert(type(v) == "userdata" and debug.getmetatable(v) == nil)
+end
+odd_new, odd_add, odd_unm = nil
+""")
     # xlua.setmetatable gives a type another metatable: before an operation's first use, after it, and
     # between two uses. Everything is compared with the function alone, as C# answers without xlua.c.
-    good = [e for e in entries if e[-2] in "34" and not e.startswith(("wrong", "raises"))]
+    good = [e for e in entries if e[-2] in "34" and not e.startswith(("wrong", "raises", "odd"))]
     run(state, """
 names, plain, fresh = {%s}, {}, {before = {}, after = {}, between = {}}
 for _, name in ipairs(names) do
