@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, struct_fields, struct_maths, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, struct_fields, struct_maths, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, resume_error_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -3175,6 +3175,47 @@ def check_error_message_oom(state):
         """)
 
 
+def check_resume_error_oom(state):
+    """Out of memory while coroutine.resume says why it cannot resume: lua_resume made
+    the message on the coroutine that it refused, so the memory error jumped to that one's
+    handler, over the C frames of the coroutines in between. They kept a jump buffer in a
+    dead frame, and the next error of this kind jumped there (build/LUA_PATCHES.md). Here
+    the caller must get an error and go on."""
+    if is_luajit(state):
+        return
+    with HookedState() as L:
+        run(L, """
+            local resume, status = coroutine.resume, coroutine.status
+            local function refused(co)
+                -- A whole collection, so that the message is not still there from the last time.
+                collectgarbage()
+                arm(1, 2)
+                local ok, message = resume(co)
+                local count = disarm()
+                return ok, message, count
+            end
+            for _ = 1, 3 do
+                local after, outer, inner = false, nil, nil
+                inner = coroutine.create(function()
+                    local ok, message, count = refused(outer)  -- outer resumed this one: it is not suspended
+                    assert(not ok and count == 2 and message == "not enough memory", tostring(message))
+                    after = true
+                end)
+                outer = coroutine.create(function()
+                    local ok, message = resume(inner)
+                    assert(ok, message)
+                    assert(after and status(inner) == "dead", "the memory error left the coroutine")
+                    local ok, message = refused(inner)
+                    assert(not ok and message:find("not enough memory") or message:find("dead"), tostring(message))
+                    return "end"
+                end)
+                local ok, message = resume(outer)
+                assert(ok and message == "end", tostring(message))
+                assert(select(2, resume(inner)) == "cannot resume dead coroutine")
+            end
+        """)
+
+
 def check_close_running_coroutine(state):
     """coroutine.close on the running coroutine (Lua 5.5) from a place that must return: a
     finalizer (the collector stayed stopped), a load reader, a __close handler, or below
@@ -5823,7 +5864,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "resume_error_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

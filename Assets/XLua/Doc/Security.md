@@ -182,8 +182,15 @@ public issue. A script loaded as text through `LuaScript`, under any
    base, another environment's tables, or the string metatable;
 8. loads or produces bytecode.
 
-**Known issues:** none open. Fixed on 2026-10-18 (each was a bug under the
-list above):
+**Known issues:** none open. Fixed on 2026-12-24:
+
+- A script that used up its `MemoryLimit` and then resumed a running or dead
+  coroutine crashed the process (item 1). Lua made the message of the refused
+  `coroutine.resume` on the wrong coroutine, and the memory error jumped into
+  a C frame that had already returned. All runtimes but LuaJIT are patched
+  ([build/LUA_PATCHES.md](../../../build/LUA_PATCHES.md)).
+
+Fixed on 2026-10-18 (each was a bug under the list above):
 
 - With an `InstructionLimit` set, `TimeLimit` and `Interrupt()` took effect
   up to about five seconds late, at the instruction budget's next internal

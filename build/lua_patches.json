@@ -415,6 +415,20 @@
     "daf5f45d95ff +  /* xlua-ng: as 'atomic' does after the same call. The last cycle left 0, and a"
    ]
   },
+  "Message of a refused `lua_resume` (5.3.6, 5.4.9, 5.5.1)": {
+   "lua-5.3.6/src/ldo.c": [
+    "7029ceb2173d +** xlua-ng: the message of 'resume_error', in protected mode.",
+    "d2c405682e48 +  /* xlua-ng: a memory error must not leave this function (LUA_PATCHES.md) */"
+   ],
+   "lua-5.4.9/src/ldo.c": [
+    "f5e8bf7f4281 +** xlua-ng: the message of 'resume_error', in protected mode.",
+    "0d93b697972e +  /* xlua-ng: a memory error must not leave this function (LUA_PATCHES.md) */"
+   ],
+   "lua-5.5.1/src/ldo.c": [
+    "f5e8bf7f4281 +** xlua-ng: the message of 'resume_error', in protected mode.",
+    "0d93b697972e +  /* xlua-ng: a memory error must not leave this function (LUA_PATCHES.md) */"
+   ]
+  },
   "Lua 5.3 signature check spelling": {
    "lua-5.3.6/src/lundump.c": [
     "dcaa9b44bd51 +  checkliteral(S, &LUA_SIGNATURE[1], \"not a\");  /* 1st char already checked */"

@@ -596,13 +596,23 @@ static int recover (lua_State *L, int status) {
 
 
 /*
+** xlua-ng: the message of 'resume_error', in protected mode.
+*/
+static void resume_message (lua_State *L, void *ud) {
+  setsvalue2s(L, L->top, luaS_new(L, *cast(const char **, ud)));
+}
+
+
+/*
 ** Signal an error in the call to 'lua_resume', not in the execution
 ** of the coroutine itself. (Such errors should not be handled by any
 ** coroutine error handler and should not kill the coroutine.)
 */
 static int resume_error (lua_State *L, const char *msg, int narg) {
   L->top -= narg;  /* remove args from the stack */
-  setsvalue2s(L, L->top, luaS_new(L, msg));  /* push error message */
+  /* xlua-ng: a memory error must not leave this function (LUA_PATCHES.md) */
+  if (luaD_rawrunprotected(L, resume_message, &msg) != LUA_OK)
+    setsvalue2s(L, L->top, G(L)->memerrmsg);
   api_incr_top(L);
   lua_unlock(L);
   return LUA_ERRRUN;

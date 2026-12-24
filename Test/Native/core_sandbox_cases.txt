@@ -608,6 +608,30 @@ coroutine.wrap(function()
   error("failed")
 end)()
 
+--- a memory error of coroutine.resume itself stays with its caller
+--- expect: true dead cannot resume dead coroutine
+-- lua_resume made its message on the coroutine that it refused, and the memory error
+-- jumped there, over the C frames of the coroutines in between; the second one jumped
+-- into a frame that was gone (build/LUA_PATCHES.md).
+local resume, slots, n, a, b = coroutine.resume, {}, 0, nil, nil
+for i = 1, 400000 do slots[i] = false end
+local function tables() while true do slots[n + 1] = {} n = n + 1 end end
+local function fill() pcall(tables) pcall(tables) end -- less than an empty table is left
+local function free() for i = 1, n do slots[i] = false end n = 0 end
+b = coroutine.create(function() fill() resume(a) end)
+a = coroutine.create(function()
+    local ok = pcall(resume, b)
+    free()
+    local status = coroutine.status(b)
+    pcall(string.gsub, "abc", ".", function() end)
+    fill()
+    pcall(resume, b)
+    free()
+    return ok, status
+end)
+local _, ok, status = resume(a)
+return tostring(ok) .. " " .. status .. " " .. select(2, resume(b))
+
 --- a module that runs out of memory
 --- status: 4
 require("hog")
