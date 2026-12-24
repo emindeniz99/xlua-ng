@@ -110,9 +110,10 @@ public class PhoneTest : MonoBehaviour
         if (benchError == null)
         {
             foreach (var line in bench.Results()) Show("BENCH " + Engine() + ": " + line, White);
-            try { bench.Dispose(); }
-            catch (Exception e) { benchError = "Dispose: " + e.Message; }
         }
+        // Also after an error: what follows is measured without this LuaEnv.
+        try { if (bench != null) bench.Dispose(); }
+        catch (Exception e) { benchError = benchError ?? "Dispose: " + e.Message; }
         if (benchError != null)
         {
             failed++;
@@ -141,12 +142,9 @@ public class PhoneTest : MonoBehaviour
                 try { frames.Step(i == 0 ? 0 : Time.unscaledDeltaTime * 1000); }
                 catch (Exception e) { problem = e.Message; }
             }
-            if (problem == null)
-            {
-                Show("FRAMES " + Engine() + ", " + frames.Result(), White);
-                try { frames.Dispose(); }
-                catch (Exception e) { problem = "Dispose: " + e.Message; }
-            }
+            if (problem == null) Show("FRAMES " + Engine() + ", " + frames.Result(), White);
+            try { if (frames != null) frames.Dispose(); }
+            catch (Exception e) { problem = problem ?? "Dispose: " + e.Message; }
             if (problem != null)
             {
                 failed++;
