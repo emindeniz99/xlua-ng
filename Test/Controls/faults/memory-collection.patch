@@ -1,0 +1,15 @@
+Fault: a collection from C# leaves refusals on while C# still runs
+Test: managed CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsOverdraft
+
+diff --git a/build/xlua_core.c b/build/xlua_core.c
+--- a/build/xlua_core.c
++++ b/build/xlua_core.c
+@@ -507,8 +507,6 @@ LUA_API int xlua_gc(lua_State *L, int what, int data) {
+ 	xc->unprotected = 0;
+ 	xc->overdraft = 0;
+ 	ret = managed_gc(L, what, data);
+-	xc->unprotected = unprotected;
+-	xc->overdraft = overdraft;
+ 	return ret;
+ }
+ 

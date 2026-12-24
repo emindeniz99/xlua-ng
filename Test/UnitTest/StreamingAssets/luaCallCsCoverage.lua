@@ -1785,6 +1785,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityNullableStructArgs(self)
         o.NulInner = S(5)
         expectErrorText(text .. "number", function() o.NulInner = 7 end)
         expectErrorText(text .. "Coverage." .. name, function() o.NulInner = o end)
+        if xlua.access then  -- by reflection in every mode
+            expectErrorText(text .. "Coverage." .. name, function() xlua.access(o, "NulInner", o) end)
+        end
         ASSERT_EQ(o:NulInnerText(), "has 5")
     end
     -- GCOptimize structs: a packed one and one read field by field.

@@ -1,0 +1,15 @@
+Fault: a script that kept an unregistered host function calls the one that got its id
+Test: core TestRegisterUnregister
+
+diff --git a/build/xlua_core_sandbox.c b/build/xlua_core_sandbox.c
+--- a/build/xlua_core_sandbox.c
++++ b/build/xlua_core_sandbox.c
+@@ -726,8 +726,6 @@ static int32_t kill_function(lua_State *L, int idx) {
+ 		lua_getupvalue(L, idx, 1);
+ 		id = (int32_t)lua_tointeger(L, -1);
+ 		lua_pop(L, 1);
+-		lua_pushinteger(L, 0);
+-		lua_setupvalue(L, idx, 1);
+ 	}
+ 	return id;
+ }

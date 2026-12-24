@@ -438,6 +438,8 @@ namespace Coverage
                         int levels = env.Global.Get<int>("levels");
                         expect(levels < 250, levels + " nested C calls");
                         expect(Convert.ToInt32(env.DoString("return coroutine.wrap(function() return CS.Coverage.Lifetime.NewItem():Get() end)()")[0]) == 7, "a call after it");
+                        // The main thread gets its own count back, or every such call would leave some of it behind.
+                        env.DoString("for i = 1, 1000 do coroutine.wrap(function() return CS.Coverage.Lifetime.NewItem() end)() end");
                         recursion.Dispose();
                     }
                 }

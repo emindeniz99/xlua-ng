@@ -1,0 +1,14 @@
+Fault: a stop that came while a host function ran is not looked at when it returns
+Test: core TestRegisterLimits
+
+diff --git a/build/xlua_core.c b/build/xlua_core.c
+--- a/build/xlua_core.c
++++ b/build/xlua_core.c
+@@ -314,7 +314,6 @@ int xlua_core_trampoline(lua_State *L) {
+ 	/* No managed frame is left: raising is safe from here on. */
+ #if XLUA_CORE_LIMITS
+ 	if (xc->entry_active) {
+-		xlua_core_check_stop(L, xc);
+ 	}
+ #endif
+ 	if (xc->overdraft) {

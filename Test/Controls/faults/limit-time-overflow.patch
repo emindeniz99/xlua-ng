@@ -1,0 +1,15 @@
+Fault: TimeLimit = TimeSpan.MaxValue overflows, so a call that may run for ever stops at once
+Test: core TestTimeLimit
+
+diff --git a/Assets/XLua/Core/LuaScript.cs b/Assets/XLua/Core/LuaScript.cs
+--- a/Assets/XLua/Core/LuaScript.cs
++++ b/Assets/XLua/Core/LuaScript.cs
+@@ -348,7 +348,7 @@ namespace XLua
+         void SetLimits(long instructions, TimeSpan time)
+         {
+             IntPtr state = Owned;
+-            long ns = time.Ticks > long.MaxValue / 100 ? long.MaxValue : time.Ticks * 100;
++            long ns = time.Ticks * 100;
+             bool watchdog = time != TimeSpan.Zero && LuaWatchdog.Available;
+             int flags = (time != TimeSpan.Zero && !watchdog ? XLUA_LIMITS_CLOCK_CHECK : 0) | interruptFlag;
+             int set = LuaAPI.xlua_core_set_limits(state, instructions, ns, flags);

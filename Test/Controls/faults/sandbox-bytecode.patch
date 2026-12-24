@@ -1,0 +1,15 @@
+Fault: load takes bytecode, which can crash the process
+Test: native core_sandbox
+
+diff --git a/build/xlua_core_sandbox.c b/build/xlua_core_sandbox.c
+--- a/build/xlua_core_sandbox.c
++++ b/build/xlua_core_sandbox.c
+@@ -205,7 +205,7 @@ static int core_load(lua_State *L) {
+ 	}
+ 	if (s != NULL) {  /* loading a string? */
+ 		const char *chunkname = luaL_optstring(L, 2, s);
+-		status = luaL_loadbufferx(L, s, l, chunkname, "t");
++		status = luaL_loadbufferx(L, s, l, chunkname, "bt");
+ 	}
+ 	else {  /* loading from a reader function */
+ 		const char *chunkname = luaL_optstring(L, 2, "=(load)");

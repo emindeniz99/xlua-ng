@@ -657,11 +657,12 @@ def check_core_lua_api(lib):
     print("core_lua_api: ok")
 
 
-def call_global(lib, L, name, args=(), cap=4):
+def call_global(lib, L, name, args=(), cap=4, results=None):
     """xlua_core_call of the global function name with xlua_value arguments:
     (status, nresults, results array, error text or None)."""
     argv = (Value * max(1, len(args)))(*args)
-    results = (Value * cap)()
+    if results is None:
+        results = (Value * cap)()
     name = name.encode()
     c = Call(kind=0, name=C.cast(C.c_char_p(name), P), name_len=len(name), args=argv, nargs=len(args),
              results=results, results_cap=cap)
@@ -1538,6 +1539,13 @@ def check_core_stop_window(lib, L):
             assert kinds == [T_TABLE, T_FUNC, T_BUFFER, T_THREAD, T_INT][:len(kinds)], kinds
             for i in range(len(kinds) - (cap > 4)):
                 assert lib.xlua_core_unref(L, r[i].u.i) == 0, "released by xlua_core_call"
+        # Past results_cap the array is the host's: a handle there is not the call's to release.
+        s, n, kept, err = call_global(lib, L, "kinds", cap=1)
+        assert s == OK and kept[0].type == T_TABLE, (s, err)
+        results = (Value * 5)(*[kept[0]] * 5)
+        armed.append(1)
+        s, n, _, err = call_global(lib, L, "kinds", cap=2, results=results)
+        assert s == INTERRUPTED and lib.xlua_core_unref(L, kept[0].u.i) == 1, "a handle past the results was released"
         # A caller that wants the count only: no array, whatever results_cap says.
         armed.append(1)
         argv = (Value * 1)()

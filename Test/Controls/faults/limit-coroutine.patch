@@ -1,0 +1,15 @@
+Fault: a coroutine runs without the instruction hook, so a script loops for ever in one
+Test: native core_limits
+
+diff --git a/build/xlua_core_limits.c b/build/xlua_core_limits.c
+--- a/build/xlua_core_limits.c
++++ b/build/xlua_core_limits.c
+@@ -309,7 +309,7 @@ static void core_hook(lua_State *L, lua_Debug *ar) {
+ 		arm(xc, L);  /* count 1 and no line events, from this thread */
+ 	}
+ 	else {
+-		if (xc->instruction_limit > 0 && xc->remaining == 0) {
++		if (xc->instruction_limit > 0 && xc->remaining == 0 && L == xc->entry_L) {
+ 			reason = XLUA_LIMIT_INSTR;
+ 		}
+ 		else if (xc->deadline_ns != 0 && now_ns() >= xc->deadline_ns) {

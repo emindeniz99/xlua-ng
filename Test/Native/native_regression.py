@@ -3139,11 +3139,15 @@ assert(s(min + (0/0)) == "-9223372036854775808")
 if distinct then
     assert(s(uint64.parse("10") ^ 100) == "18446744073709551615U")
     assert(s(uint64.parse("7") / 2) == "3U")
+    assert(s(uint64.parse("2") ^ 63) == "9223372036854775808U")
+    assert(not (uint64.parse("7") < uint64.parse("7")) and uint64.parse("7") < uint64.parse("8"))
     local ok, err = pcall(function() return min + uint64.parse("1") end)
     assert(not ok and err:find("type not match", 1, true), err)
 else
     assert(s(uint64.parse("10") ^ 100) == "9223372036854775807")
     assert(s(uint64.parse("7") / 2) == "3")
+    assert(s(uint64.parse("2") ^ 63) == "9223372036854775807")  -- 2^63 is the first double out of range
+    assert(not (uint64.parse("7") < uint64.parse("7")) and uint64.parse("7") < uint64.parse("8"))
 end
 """)
     # A light userdata that debug.setmetatable gave the int64 metatable is no int64:
@@ -3357,7 +3361,9 @@ def check_luajit_int64_header(state):
         return
     for name, args, res in [("lua_newuserdata", [P, C.c_size_t], P), ("lua_touserdata", [P, C.c_int], P),
                             ("lua_gc", [P, C.c_int, C.c_int], C.c_int), ("lua_pushint64", [P, C.c_int64], None),
-                            ("lua_pushuint64", [P, C.c_uint64], None)]:
+                            ("lua_pushuint64", [P, C.c_uint64], None),
+                            ("lua_pushint64_checked", [P, C.c_int64], None),
+                            ("lua_pushuint64_checked", [P, C.c_uint64], None)]:
         getattr(lib, name).argtypes = args
         getattr(lib, name).restype = res
     count = 2000
@@ -3374,6 +3380,13 @@ def check_luajit_int64_header(state):
         # The length is the type byte: 0 for Int64, 1 for the UINT_ESPECIALLY UInt64.
         assert header[0] == -1 and header[1] in (0, 1), (i, header)
         lib.lua_settop(state, 0)
+    # The functions with checks (C# XLUA_BRIDGE_CHECKS) push the same kinds.
+    kinds = []
+    for push in (lib.lua_pushint64, lib.lua_pushuint64, lib.lua_pushint64_checked, lib.lua_pushuint64_checked):
+        push(state, 1)
+        kinds.append(C.c_uint.from_address(lib.lua_touserdata(state, -1) + 4).value)
+        lib.lua_settop(state, 0)
+    assert kinds[:2] == kinds[2:], kinds
 
 
 def check_checked_accessors(state):

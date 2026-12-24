@@ -1110,6 +1110,13 @@
      ]
     },
     {
+     "name": "CollectThenBigString",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsHelper::CollectThenBigString(System.Int32)"
+     ]
+    },
+    {
      "name": "InterruptAndReturn",
      "static": true,
      "overloads": [
@@ -4810,6 +4817,14 @@
      ]
     },
     {
+     "name": "InterfaceStruct",
+     "static": true,
+     "overloads": [
+      "OverloadPick::InterfaceStruct(IOverloadThing)",
+      "OverloadPick::InterfaceStruct(OverloadStruct)"
+     ]
+    },
+    {
      "name": "LongInt",
      "static": true,
      "overloads": [
@@ -4924,6 +4939,14 @@
      ]
     },
     {
+     "name": "TableObject",
+     "static": true,
+     "overloads": [
+      "OverloadPick::TableObject(XLua.LuaTable)",
+      "OverloadPick::TableObject(System.Object)"
+     ]
+    },
+    {
      "name": "Two",
      "static": true,
      "overloads": [
@@ -4963,6 +4986,24 @@
     "OverloadPick::set_Item(System.Double,System.String)",
     "OverloadPick::set_Item(System.Int32,System.String)"
    ],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "OverloadStruct",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "X"
+   ],
+   "setters": [
+    "X"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
    "events": [],
    "lazy": [],
    "fallback": []
@@ -7517,6 +7558,17 @@
    "groups": []
   },
   {
+   "type": "OverloadStruct",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 4,
+   "fields": [
+    "X System.Int32"
+   ],
+   "groups": []
+  },
+  {
    "type": "PackAsTableStruct",
    "kind": "value",
    "pushed": true,
@@ -7690,6 +7742,7 @@
   "Gen5FloatStruct root",
   "Gen6FloatStruct root",
   "NoReflection.ConvertedStruct root",
+  "OverloadStruct root",
   "PackAsTableStruct root",
   "Pedding",
   "StaticPusherStructA root",

@@ -3844,6 +3844,8 @@ function CMyTestCaseLuaCallCS.CaseOverloadNumbers(self)
 		{"DoubleInt", 3.0, overloadFloatInt("double", "int")}, {"IntDouble", 3.0, overloadFloatInt("double", "int")},
 		{"LongInt", 3, "int"}, {"IntLong", 3, "int"},
 		{"LongInt", big, "long"}, {"IntLong", big, "long"},
+		-- A float with an integer value takes the integer types in the same order as an integer.
+		{"LongInt", 3.0, "int"}, {"IntLong", 3.0, "int"},
 		{"LongInt", -big, "long"}, {"IntLong", 2147483647, "int"}, {"IntLong", 2147483648, "long"},
 		{"FloatDouble", 2.5, "double"}, {"DoubleFloat", 2.5, "double"},
 		{"FloatDouble", 3, "double"}, {"DoubleFloat", 3, "double"},
@@ -3872,7 +3874,8 @@ function CMyTestCaseLuaCallCS.CaseOverloadReferenceTypes(self)
 		-- nil and tables: the first matching overload, as before.
 		{"ObjectString", NIL, "object"}, {"StringObject", NIL, "string"},
 		{"BaseDerived", NIL, "base"}, {"DerivedBase", NIL, "derived"},
-		{"ObjectTable", {}, "object"},
+		{"ObjectTable", {}, "object"}, {"TableObject", {}, "table"},
+		{"InterfaceStruct", CS.OverloadStruct(), "struct"},
 	}), "")
 end
 
