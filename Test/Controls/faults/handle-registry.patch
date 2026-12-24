@@ -1,0 +1,15 @@
+Fault: a handle of 1 to 3 reaches the slots that Lua keeps for itself in the registry
+Test: native core_sandbox_abi
+
+diff --git a/build/xlua_core_sandbox.c b/build/xlua_core_sandbox.c
+--- a/build/xlua_core_sandbox.c
++++ b/build/xlua_core_sandbox.c
+@@ -289,7 +289,7 @@ int xlua_core_push_ref(lua_State *L, int32_t h) {
+ 	if (h == 0) {
+ 		return lua_rawgetp(L, LUA_REGISTRYINDEX, &globals_key);
+ 	}
+-	if (h > LUA_RIDX_LAST) {
++	if (h > 0) {
+ 		return lua_rawgeti(L, LUA_REGISTRYINDEX, h);
+ 	}
+ 	if (h < 0 && h != INT32_MIN && (-h >> 1) > LUA_RIDX_LAST) {

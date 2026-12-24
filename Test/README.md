@@ -839,6 +839,18 @@ explains or on a row whose patch is not there. `build/lua_patches.json` holds
 the hash of every change for its row. Run it after every change to a vendored
 tree. With the archives there it takes a few seconds.
 
+### Planted faults
+
+```sh
+python3 Test/Controls/check.py            # every fault, about five minutes
+python3 Test/Controls/check.py limit      # those with a word in their file name
+```
+
+It plants the faults of `Test/Controls/faults` one at a time in a scratch copy and
+fails when the test that each one names does not notice. Run it after rewriting a
+test of the limits, the sandbox, the memory limit or host functions, or after moving
+one of their checks ([Test/Controls](Controls/README.md)).
+
 ### The core preset
 
 A library built with `XLUA_PRESET=core` (LuaScript's sandbox without the

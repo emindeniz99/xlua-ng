@@ -121,6 +121,10 @@ needs on top of it.
   - the native checks (`check_exports.py`, `native_regression.py`);
   - the Unity editor suite (`Test/UnityMatrix/prepare.py` +
     `editor_tests.py`).
+- After rewriting a test of the limits, the sandbox, the memory limit or host
+  functions, or moving one of their checks, run
+  `python3 Test/Controls/check.py`: it plants known faults in a scratch copy
+  and fails when their tests do not notice.
 - A fix gets a regression test that fails before the fix. Update
   `EXPECTED_TESTS` in `run_managed.py` when adding Lua test cases.
 - Give every test run a timeout. After a timeout, kill the whole process

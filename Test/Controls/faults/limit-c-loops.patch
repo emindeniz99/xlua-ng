@@ -1,0 +1,17 @@
+Fault: work inside C functions of the library costs no instructions, so string.rep or a pattern runs for ever
+Test: native core_limits
+
+diff --git a/build/xlua_core_limits.c b/build/xlua_core_limits.c
+--- a/build/xlua_core_limits.c
++++ b/build/xlua_core_limits.c
+@@ -541,9 +541,7 @@ void xlua_core_budget(lua_State *L, int n) {
+ 				L->hookcount -= (int)(n - xc->remaining);
+ 				xc->remaining = 0;
+ 			}
+-			else {
+-				reason = XLUA_LIMIT_INSTR;
+-			}
++
+ 		}
+ 		if (reason == 0 && xc->deadline_ns != 0 && now_ns() >= xc->deadline_ns) {
+ 			reason = XLUA_LIMIT_TIME;

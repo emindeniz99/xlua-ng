@@ -1,0 +1,17 @@
+Fault: a script can set __gc, so its code runs at times the host does not choose
+Test: native core_sandbox
+
+diff --git a/build/xlua_core_sandbox.c b/build/xlua_core_sandbox.c
+--- a/build/xlua_core_sandbox.c
++++ b/build/xlua_core_sandbox.c
+@@ -150,9 +150,7 @@ static int core_setmetatable(lua_State *L) {
+ 	}
+ 	if (t == LUA_TTABLE) {
+ 		lua_pushliteral(L, "__gc");
+-		if (lua_rawget(L, 2) != LUA_TNIL) {
+-			return luaL_argerror(L, 2, "metatables with __gc are not allowed");
+-		}
++		lua_rawget(L, 2);
+ 	}
+ 	lua_settop(L, 2);
+ 	lua_setmetatable(L, 1);

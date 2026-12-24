@@ -1,0 +1,15 @@
+Fault: load with a nil env gets the globals
+Test: native core_sandbox
+
+diff --git a/build/xlua_core_sandbox.c b/build/xlua_core_sandbox.c
+--- a/build/xlua_core_sandbox.c
++++ b/build/xlua_core_sandbox.c
+@@ -197,7 +197,7 @@ static int core_load(lua_State *L) {
+ 	size_t l;
+ 	const char *s = lua_tolstring(L, 1, &l);
+ 	const char *mode = luaL_optstring(L, 3, "t");
+-	int env = !lua_isnone(L, 4) ? 4 : lua_upvalueindex(1);
++	int env = !lua_isnoneornil(L, 4) ? 4 : lua_upvalueindex(1);
+ 	if (strchr(mode, 't') == NULL) {
+ 		luaL_pushfail(L);
+ 		lua_pushfstring(L, "attempt to load a binary chunk (mode is '%s'): text chunks only", mode);

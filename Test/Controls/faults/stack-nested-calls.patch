@@ -1,0 +1,15 @@
+Fault: C# in a coroutine starts the count of nested C calls again, so a recursion overflows the C stack
+Test: managed CMyTestCaseLuaCallCSCoverage.CaseLifetimeRecursionThroughCoroutines
+
+diff --git a/build/xlua_core.c b/build/xlua_core.c
+--- a/build/xlua_core.c
++++ b/build/xlua_core.c
+@@ -721,7 +721,7 @@ static c_calls carry_c_calls(lua_State *L) {
+ 	lua_State *main = mainthread(G(L));
+ 	c_calls own = main->nCcalls;
+ 	if (L != main && getCcalls(L) > getCcalls(main)) {
+-		main->nCcalls = (c_calls)with_ccalls(main, getCcalls(L));
++		(void)main;
+ 	}
+ 	return own;
+ }
