@@ -1258,7 +1258,7 @@ python3 Test/Native/unity_path_check.py --plugin BUILD/libxlua.so --output DIR
 It covers Type objects, overloads, events, delegates, interfaces and a second
 `LuaEnv`. Before the fixes of 2026-12-24 the .NET builds threw in the first
 `LuaEnv` ("Can not find System.MonoType") and the Mono builds failed on
-`typeof(T):GetField(name)`. All six builds pass on Linux x64 with .NET 10.0.401
+`typeof(T):GetField(name)`. All eight builds (with a minimal player since then) pass on Linux x64 with .NET 10.0.401
 and Mono 6.8. It is no replacement for a Unity editor: no engine, no IL2CPP,
 and .NET instead of Unity's own CoreCLR.
 

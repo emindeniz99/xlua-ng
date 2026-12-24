@@ -107,10 +107,10 @@ In the editor without generated bindings, xLua emits the bridges for `CSharpCall
 
 The project uses the minimal preset (`XLUA_PRESET_MINIMAL`), which turns off xLua's reflection fallback (`XLUA_NO_REFLECTION`), and Lua used a member of a C# type that the source generator did not bind. Mark the type `[LuaCallCSharp]`, or add `[assembly: XLua.LuaCallCSharp(typeof(T))]` for a type you cannot change; **XLua > Migrate Configuration to Attributes** converts old configuration lists. If the type is configured, check with **XLua > Validate Setup** that the generator ran for its assembly. To keep reflection in the preset, define `XLUA_REFLECTION`. See [MIGRATING.md](../../../docs/MIGRATING.md#reflection-off-in-the-minimal-preset).
 
-The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToString()`, `obj:GetType()`, `obj:Equals(x)` and `typeof(CS.T).Name` raise this error, with a hint. `tostring()` needs no bindings: `tostring(obj)` gives `obj.ToString()` followed by `: ` and the hash code, and `tostring(typeof(CS.T))` the type's name in the same form. To call their members, bind them once in a player assembly:
+The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToString()`, `obj:GetType()`, `obj:Equals(x)` and `typeof(CS.T).Name` raise this error, with a hint. `tostring()` needs no bindings: `tostring(obj)` gives `obj.ToString()` followed by `: ` and the hash code, and `tostring(typeof(CS.T))` the type's name in the same form. To call their members, bind them once in a player assembly, with `MemberInfo`, which declares `Name`:
 
 ```csharp
-[assembly: XLua.LuaCallCSharp(typeof(object), typeof(System.Type))]
+[assembly: XLua.LuaCallCSharp(typeof(object), typeof(System.Type), typeof(System.Reflection.MemberInfo))]
 ```
 
 `[ReflectionUse]` does not help here: in the minimal preset it only writes `link.xml` entries and does not open reflection for its type. The only way back to the reflection fallback is `XLUA_REFLECTION`, for the whole project.

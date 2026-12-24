@@ -1928,10 +1928,11 @@ namespace XLua
 			{
 				return ". Without bindings, tostring(obj) gives obj:ToString() followed by ': ' and the hash code";
 			}
-			if (typeof(Type).IsAssignableFrom(type))
+			if (typeof(Type).IsAssignableFrom(type) || type == typeof(MemberInfo))
 			{
 				return ". Without bindings, tostring(typeof(CS.T)) gives the type's name followed by ': ' and the hash code;"
-					+ " to use the members of types, bind System.Type: [assembly: XLua.LuaCallCSharp(typeof(System.Type))]";
+					+ " to use the members of types, bind System.Type: [assembly: XLua.LuaCallCSharp(typeof(System.Type))]"
+					+ ", and System.Reflection.MemberInfo the same way for Name";
 			}
 			return "";
 		}
