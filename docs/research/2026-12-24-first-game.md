@@ -87,6 +87,30 @@ Unity does not show an analyzer's infos.
   message says what to do.
 - `Dispose` with a handler left on an event names the function's file and line.
 
+## What Validate Setup says about them
+
+It sees the project, not what a script does, so it can speak about few of the 65
+mistakes, four faults of the setup and the
+[upgrade's rows](../UPGRADING.md). Its real code ran against stand-ins for Unity
+([config_lists_check.py](../../Test/Native/config_lists_check.py)) [C]:
+
+| Fault | Before | Now |
+|---|---|---|
+| `shop.lua` in Resources; the error is `no such resource 'shop.lua'` | Nothing | Names the files and says `.lua.txt` |
+| Lists not converted | Names them | The same, with the types that lack an attribute |
+| Lists whose types all have the attribute too, or with nothing to convert | Named as a fault, with the advice to delete them | Nothing |
+| A list whose code throws | Stopped with that exception, no other fault was named | Names the list and the error |
+| No native library | `DllNotFoundException: xlua assembly:<unknown assembly> ...`, "build the plugin" | The text of `new LuaEnv()`: missing, wrong CPU, import settings |
+| A library of another version | "Rebuild the plugin" | Also that the Editor keeps the old one until it restarts |
+| Generator missing or not run, output of Generate Code, asmdef references, old modules in Resources | Named | Unchanged |
+
+Left alone, since the error in the game already names the remedy: `[Hotfix]`
+without `HOTFIX_ENABLE`, and a delegate without `[CSharpCallLua]`. Two limits
+remain. Unity does not run new Editor code while scripts have compile errors, so in
+an upgrade the menu cannot help with `Assets/XLua/Gen` before the project
+compiles [U]. And it looks at the Editor's library only: one that is missing for
+the phone is not named.
+
 ## Found on the way
 
 The check of the guides' samples failed on the example "Lua implementations":

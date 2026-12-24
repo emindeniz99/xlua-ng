@@ -131,26 +131,43 @@ namespace XLua
         }
 
         // The configuration lists of upstream xLua that no attribute replaces
-        // (Generator.UnconvertedLists), in the assemblies that reference xLua.
+        // (Generator.UnconvertedLists), in the assemblies that reference xLua. An
+        // assembly without any list is remembered by its MVID until the Editor
+        // closes, so a reload that did not change it (each start of play mode)
+        // does not read its types again: about 60 ms for 20,000 types.
         public static List<CSObjectWrapEditor.UnconvertedList> UnconvertedLists()
         {
             var xlua = typeof(LuaEnv).Assembly;
             var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic
                 && (a == xlua || a.GetReferencedAssemblies().Any(r => r.Name == xlua.GetName().Name))).ToList();
-            var types = new List<Type>();
+            var before = SessionState.GetString(WithoutLists, "").Split(',');
+            var without = new List<string>();
+            var classes = new List<Type>();
             foreach (var assembly in assemblies)
             {
-                try
+                string id = assembly.ManifestModule.ModuleVersionId.ToString();
+                if (!before.Contains(id))
                 {
-                    types.AddRange(assembly.GetTypes());
+                    Type[] types;
+                    try
+                    {
+                        types = assembly.GetTypes();
+                    }
+                    catch (ReflectionTypeLoadException e)
+                    {
+                        types = e.Types;
+                    }
+                    var found = CSObjectWrapEditor.Generator.ClassesWithLists(types);
+                    classes.AddRange(found);
+                    if (found.Count > 0) continue;
                 }
-                catch (ReflectionTypeLoadException e)
-                {
-                    types.AddRange(e.Types.Where(t => t != null));
-                }
+                without.Add(id);
             }
-            return CSObjectWrapEditor.Generator.UnconvertedLists(types, assemblies);
+            SessionState.SetString(WithoutLists, string.Join(",", without.ToArray()));
+            return CSObjectWrapEditor.Generator.UnconvertedLists(classes, assemblies);
         }
+
+        internal const string WithoutLists = "XLua.AssembliesWithoutLists";
 
         // One message for all lists: the Editor hides what a player lacks.
         internal static string ListsMessage(IEnumerable<CSObjectWrapEditor.UnconvertedList> lists)

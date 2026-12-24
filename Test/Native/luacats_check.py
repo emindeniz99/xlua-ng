@@ -536,13 +536,13 @@ stub.mkdir()
 for name in ["XLuaGenerate.exe", "XLua.Mini.dll"]:
     shutil.copy2(tools / name, stub / name)
 shutil.copy2(sample_dll[0], stub / "LuaCATSSample.dll")
-expect_problems(validate(clean, [stub / "LuaCATSSample.dll"], stub), ["cannot call xlua_get_lib_version"], "no plugin")
+expect_problems(validate(clean, [stub / "LuaCATSSample.dll"], stub), ["Native plugin: cannot load the native library xlua: it is missing, "], "no plugin")
 lib_version = re.search(rb"LIB_VERSION_EXPECT = (\d+);", (repo / "Assets/XLua/Src/LuaEnv.cs").read_bytes()).group(1).decode()
 (stub / "stub.c").write_text("int xlua_get_lib_version(void) { return 1; }\n")
 run([os.environ.get("CC", "cc"), "-shared", "-fPIC", "-o",
      stub / ("libxlua.dylib" if sys.platform == "darwin" else "libxlua.so"), stub / "stub.c"])
 expect_problems(validate(clean, [stub / "LuaCATSSample.dll"], stub),
-                ["bridge version 1, but the C# code expects " + lib_version], "plugin version mismatch")
+                ["Native plugin: wrong lib version expect:" + lib_version + " but got:1. "], "plugin version mismatch")
 
 # 4. Smoke test on the general unit-test assembly, compiled with the generator and
 # the suite's configuration as the migration tool writes it (run_managed.py --source-gen).

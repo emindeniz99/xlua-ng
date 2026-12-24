@@ -391,8 +391,8 @@ folder, an assembly with configuration but no generated bindings
 `SetupSample.cs`. (`--source-gen`, which turned the manifest run on before M11,
 is accepted and does nothing.)
 
-`Test/Native/config_lists_check.py --output <dir>` (needs the .NET SDK and Mono, no
-native library) runs the Editor's check for configuration lists that were not
+`Test/Native/config_lists_check.py --output <dir> [--plugin <libxlua>]` (needs the .NET
+SDK and Mono; with a plugin it also runs **XLua > Validate Setup** in small projects) runs the Editor's check for configuration lists that were not
 converted to attributes (`SourceGenChecks.cs`), after a reload and before a build,
 for small games; Unity is a few declarations in `ConfigListsCheck.cs`.
 
