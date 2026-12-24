@@ -48,6 +48,9 @@ def start():
                   "BENCH Lua: game_a %%.1f ns (1.0 to 99.0)" %% times, "BENCH Lua: game_b %%.1f ns (1.0 to 99.0)" %% (4 * times),
                   "FRAMES Lua, as usual: garbage 1.2 KB in a frame"]
         lines += ["FAIL Structs: x" if failed else "PASS Structs", "XLUA_PHONE_RESULT %%s: 1 passed, %%d failed" %% ("FAIL" if failed else "PASS", failed)]
+    if "clock" in bad:
+        import time
+        lines.insert(2, "XLUA_PHONE_START %%d" %% time.time_ns())
     (fake / "alive").write_text("" if crashed else "1")
     # bad["slow"]: the app takes that many looks at the file until it has replaced the old one.
     if bad.get("slow") and (fake / "result.txt").exists():
@@ -59,6 +62,9 @@ def look():
     if (fake / "slow").exists():
         n = int((fake / "slow").read_text())
         (fake / "slow").write_text(str(n - 1))
+        # bad["progress"]: one look sees the new file while the app still writes it.
+        if n == 1 and bad.get("progress"):
+            (fake / "result.txt").write_text("".join((fake / "result.next").read_text().splitlines(True)[:3]))
         if n == 0:
             (fake / "slow").unlink()
             (fake / "result.next").rename(fake / "result.txt")
@@ -355,6 +361,17 @@ class PhoneTests(unittest.TestCase):
             self.assertIn("Built already.", text)
             self.assertIn("XLUA_PHONE_RESULT PASS", text)
             self.assertNotIn("RESULT FAIL", text + self.report(platform))
+
+    def test_the_same_fail_twice(self):
+        """The second FAIL has the first one's words: it counts once the new file was seen, or by its start."""
+        for platform in ["ios", "android"]:
+            for bad in [{"progress": True}, {"clock": True}]:
+                (self.fake / "result.txt").unlink(missing_ok=True)
+                self.phone(platform, "--app", "on", "--again", code=1, fail=True, **bad)
+                text = self.phone(platform, "--app", "on", code=1, fail=True, slow=2, **bad)
+                self.assertIn("XLUA_PHONE_RESULT FAIL", text)
+                self.assertNotIn("No finished result", text)
+                self.assertNotIn("XLUA_PHONE_START", text)
 
     def test_the_report_says_why_luajit_is_missing(self):
         self.project("android", luascript={"lua55": True}, luajit_failed=True)

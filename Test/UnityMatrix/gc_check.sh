@@ -6,7 +6,7 @@
 # Usage: gc_check.sh UNITY_DATA_DIR UNITY_VERSION PLUGIN OUT [more arguments for il2cpp_linux.py]
 #   PLUGIN: libxlua.so for Linux x64 with LuaScript (cmake -DXLUA_LUASCRIPT=ON). 2021.3 also needs --tools and --csc,
 #   see il2cpp_linux.py --help. JOBS: compilers at once, default 4.
-# Exit code 0: every test passes and nothing was found.
+# Exit code 0: every test passes, and each of the three programs was searched and nothing was found.
 set -uo pipefail
 if [ $# -lt 4 ]; then
   awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
@@ -20,7 +20,9 @@ check() { # name, then more arguments
   local name="$1"; shift
   python3 "$here/il2cpp_linux.py" --unity-data "$data" --unity-version "$version" --plugin "$plugin" --output "$out/$name" \
     --stripping Low --ninja --jobs "${JOBS:-4}" --incremental 3 --gc-check "$@" > "$out/$name.log" 2>&1 || failed=1
-  echo "$name: $(grep -a '^GC_CHECK \(PASS\|FAIL\)' "$out/$name.log" | sort -u || true)"
+  # A program that never ran (--link-only) or never searched has found nothing either.
+  grep -aq '^GC_CHECK PASS' "$out/$name.log" || failed=1
+  echo "$name: $(grep -a '^GC_CHECK \(PASS\|FAIL\)' "$out/$name.log" | sort -u | grep . || echo "no GC_CHECK line: nothing was searched")"
   grep -a '^XLUA_IL2CPP_LINUX\|^SOAK_\|^GC_CHECK .* times\|TYPE FAIL\|\.\.\. FAIL' "$out/$name.log" | sort -u
 }
 check suite "$@"
