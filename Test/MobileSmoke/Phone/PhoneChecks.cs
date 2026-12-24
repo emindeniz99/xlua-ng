@@ -81,8 +81,15 @@ public static class PhoneChecks
 
     static void Env(Action<LuaEnv> body, LuaOptions options = null)
     {
-        using (var env = new LuaEnv(options)) body(env);
+        LuaEnv env;
+        // LuaJIT has no limits.
+        try { env = new LuaEnv(options); }
+        catch (NotSupportedException e) { throw new PhoneNotRun(e.Message); }
+        using (env) body(env);
     }
+
+    // LuaJIT has one kind of number, 5.4 and 5.5 write 2.0 for a float.
+    static string Whole(string text) { return text.Replace(".0", ""); }
 
     static string Start()
     {
@@ -139,8 +146,8 @@ public static class PhoneChecks
     {
         Env(env =>
         {
-            Is(long.MaxValue, Lua(env, "CS.PhoneApi.Big(math.maxinteger)"), "long");
-            Is(ulong.MaxValue, env.DoString("return CS.PhoneApi.BigUnsigned(-1) == -1")[0].Equals(true) ? ulong.MaxValue : 0, "ulong");
+            Is(long.MaxValue, Lua(env, "CS.PhoneApi.Big(CS.PhoneApi.Largest())"), "long");
+            True((bool)env.DoString("return CS.PhoneApi.IsLargest(CS.PhoneApi.BigUnsigned(CS.PhoneApi.LargestUnsigned()))")[0], "ulong");
             Is(1.6m, env.DoString("return CS.PhoneApi.Money(CS.PhoneApi.Money(1.4))")[0], "decimal");
             Is("On", Lua(env, "CS.PhoneApi.Next(CS.PhoneMode.Off)").Split(':')[0], "enum");
             Is("On", Lua(env, "CS.PhoneMode.__CastFrom('On')").Split(':')[0], "enum from a name");
@@ -153,11 +160,11 @@ public static class PhoneChecks
     {
         Env(env =>
         {
-            Is("2.0 4.0 6.0", Lua(env, "(function() local v = CS.PhoneApi.Scale({x = 1, y = 2, z = 3}, 2) return v.x .. ' ' .. v.y .. ' ' .. v.z end)()"), "struct from a table and back");
-            Is("5.0", Lua(env, "(function() local v = CS.PhoneVec() v.y = 5 return CS.PhoneApi.Scale(v, 1).y end)()"), "struct field");
+            Is("2 4 6", Whole(Lua(env, "(function() local v = CS.PhoneApi.Scale({x = 1, y = 2, z = 3}, 2) return v.x .. ' ' .. v.y .. ' ' .. v.z end)()")), "struct from a table and back");
+            Is("5", Whole(Lua(env, "(function() local v = CS.PhoneVec() v.y = 5 return CS.PhoneApi.Scale(v, 1).y end)()")), "struct field");
             Is("42", Lua(env, "CS.PhoneApi.ReadHidden(CS.PhoneApi.NewHidden(42))"), "a struct whose value is in a property");
             Is("nil 6", Lua(env, "tostring(CS.PhoneApi.Maybe(nil)) .. ' ' .. tostring(CS.PhoneApi.Maybe(5))"), "int?");
-            Is("2.0 7.0", Lua(env, "(function() local a = CS.PhoneApi.Two() local x = a[1].x a[0] = {x = 7} return x .. ' ' .. a[0].x end)()"), "array of structs");
+            Is("2 7", Whole(Lua(env, "(function() local a = CS.PhoneApi.Two() local x = a[1].x a[0] = {x = 7} return x .. ' ' .. a[0].x end)()")), "array of structs");
         });
         return null;
     }
@@ -262,7 +269,7 @@ public static class PhoneChecks
             string e = Lua(env, "select(2, pcall(CS.PhoneApi.Call, function(x) return CS.PhoneApi.Fail(x) end, 9))");
             True(e.Contains("phone-fail-9"), "through Lua, C#, Lua and C#: " + e);
             Is("caught", Lua(env, "CS.PhoneApi.Call(function(x) return pcall(CS.PhoneApi.Fail, x) or 'caught' end, 1)"), "caught in the middle");
-            Is("closed", Lua(env, "(function() local s = 'open' pcall(function() local c <close> = setmetatable({}, {__close = function() s = 'closed' end}) CS.PhoneApi.Fail(1) end) return s end)()"), "<close> runs");
+            if (Lua(env, "_VERSION") != "Lua 5.1" && Lua(env, "_VERSION") != "Lua 5.3") Is("closed", Lua(env, "(function() local s = 'open' pcall(function() local c <close> = setmetatable({}, {__close = function() s = 'closed' end}) CS.PhoneApi.Fail(1) end) return s end)()"), "<close> runs");
         });
         return null;
     }

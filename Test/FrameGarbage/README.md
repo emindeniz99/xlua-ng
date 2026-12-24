@@ -1,7 +1,7 @@
 # The garbage of a frame
 
 A small game with 60 objects, written twice: `normal.lua` as xLua's examples do it, `careful.lua` so that it leaves little.
-`Program.cs` is the C# around it and counts what a frame leaves in C# and in Lua. A measurement, not a test: nothing fails when it
+`World.cs` is the C# around it, and `Program.cs` counts what a frame leaves in C# and in Lua. A measurement, not a test: nothing fails when it
 gets worse. The results are in [docs/research/2026-12-24-frame-garbage.md](../../docs/research/2026-12-24-frame-garbage.md).
 
 The parts calls, move, near, events, text, coroutines, timers and bullets are those of MoonSharp's
@@ -11,7 +11,8 @@ The parts calls, move, near, events, text, coroutines, timers and bullets are th
 |---|---|
 | `normal.lua`, `careful.lua` | The game |
 | `idioms.lua` | One line of a script at a time |
-| `Program.cs` | The C# side and the measurements; its head lists the modes |
+| `World.cs` | The C# side of the game; the phone test runs it, too |
+| `Program.cs` | The measurements; its head lists the modes |
 | `run.py` | Runs them for one or more builds and libraries in turn |
 
 It needs the tools of a Unity editor, but no licence: see [il2cpp_linux.py](../UnityMatrix/il2cpp_linux.py). `U` is the editor's
@@ -20,7 +21,8 @@ It needs the tools of a Unity editor, but no licence: see [il2cpp_linux.py](../U
 ```sh
 python3 Test/GameStart/inputs.py $WORK/in        # game.lua, the ballast
 python3 Test/UnityMatrix/il2cpp_linux.py --unity-data $U --unity-version 6000.0.85f1 --jobs 4 \
-    --plugin build/plugin_lua55/Plugins/x86_64/libxlua.so --output $WORK/whole --main Test/FrameGarbage/Program.cs
+    --plugin build/plugin_lua55/Plugins/x86_64/libxlua.so --output $WORK/whole --main Test/FrameGarbage/Program.cs \
+    --main Test/FrameGarbage/World.cs
 run="python3 Test/FrameGarbage/run.py --build whole=$WORK/whole --ballast $WORK/in/game.lua --cpu 2"
 $run "bytes normal 12000" "bytes careful 12000" idioms       # bytes in C#, bytes in Lua
 $run --rounds 9 "speed SetFloat" "speed Call"                 # nanoseconds of the lines with these words

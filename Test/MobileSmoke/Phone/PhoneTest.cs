@@ -1,5 +1,5 @@
-// The phone test app (Test/MobileSmoke/PHONE.md): runs every PhoneCheck and the
-// bench by itself, shows PASS or FAIL per check in large type, and writes the
+// The phone test app (Test/MobileSmoke/PHONE.md): runs every PhoneCheck, the
+// bench and two small games by itself, shows PASS or FAIL per check in large type, and writes the
 // same lines to xlua-phone-result.txt and to the log. SmokeBuild.cs puts it into
 // the scene when prepare.py --phone made the project; phone.py reads the file.
 //
@@ -27,6 +27,7 @@ public class PhoneTest : MonoBehaviour
     Color titleColor = Color.white;
     string build = "no build id";
     string stripping = "unknown";
+    string collector = "unknown";   // "on" or "off": the incremental collector, as phone.py built it
     bool done;
     Vector2 scroll;
     GUIStyle big, small, button;
@@ -41,13 +42,14 @@ public class PhoneTest : MonoBehaviour
         view.clearFlags = CameraClearFlags.SolidColor;
         view.backgroundColor = Color.black;
 
-        // "<build id>\n<stripping level>", written by phone.py before the build.
+        // "<build id>\n<stripping level>\n<incremental collector on or off>", written by phone.py before the build.
         var asset = Resources.Load<TextAsset>("xlua-phone-build");
         if (asset != null)
         {
             var parts = asset.text.Split('\n');
             build = parts[0].Trim();
             if (parts.Length > 1) stripping = parts[1].Trim();
+            if (parts.Length > 2) collector = parts[2].Trim();
         }
         string crashed = PreviousCrash();
         try { File.Delete(ResultPath); } catch (Exception) { }
@@ -55,6 +57,7 @@ public class PhoneTest : MonoBehaviour
         Line("XLUA_PHONE_DEVICE " + Device());
 
         var checks = PhoneChecks.All();
+        checks.Add(new PhoneCheck("The collector this app is for", Collector));
         int passed = 0, failed = 0, notRun = 0;
         for (int i = 0; i < checks.Count; i++)
         {
@@ -94,7 +97,7 @@ public class PhoneTest : MonoBehaviour
         else
         {
             Line("RUNNING bench");
-            try { bench = new PhoneBench(); }
+            try { bench = new PhoneBench(Resources.Load<TextAsset>("phone-games").text); }
             catch (Exception e) { benchError = e.Message; }
         }
         for (int i = 0; bench != null && benchError == null; i++)
@@ -106,7 +109,7 @@ public class PhoneTest : MonoBehaviour
         }
         if (benchError == null)
         {
-            foreach (var line in bench.Results()) Show("BENCH " + line, White);
+            foreach (var line in bench.Results()) Show("BENCH " + Engine() + ": " + line, White);
             try { bench.Dispose(); }
             catch (Exception e) { benchError = "Dispose: " + e.Message; }
         }
@@ -115,14 +118,72 @@ public class PhoneTest : MonoBehaviour
             failed++;
             Show("FAIL bench: " + OneLine(benchError), Red);
         }
+
+        foreach (bool careful in new[] { false, true })
+        {
+            // As the examples write it for ten seconds, then with little garbage for five.
+            string way = careful ? "with care" : "as usual", problem = null;
+            PhoneFrames frames = null;
+            if (crashed == "frames " + way) problem = "the app ended during it the last time (start it again to retry)";
+            else
+            {
+                Line("RUNNING frames " + way);
+                title = "A small game, " + way;
+                yield return null;
+                try { frames = new PhoneFrames(way, Resources.Load<TextAsset>(careful ? "phone-careful" : "phone-normal").text, !careful); }
+                catch (Exception e) { problem = e.Message; }
+            }
+            float end = Time.realtimeSinceStartup + Seconds * (careful ? 0.5f : 1);
+            for (int i = 0; frames != null && problem == null && Time.realtimeSinceStartup < end; i++)
+            {
+                yield return null;
+                // The first frame has the time of loading.
+                try { frames.Step(i == 0 ? 0 : Time.unscaledDeltaTime * 1000); }
+                catch (Exception e) { problem = e.Message; }
+            }
+            if (problem == null)
+            {
+                Show("FRAMES " + Engine() + ", " + frames.Result(), White);
+                try { frames.Dispose(); }
+                catch (Exception e) { problem = "Dispose: " + e.Message; }
+            }
+            if (problem != null)
+            {
+                failed++;
+                Show("FAIL frames " + way + ": " + OneLine(problem), Red);
+            }
+        }
         Show("Thermal state before " + before + ", after " + PhoneDevice.Thermal() + "; " + PhoneDevice.Power(), White);
 
         string verdict = (failed > 0 ? "FAIL" : "PASS") + (notRun > 0 ? ", " + notRun + " not run" : "");
         string counts = passed + " passed, " + failed + " failed";
-        title = verdict + "\n" + counts + "\nstripping " + stripping + ", " + SystemInfo.deviceModel;
+        title = verdict + "\n" + counts + "\n" + Engine() + ", collector " + collector + ", stripping " + stripping + ", " + SystemInfo.deviceModel;
         titleColor = failed > 0 ? Red : notRun > 0 ? Yellow : Green;
-        Line("XLUA_PHONE_RESULT " + verdict + ": " + counts + ", stripping " + stripping + ", " + SystemInfo.deviceModel + ", build " + build);
+        Line("XLUA_PHONE_RESULT " + verdict + ": " + counts + ", " + Engine() + ", collector " + collector + ", stripping " + stripping + ", " + SystemInfo.deviceModel + ", build " + build);
         done = true;
+    }
+
+    // How long the game runs as usual; Test/Native/PhoneCheck/PhoneHost.cs shortens it.
+    public static float Seconds = 10;
+
+    // "Lua 5.5.1" or "LuaJIT", of "Lua 5.5.1,preset=legacy,...".
+    static string Engine()
+    {
+        string name = NativeInfo().Split(',')[0];
+        return name.StartsWith("LuaJIT", StringComparison.Ordinal) ? "LuaJIT" : name;
+    }
+
+    static string NativeInfo()
+    {
+        return System.Runtime.InteropServices.Marshal.PtrToStringAnsi(XLua.LuaDLL.Lua.xlua_build_info());
+    }
+
+    // A build that silently has the other collector would make its times say something wrong.
+    string Collector()
+    {
+        string has = UnityEngine.Scripting.GarbageCollector.isIncremental ? "on" : "off";
+        if (collector != "unknown" && collector != has) throw new Exception("the incremental collector is " + has + ", and this app is the one with it " + collector);
+        return "incremental " + has;
     }
 
     // The check the last run ended in without a result, or null.
@@ -152,9 +213,8 @@ public class PhoneTest : MonoBehaviour
 #else
         const string backend = "Mono";
 #endif
-        string native = System.Runtime.InteropServices.Marshal.PtrToStringAnsi(XLua.LuaDLL.Lua.xlua_build_info());
         return SystemInfo.deviceModel + " | " + SystemInfo.operatingSystem + " | " + pages + " | Unity " + Application.unityVersion + " "
-            + backend + (Debug.isDebugBuild ? " Development" : " release") + " | stripping " + stripping + " | " + native;
+            + backend + (Debug.isDebugBuild ? " Development" : " release") + " | stripping " + stripping + " | " + NativeInfo();
     }
 
     static string OneLine(string text)

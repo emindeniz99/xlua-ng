@@ -12,6 +12,8 @@ namespace UnityEngine
         public float yMax { get { return y + height; } }
     }
 
+    namespace Scripting { public static class GarbageCollector { public static bool isIncremental { get { return false; } } } }
+
     public enum CameraClearFlags { SolidColor = 2 }
     public class Camera : Behaviour
     {
