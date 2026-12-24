@@ -56,8 +56,6 @@ Settings:
 - **Lua 5.5: leave the collector as it is.** Its default works in small steps; the longest frame was 1.5 ms with 11 MB of Lua. Generational
   mode (`collectgarbage("generational")`) uses less memory, but does each collection in one piece: 4.4 ms.
 - **`LuaEnv.FullGc()` belongs in a loading screen.** It took 6.8 ms for 10 MB on a desktop.
-- **LuaJIT with many structs:** its collector stops once in each cycle to visit every struct, 7 to 8 ms in this game. `luaEnv.StopGc()`
-  at the start and `luaEnv.GcStep(16)` in each frame made it 3 ms. Watch the memory then: when a frame leaves more than the step clears, the heap grows.
 - `LuaEnv.Tick()` is not a collection. It lets go of what C# has dropped; call it now and then, as the examples do.
 
 ## Lua memory

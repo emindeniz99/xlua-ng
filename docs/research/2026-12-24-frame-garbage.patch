@@ -1,0 +1,167 @@
+diff --git a/Assets/XLua/Src/LuaDLLBridge.cs b/Assets/XLua/Src/LuaDLLBridge.cs
+index 57ea4cf..7ae7eed 100644
+--- a/Assets/XLua/Src/LuaDLLBridge.cs
++++ b/Assets/XLua/Src/LuaDLLBridge.cs
+@@ -588,6 +588,30 @@ namespace XLua.LuaDLL
+             {
+                 return string.Empty;
+             }
++            if (len > 32) return DecodeLuaStringNew(str, len);
++            // Names come again and again from the same Lua string. The chars are compared, so a reused address does no harm;
++            // only ASCII text has as many chars as bytes and can match.
++            byte* p = (byte*)str;
++            int slot = (int)(((long)str >> 4) ^ ((long)str >> 13)) & 511;
++            string known = s_Short[slot];
++            if (known != null && known.Length == len)
++            {
++                fixed (char* k = known)
++                {
++                    int i = 0;
++                    while (i < len && k[i] == p[i]) i++;
++                    if (i == len) return known;
++                }
++            }
++            known = DecodeLuaStringNew(str, len);
++            if (known.Length == len) s_Short[slot] = known;
++            return known;
++        }
++
++        static readonly string[] s_Short = new string[512];
++
++        static unsafe string DecodeLuaStringNew(IntPtr str, int len)
++        {
+             // ASCII, the usual case, is one char per byte: widened on the stack
+             // and copied into the new string, without the decoder
+             // (docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30). Any other
+diff --git a/Assets/XLua/Src/LuaFunction.cs b/Assets/XLua/Src/LuaFunction.cs
+index 0f96d13..2800610 100644
+--- a/Assets/XLua/Src/LuaFunction.cs
++++ b/Assets/XLua/Src/LuaFunction.cs
+@@ -186,6 +186,55 @@ namespace XLua
+             return Call(args, null);
+         }
+ 
++        // Typed forms of Call: C# prefers them to params object[], so nothing is boxed for the arguments.
++        // A reference type is pushed by its value, as Call does; an array of references alone is the argument list.
++        static class Argument<T>
++        {
++            internal static readonly bool IsValue = typeof(T).IsValueType, IsList = !typeof(T).IsValueType && typeof(object[]).IsAssignableFrom(typeof(T)), IsTypes = typeof(T) == typeof(Type[]);
++        }
++
++        static void PushArgument<T>(ObjectTranslator translator, RealStatePtr L, T a)
++        {
++            if (Argument<T>.IsValue) translator.PushByType(L, a);
++            else translator.PushAny(L, a);
++        }
++
++        object[] EndCallValues(RealStatePtr L, int nArgs, int errFunc)
++        {
++            if (LuaAPI.lua_pcall(L, nArgs, -1, errFunc) != 0) luaEnv.ThrowExceptionFromError(errFunc - 1);
++            return luaEnv.translator.popValues(L, errFunc);
++        }
++
++        public object[] Call<T1>(T1 a1)
++        {
++            if (Argument<T1>.IsList) return Call((object[])(object)a1, null);
++#if THREAD_SAFE || HOTFIX_ENABLE
++            lock (luaEnv.luaEnvLock)
++#endif
++            {
++                var L = State;
++                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
++                try { PushArgument(luaEnv.translator, L, a1); }
++                catch { LuaAPI.lua_settop(L, errFunc - 1); throw; }
++                return EndCallValues(L, 1, errFunc);
++            }
++        }
++
++        public object[] Call<T1, T2>(T1 a1, T2 a2)
++        {
++            if (Argument<T2>.IsTypes && Argument<T1>.IsList) return Call((object[])(object)a1, (Type[])(object)a2);
++#if THREAD_SAFE || HOTFIX_ENABLE
++            lock (luaEnv.luaEnvLock)
++#endif
++            {
++                var L = State;
++                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
++                try { PushArgument(luaEnv.translator, L, a1); PushArgument(luaEnv.translator, L, a2); }
++                catch { LuaAPI.lua_settop(L, errFunc - 1); throw; }
++                return EndCallValues(L, 2, errFunc);
++            }
++        }
++
+         public T Cast<T>()
+         {
+             if (!typeof(T).IsSubclassOf(typeof(Delegate)))
+diff --git a/build/luajit-2.1/src/lj_api.c b/build/luajit-2.1/src/lj_api.c
+index 1aef5cf..2afd3fe 100644
+--- a/build/luajit-2.1/src/lj_api.c
++++ b/build/luajit-2.1/src/lj_api.c
+@@ -762,6 +762,20 @@ LUA_API void *lua_newuserdata(lua_State *L, size_t size)
+   return uddata(ud);
+ }
+ 
++/* xLua: a userdata that never has a finalizer. It goes to the list of all other objects, not to the one that the
++** atomic phase walks from end to end. */
++LUA_API void *lua_newuserdata_plain(lua_State *L, size_t size)
++{
++  GCudata *ud;
++  global_State *g = G(L);
++  lua_newuserdata(L, size);
++  ud = udataV(L->top-1);
++  setgcrefr(mainthread(g)->nextgc, ud->nextgc);
++  setgcrefr(ud->nextgc, g->gc.root);
++  setgcref(g->gc.root, obj2gco(ud));
++  return uddata(ud);
++}
++
+ LUA_API void lua_concat(lua_State *L, int n)
+ {
+   lj_checkapi_slot(n);
+diff --git a/build/xlua.c b/build/xlua.c
+index 6dd0b8a..d275280 100644
+--- a/build/xlua.c
++++ b/build/xlua.c
+@@ -1550,8 +1550,14 @@ _Static_assert(sizeof(unsigned int) == 4, "CSharpStruct.len holds the 32-bit uin
+ _Static_assert(offsetof(CSharpStruct, data) == sizeof(int) + sizeof(unsigned int),
+                "CSharpStruct.data must follow the header, or the allocation misses the bytes C# packs");
+ 
++#if LUA_VERSION_NUM == 501
++LUA_API void *lua_newuserdata_plain(lua_State *L, size_t size);
++#define new_struct lua_newuserdata_plain
++#else
++#define new_struct new_userdata
++#endif
+ LUA_API void *xlua_pushstruct(lua_State *L, unsigned int size, int meta_ref) {
+-	CSharpStruct *css = (CSharpStruct *)new_userdata(L, size + sizeof(int) + sizeof(unsigned int));
++	CSharpStruct *css = (CSharpStruct *)new_struct(L, size + sizeof(int) + sizeof(unsigned int));
+ 	css->fake_id = -1;
+ 	css->len = size;
+     lua_rawgeti(L, LUA_REGISTRYINDEX, meta_ref);
+@@ -1568,7 +1574,7 @@ LUA_API void xlua_pushcstable(lua_State *L, unsigned int size, int meta_ref) {
+ /* xlua_pushstruct and xlua_pushcstable for the bridge checks: see
+  * set_registry_metatable. */
+ LUA_API void *xlua_pushstruct_checked(lua_State *L, unsigned int size, int meta_ref) {
+-	CSharpStruct *css = (CSharpStruct *)new_userdata(L, size + sizeof(int) + sizeof(unsigned int));
++	CSharpStruct *css = (CSharpStruct *)new_struct(L, size + sizeof(int) + sizeof(unsigned int));
+ 	css->fake_id = -1;
+ 	css->len = size;
+ 	set_registry_metatable(L, meta_ref);
+@@ -1592,7 +1598,7 @@ LUA_API void *xlua_newstruct(lua_State *L, int size, int meta_ref) {
+ 		lua_pushnil(L);
+ 		return NULL;
+ 	}
+-	css = (CSharpStruct *)new_userdata(L, (size_t)size + sizeof(int) + sizeof(unsigned int));
++	css = (CSharpStruct *)new_struct(L, (size_t)size + sizeof(int) + sizeof(unsigned int));
+ 	css->fake_id = -1;
+ 	css->len = size;
+     lua_rawgeti(L, LUA_REGISTRYINDEX, meta_ref);
+@@ -2121,7 +2127,7 @@ LUA_API int css_clone(lua_State *L) {
+ 		return luaL_error(L, "invalid c# struct!");
+ 	}
+ 	
+-	to = (CSharpStruct *)new_userdata(L, from->len + sizeof(int) + sizeof(unsigned int));
++	to = (CSharpStruct *)new_struct(L, from->len + sizeof(int) + sizeof(unsigned int));
+ 	to->fake_id = -1;
+ 	to->len = from->len;
+ 	memcpy(&(to->data[0]), &(from->data[0]), from->len);

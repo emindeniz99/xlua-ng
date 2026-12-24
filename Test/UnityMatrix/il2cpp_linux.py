@@ -64,6 +64,7 @@ p.add_argument("--tools", type=Path)
 p.add_argument("--keep-game", action="store_true", help="with --main: keep every member of its files")
 p.add_argument("--ninja", action="store_true")
 p.add_argument("--jobs", type=int, default=2)
+p.add_argument("--incremental", type=int, metavar="MS", help="the time slice of Unity's incremental collector, which its projects turn on; without it a collection is done at once")
 p.add_argument("--timeout", type=int, default=1800, help="seconds the program may run")
 a = p.parse_args()
 
@@ -196,11 +197,14 @@ if not baselib.is_file():
     run(["ar", "rcs", baselib] + sorted(objects.glob("*.elf")))
 fresh("cpp")
 build = out / "build"
+if a.ninja and a.incremental:
+    sys.exit("--incremental needs il2cpp's own compiler run, without --ninja")
 run(tool("il2cpp") + ["--convert-to-cpp", "--directory=%s" % linked, "--generatedcppdir=%s" % (out / "cpp"),
                       "--data-folder=%s" % (build / "Data"), "--dotnetprofile=unityaot-linux", "--platform=Linux",
                       "--architecture=x64", "--emit-null-checks", "--enable-array-bounds-check"]
     + ([] if a.ninja else ["--compile-cpp", "--libil2cpp-static", "--outputpath=%s" % (build / "app"), "--configuration=Release",
-                           "--cachedirectory=%s" % (out / "cache"), "--jobs=%d" % a.jobs]), log=out / "il2cpp.log")
+                           "--cachedirectory=%s" % (out / "cache"), "--jobs=%d" % a.jobs])
+    + (["--incremental-g-c-time-slice=%d" % a.incremental] if a.incremental else []), log=out / "il2cpp.log")
 if a.ninja and il2cpp_compile.compile_program(data / "il2cpp", out / "cpp", build, a.jobs, out / "il2cpp.log"):
     sys.exit("the C++ did not compile; see %s" % (out / "il2cpp.log"))
 shutil.copy2(a.plugin, build / "libxlua.so")
