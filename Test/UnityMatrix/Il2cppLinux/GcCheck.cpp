@@ -11,7 +11,8 @@
 //
 // Environment: GC_SEED (default 1), GC_PERIOD (default 200): one of so many allocations moves the collector;
 // GC_EVERY (default 1): search at the end of every so manieth cycle; GC_DROP=N: leave out one of N barriers, which has to be
-// noticed; GC_SLOTS=0: only the first search. The program ends with exit code 97 when something was found.
+// noticed; GC_SLOTS=0: only the first search. The program ends with exit code 97 when something was found,
+// and when it has not searched at all.
 #include "il2cpp-config.h"
 #include "il2cpp-object-internals.h"
 #include "il2cpp-class-internals.h"
@@ -294,9 +295,11 @@ static void OnEvent(GC_EventType type)
 
 static void Finish()
 {
+    // No search shows nothing: the program was too short, or GC_EVERY is larger than its number of cycles.
+    bool failed = s_Unmarked + s_NoBarrier != 0 || s_Searches == 0;
     fprintf(stderr, "GC_CHECK %s: %ld cycles, %ld of them split, %ld steps; %ld barriers, %ld of them while marking, %ld left out; "
         "%ld searches of %ld objects and %ld references: %ld not marked, %ld without a barrier\n",
-        s_Unmarked + s_NoBarrier ? "FAIL" : "PASS", s_Cycles, s_Split, s_Steps.load(), s_Barriers.load(), s_BarriersInMark.load(),
+        failed ? "FAIL" : "PASS", s_Cycles, s_Split, s_Steps.load(), s_Barriers.load(), s_BarriersInMark.load(),
         s_Dropped.load(), s_Searches, s_Objects, s_References, s_Unmarked, s_NoBarrier);
 
     for (int i = 0; i < s_FindingCount; i++)
@@ -304,7 +307,7 @@ static void Finish()
 
     fflush(NULL);
 
-    if (s_Unmarked + s_NoBarrier)
+    if (failed)
         _exit(97);
 }
 
