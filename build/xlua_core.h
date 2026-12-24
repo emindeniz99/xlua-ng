@@ -403,6 +403,7 @@ typedef struct xlua_core_t {
 	int flags;            /* XLUA_LIMITS_* */
 	int stop;             /* XLUA_LIMIT_* once the running call is stopped, else 0 */
 	int stop_pending;     /* another thread armed the stop hook and it has not fired yet */
+	int stop_described;   /* the stop's message has its traceback (xlua_core_stop_described) */
 	int last_stop;        /* stop of the last outermost entry */
 	int stop_messages;    /* xlua_core_set_limits created the stop messages in the registry */
 	int64_t instruction_limit;   /* per outermost entry; 0 = unlimited */
@@ -469,6 +470,7 @@ XLUA_INTERNAL void xlua_core_switch(xlua_core_t *xc, lua_State *from, lua_State 
  * replaces the values from 'base' up with the stop's message and returns
  * LUA_ERRRUN (section 8.14). */
 XLUA_INTERNAL int xlua_core_fail_stopped(lua_State *L, int stop, int base);
+XLUA_INTERNAL int xlua_core_stop_described(lua_State *L, xlua_core_t *xc, int err);
 #if defined(XLUA_SANDBOX)
 /* After a host function returned (the LuaScript trampoline): raises the stop
  * of an instruction, time or interrupt limit that tripped meanwhile (the

@@ -747,6 +747,54 @@ modes. The branch counts are lower than the 362 recorded in the morning: main
 had fewer branches in `xlua.c` by then. With every branch of `xlua.c` taken on
 the three runtimes, `MIN_BRANCH_COVERAGE` defaults to `xlua.c=100`.
 
+## Pending close variables after a stop (2026-12-24)
+
+Question: can a `LuaScript` run on after its instruction limit, its time
+limit or `Interrupt()` through `<close>` variables, the closing value of a
+generic `for`, message handlers, `coroutine.close`, `pcall` in loops or string
+functions with a callback?
+
+- **No Lua code runs after the stop.** 39 programs (to-be-closed variables
+  whose handler marks, loops or recurses, also through `gsub` callbacks and
+  `pcall`; closing values of a generic `for`; `xpcall` handlers, nested;
+  `pcall` in loops and around `pcall`; coroutines stopped inside, resumed in
+  loops, closed from a handler, wrapped as a handler; `__lt`, `__index`,
+  `__tostring` and sort comparators that catch and go on; `load` with a
+  reader; C functions only) each ran under an instruction limit, a 30 ms time
+  limit checked by the hook, `xlua_core_interrupt` after 30 ms, and the
+  interrupt with an instruction limit, on Lua 5.5.1 and 5.4.9 (Linux x64,
+  release, core preset). Every run ended with the stop's status, counted no
+  more than its limit, and a global that the handlers set stayed unset where
+  they could only run after the stop. What closes it: the stop hook stays
+  armed with count 1 until the outermost entry ends and is armed again at
+  every coroutine switch, `raise_stop` turns hooks back on for the message
+  handler, and core's `setmetatable` refuses `__gc`
+  (`build/xlua_core_limits.c`, `core_hook` and `raise_stop`). [C]
+- **But the call returned late.** Lua calls every pending `__close` handler
+  on the way out, the hook raises the stop's message again in each, and each
+  raise ran the message handler, which built a traceback. With 190,000
+  pending close variables on one stack (a recursion with one `<close>` local
+  per frame, 256 MB memory limit) the call ended 890 ms after the interrupt
+  on 5.5.1 and 706 ms on 5.4.9; a debugger counted 124,457 tracebacks after
+  one interrupt of a program that recurses through `gsub` and its close
+  handlers. The traceback that C# got was the last one: the frame of a
+  `__close` handler, not the place where the script was stopped. [C]
+- **Fix:** the message handler describes the stop's message once per call
+  (`xlua_core_stop_described`, `build/xlua_core_limits.c`; `describe_error`,
+  `build/xlua_core_sandbox.c`). The same 190,000 variables now end 76 ms
+  (5.5.1) and 103 ms (5.4.9) after the interrupt, about 25 ms of which is the
+  one traceback of a stack that deep, and `LuaStackTrace` names the loop that
+  was stopped. Three cases in `Test/Native/core_sandbox_cases.txt` ("a stop's
+  traceback ...") fail without it. [C]
+- **Left:** each pending handler is still called and fails at its first
+  instruction, about 0.3 microseconds each here; not calling Lua handlers
+  after a stop needs a change in the vendored `lfunc.c`. An instruction limit
+  alone does not bound time: a script at its memory limit runs a full
+  collection for every allocation (1,000,000 instructions took 36 s with a
+  16 MB limit in a program that recurses until memory is refused); the time
+  limit is the bound for that. Not run: a watchdog thread from C#, Windows,
+  macOS, AArch64, players. [C for the numbers; U elsewhere]
+
 ## Still open
 
 - The arming from another thread is still a data race in the C sense: the
