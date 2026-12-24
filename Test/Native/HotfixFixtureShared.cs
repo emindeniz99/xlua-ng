@@ -13,8 +13,9 @@
 //   HotfixFixtureShared.exe baseline        the original behaviour only
 //   HotfixFixtureShared.exe patch <id map>  also patches Keyed through the ids of
 //                                           the map (no "<assembly>" entry) and
-//                                           removes the patches, then sets ids of
-//                                           the list from four threads at once
+//                                           removes the patches, then calls a method
+//                                           while another thread patches it, and sets
+//                                           ids of the list from four threads at once
 //
 // Ends with HOTFIX_SHARED_FIXTURE_PASS or exits 1.
 using System;
@@ -78,6 +79,7 @@ namespace HotfixShared
                 set('Neg', function(self, a) return -a end)
                 set('Name', function(self, s) return 'patched ' .. s end)
                 set('Echo', function(self, x) return 'patched echo ' .. tostring(x) end)
+                function first_id(name) return info[name][1] end
                 function unpatch_keyed()
                     set('Neg', nil)
                     set('Name', nil)
@@ -119,6 +121,48 @@ namespace HotfixShared
             GC.WaitForPendingFinalizers();
         }
 
+        // One thread calls a patched method while another removes and sets its patch.
+        // The injected code asked for the flag and then read the bridge, which could
+        // be gone by then: NullReferenceException.
+        static void CallWhilePatching(LuaEnv env, int id)
+        {
+            env.DoString("CS.HotfixShared.Program.Keep(function(self, a) return -a end)");
+            var bridge = Kept;
+            bool stop = false;
+            var patcher = new Thread(() =>
+            {
+                while (!Volatile.Read(ref stop))
+                {
+                    HotfixDelegateBridge.Set(id, bridge);
+                    HotfixDelegateBridge.Set(id, null);
+                }
+            });
+            patcher.Start();
+            var k = new Keyed();
+            int wrong = 0;
+            string error = null;
+            var end = DateTime.UtcNow.AddSeconds(2);
+            try
+            {
+                while (DateTime.UtcNow < end)
+                {
+                    for (int i = 0; i < 1000; i++)
+                    {
+                        int n = k.Neg(5);
+                        if (n != 5 && n != -5) wrong++;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                error = e.GetType().Name;
+            }
+            Volatile.Write(ref stop, true);
+            patcher.Join();
+            Check("calls while another thread patches", error ?? wrong.ToString(), "0");
+            Kept = bridge = null;
+        }
+
         public static int Main(string[] args)
         {
             CheckOriginal("original");
@@ -132,6 +176,7 @@ namespace HotfixShared
                 Check("patched Keyed.Echo<int> (generic method)", k.Echo(3), "patched echo 3");
                 env.DoString("unpatch_keyed()");
                 CheckOriginal("restored");
+                CallWhilePatching(env, Convert.ToInt32(env.DoString("return first_id('Neg')")[0]));
                 SetFromThreads(env);
                 CheckOriginal("after the threads");
                 env.Dispose();

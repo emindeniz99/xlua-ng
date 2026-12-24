@@ -423,7 +423,7 @@ if "HotfixShared.Keyed" not in id_map.read_text() or '["<assembly>"]' in id_map.
     raise SystemExit("HotfixShared.Keyed has no ids of the process-wide list in " + str(id_map))
 shared_fixture("patch", id_map)
 print("HOTFIX_SHARED_LIST_PASS (Inline IntKey types and a generic method through HotfixDelegateBridge.Set; "
-      "Set from four threads)", flush=True)
+      "calls while a thread patches, Set from four threads)", flush=True)
 
 # 8. The iOS flags behind that list (Assets/Plugins/iOS/HotfixFlags.cpp) under ThreadSanitizer.
 run([sys.executable, repo / "Test/Native/hotfix_flags_race.py", "--output", out / "flags-race"])
