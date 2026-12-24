@@ -1452,8 +1452,9 @@ pushers (M4):
   parameter (`new()` with an abstract class, a parameter without a class
   constraint in an array or `out` parameter). A `ref struct` in `LuaCallCSharp`
   gets info `XLSG004` and no wrapper, and so does an interface in
-  `CSharpCallLua` with a non-public abstract member. A C# 13 `params List<T>` or
-  `params ReadOnlySpan<T>` parameter is one argument, not the rest of them.
+  `CSharpCallLua` with a non-public abstract member. A C# 13 `params List<T>`
+  parameter is one argument, not the rest of them. A method with
+  `params ReadOnlySpan<T>` stays left out, as every one with a span.
 - **Hotfix bridges per assembly (M7):** an assembly with `[Hotfix]` types (on
   the type or `[assembly: Hotfix(typeof(T), flags)]` in that assembly) gets an
   internal `HotfixBridges` class with the bridges of its injectable methods,
