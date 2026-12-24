@@ -209,11 +209,10 @@ namespace XLua.SourceGenerator
         // read and write its public fields and [AdditionalProperties], so the
         // value of any other field would be lost on the way through Lua (an
         // auto-property, a record struct, DateTime, int?). A field is carried
-        // when it is the storage of an additional property, when the additional
-        // properties without such a field are at least as large as the hidden
-        // fields (UnityEngine.Ray keeps m_Origin and m_Direction and has the
-        // properties origin and direction), or when public fields overlap it in
-        // an explicit layout (Color32's `rgba` over r, g, b and a).
+        // when it is the storage of an additional property: of an auto-property, or
+        // by its name and type (UnityEngine.Ray keeps m_Origin and m_Direction and
+        // has the properties origin and direction); or when public fields overlap
+        // it in an explicit layout (Color32's `rgba` over r, g, b and a).
         static string HiddenState(ITypeSymbol t, GcConfig cfg)
         {
             const string unnamedState = "keeps its value in fields that are not public, which packing would lose";
@@ -224,23 +223,23 @@ namespace XLua.SourceGenerator
             var hidden = t.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst && f.DeclaredAccessibility != Accessibility.Public).ToList();
             if (hidden.Count == 0) return null;
             var additional = AdditionalProperties(t, cfg).ToList();
-            var auto = new HashSet<string>(hidden.Select(AutoProperty).Where(n => n != null));
-            hidden.RemoveAll(f => AutoProperty(f) != null && additional.Any(p => p.Name == AutoProperty(f)));
+            hidden.RemoveAll(f => additional.Any(p => AutoProperty(f) != null ? p.Name == AutoProperty(f)
+                : SymbolEqualityComparer.Default.Equals(p.Type, f.Type) && BareName(p.Name) == BareName(f.Name)));
             hidden.RemoveAll(f => IsOverlapped(f, t, cfg));
             if (hidden.Count == 0) return null;
-            int need = 0, have = additional.Where(p => !auto.Contains(p.Name)).Sum(p => Math.Max(0, SizeOf(p.Type, cfg)));
-            foreach (var f in hidden)
-            {
-                int s = SizeOf(f.Type, cfg);
-                need = s == -1 ? int.MaxValue : need == int.MaxValue ? need : need + s;
-            }
-            if (need <= have) return null;
             // The framework's reference assemblies stand _dummyPrimitive for private fields.
             if (hidden[0].Name.StartsWith("_dummy")) return unnamedState;
             string property = AutoProperty(hidden[0]);
             return property != null
                 ? "keeps the property '" + property + "' in a field that is not public, which packing would lose (mark the property [AdditionalProperties] if it has a public get and set accessor)"
                 : "has the field '" + hidden[0].Name + "', which is not public, so packing would lose it";
+        }
+
+        // Origin, origin, _origin and m_Origin are one name.
+        static string BareName(string name)
+        {
+            string bare = (name.StartsWith("m_") ? name.Substring(2) : name).TrimStart('_');
+            return bare.Length == 0 ? name : char.ToLowerInvariant(bare[0]) + bare.Substring(1);
         }
 
         // The auto-property that f stores, by name, or null; a field from

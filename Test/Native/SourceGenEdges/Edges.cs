@@ -26,6 +26,24 @@ namespace Edges
     [GCOptimize(OptimizeFlag.PackAsTable)] public struct Tabled { public int A; public int P { get; set; } }
     [GCOptimize] public struct Listed { [AdditionalProperties] public int X { get; set; } public int Y; }
     [GCOptimize, LuaCallCSharp] public struct Empty { }
+    // As large as the property Twice, and still another value.
+    [GCOptimize]
+    public struct Sized
+    {
+        public int A;
+        int hidden;
+        [AdditionalProperties] public int Twice { get { return A * 2; } set { } }
+        public Sized(int a, int h) { A = a; hidden = h; }
+        public int Hidden() { return hidden; }
+    }
+    [GCOptimize]
+    public struct Named3
+    {
+        int m_One; int _two; int three;
+        [AdditionalProperties] public int One { get { return m_One; } set { m_One = value; } }
+        [AdditionalProperties] public int Two { get { return _two; } set { _two = value; } }
+        [AdditionalProperties] public int Three { get { return three; } set { three = value; } }
+    }
 
     [LuaCallCSharp]
     public class Structs
@@ -46,6 +64,10 @@ namespace Edges
         public static int ReadDate(DateTime d) { return d.Year; }
         public static TimeSpan NewSpan() { return TimeSpan.FromSeconds(42); }
         public static double ReadSpan(TimeSpan t) { return t.TotalSeconds; }
+        public static Sized NewSized() { return new Sized(1, 7); }
+        public static int ReadSized(Sized s) { return s.Hidden(); }
+        public static Named3 NewNamed() { return new Named3 { One = 1, Two = 2, Three = 3 }; }
+        public static int ReadNamed(Named3 n) { return n.One * 100 + n.Two * 10 + n.Three; }
         public static Empty Nothing(Empty e) { return e; }
     }
 
@@ -169,3 +191,6 @@ namespace Edges
         }
     }
 }
+                Check("extension method of an interface is a static method only", "nil14",
+                    lua("local t = CS.Lib.Thing(); return tostring(t.Double) .. CS.Edges.SharedExtensions.Double(t)"));
+

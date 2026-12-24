@@ -56,6 +56,7 @@ EXPECTED = [
     ("XLSG010", "GCOptimize type 'Edges.Opt' has the public field 'Level' of type System.Nullable`1[System.Int32]"),
     ("XLSG010", "GCOptimize type 'Edges.Pos' keeps the property 'X' " + FIELD),
     ("XLSG010", "GCOptimize type 'Edges.Tabled' keeps the property 'P' " + FIELD),
+    ("XLSG010", "GCOptimize type 'Edges.Sized' has the field 'hidden', which is not public"),
     ("XLSG010", "GCOptimize type 'System.DateTime' keeps its value in fields that are not public"),
     ("XLSG010", "GCOptimize type 'System.TimeSpan' keeps its value in fields that are not public"),
 ]
