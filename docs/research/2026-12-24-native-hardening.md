@@ -17,6 +17,9 @@ directly. A mistake there corrupts memory without an error. This is a search for
 | 5 | Another value as the metatable of a maths closure's result: a number read as a table [C] | `debug.setupvalue` | no, new here | `struct_maths` |
 | 6 | Another value as the member table of a struct's `__index`, whose own `__index` gives a field's descriptor: `lua_rawget` on a number [C] | `debug.setupvalue`, `debug.setmetatable` | no, new here | `struct_fields` |
 
+The fuzzer below found 1 and 2. 3 to 6 came from reading the code and a small program for each; the fuzzer finds them too when they are
+planted again. (The commit message of `e81a150` says that it found four, and that of `dba17dc` names it for 4 to 6: that is wrong.)
+
 All are fixed. 2 is a patch of the vendored Lua ([LUA_PATCHES.md](../../build/LUA_PATCHES.md)) and broke the first
 promise of [Security.md](../../Assets/XLua/Doc/Security.md) for `LuaScript`. It is not reported upstream; one web search found no report of it.
 
