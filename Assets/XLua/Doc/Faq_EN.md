@@ -520,7 +520,7 @@ Convert a given `MethodBase` once and reuse the function. Instance methods requi
 
 ## Are extension methods on interfaces supported?
 
-To limit generated code size, interface extension methods are not exposed as `obj:ExtensionMethod()`. Call them as static methods instead: `CS.ExtensionClass.ExtensionMethod(obj)`.
+To limit generated code size, interface extension methods are not exposed as `obj:ExtensionMethod()`, with or without generated code, as in upstream xLua. Call them as static methods instead: `CS.ExtensionClass.ExtensionMethod(obj)`.
 
 ## How do I integrate wrapper generation into automated builds?
 
