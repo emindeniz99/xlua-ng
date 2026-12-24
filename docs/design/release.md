@@ -16,7 +16,7 @@ release and pushes the package to the `upm` branch.
 
 | Release file | What it is | Who uses it |
 | --- | --- | --- |
-| `com.xlua-ng.xlua-<version>.tgz` | The UPM package: C#, the source generator, the Lua 5.5.1 plugins of Android (4 ABIs; `minimal` and `core` variants), iOS (device and simulator; `minimal` and `core` variants of both), macOS (universal bundle and arm64 dylib), Windows (x64, x86, ARM64), Linux (x64), the WebGL sources, the guides and two samples | Package Manager: "Add package from tarball", or a `file:` entry. Unity 6.7 blocks it by default, since it has no signature ([manual](https://docs.unity.com/en-us/engine/6000.7/manual/packages-list/upm-signature-lp/upm-pkg-sec-settings)): there extract its `package` folder to `Packages/com.xlua-ng.xlua`, or use the git URL |
+| `com.xlua-ng.xlua-<version>.tgz` | The UPM package: C#, the source generator, the Lua 5.5.1 plugins of Android (4 ABIs; `minimal` and `core` variants), iOS (device and simulator; `minimal` and `core` variants of both), macOS (universal bundle and arm64 dylib), Windows (x64, x86, ARM64), Linux (x64), the WebGL sources, the guides and two samples | Package Manager: "Add package from tarball", or a `file:` entry. Unity 6.7 blocks it by default, as every tarball that is not signed by Unity or by the user's own organization ([manual](https://docs.unity.com/en-us/engine/6000.7/manual/packages-list/upm-signature-lp/upm-pkg-sec-settings)): there extract its `package` folder to `Packages/com.xlua-ng.xlua`, or use the git URL |
 | `lua55_<tag>.tgz`, `lua54_<tag>.tgz`, `lua53_<tag>.tgz`, `luajit_<tag>.tgz` | `Plugins/` of each runtime, for the Assets layout, OpenHarmony included; LuaJIT without Windows in the first release (Q42, below) | Projects that copy `Assets/` or swap the runtime |
 | `android-symbols_<tag>.tgz` | The linked Android libraries with symbols, every runtime and variant | `ndk-stack`, the Play Console, Unity's symbol upload |
 | `xlua-tools_<tag>.tgz` | `Tools/XLuaHotfixInject.exe` with Mono.Cecil, and the other tools of `Tools/build_tools.py` | Projects that use hotfix: extract it into the project folder |
@@ -94,11 +94,24 @@ The version, the package name and Unity 2021.3 are settled
      `## 0.1.0 (<date>)`. That section is the text of the GitHub release;
      read it once more and delete what is no longer true, above all under
      "Not tested yet".
-   - `README.md`: the "Work in progress" note says that nothing is published,
-     and "As a UPM package" that no version has been released.
+   - `README.md`: "with no release of its own yet" in the second paragraph, the
+     "Work in progress" note, "No version has been released yet" under "As a UPM
+     package", and step 1 of the quick start, which then needs no git, Python or
+     .NET:
+
+     ```sh
+     curl -fLO https://github.com/emindeniz99/xlua-ng/releases/download/v0.1.0/com.xlua-ng.xlua-0.1.0.tgz
+     rm -rf MyGame/Packages/com.xlua-ng.xlua
+     mkdir -p MyGame/Packages/com.xlua-ng.xlua
+     tar -xzf com.xlua-ng.xlua-0.1.0.tgz -C MyGame/Packages/com.xlua-ng.xlua --strip-components=1
+     ```
+
+   - `docs/QUICKSTART_ZH.md`, line 11, says that nothing is released.
    - `SECURITY.md` (first line), `Assets/XLua/Doc/Security.md` ("Supported
      versions") and `Assets/XLua/Doc/LuaScript.md` ("The API can still change
      before the first release").
+   - `git grep -nE "no release|nothing is published|been released|first release" -- '*.md'`
+     finds what is left.
    Check it with
    `python3 Tools/make_upm_package.py --output DIR --no-samples`, which prints
    the version, and `(cd docs/source && node sync.mjs --check)`.
