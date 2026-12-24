@@ -120,8 +120,9 @@ namespace XLua.SourceGenerator
                 if (!typed.TryGetValue(e.LuaName, out symbol)) symbol = compilation.GetTypeByMetadataName(e.LuaName);
                 var named = symbol as INamedTypeSymbol;
                 if (named == null) continue;
-                // Generator.cs GetGenConfig: public and not obsolete.
-                if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly)) continue;
+                // An internal type too: its bridge is an internal class of the
+                // same assembly (Config reports a type out of reach, XLSG002).
+                if (Names.IsObsolete(named, ctx.ObsoleteErrorsOnly)) continue;
                 string why = null;
                 List<ISymbol> members = null;
                 if (named.TypeKind == TypeKind.Delegate) why = DelegateProblem(named, ctx);
