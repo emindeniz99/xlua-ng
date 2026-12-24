@@ -150,6 +150,7 @@ for name, command, framework, defines in hosts:
     env = dict(environment)
     for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
         env[key] = str(work) + os.pathsep + env.get(key, "")
+    starts = set()
     for crashed in [None, "Deep recursion"]:
         shutil.rmtree(result.parent, ignore_errors=True)
         if crashed:
@@ -168,6 +169,9 @@ for name, command, framework, defines in hosts:
         if len(lines_of(text, "PASS ")) + len(lines_of(text, "NOT RUN Lua")) != passed or len(lines_of(text, "BENCH ")) != timed \
                 or len(lines_of(text, "FRAMES ")) != 2:
             problems.append("%d PASS, %d BENCH and %d FRAMES lines" % tuple(len(lines_of(text, k + " ")) for k in ["PASS", "BENCH", "FRAMES"]))
+        starts.update(lines_of(text, "XLUA_PHONE_START "))
+        if len(starts) != (2 if crashed else 1):
+            problems.append("the start's own line: %s" % starts)
         for line in ["COPY equals the file", "SCREEN %s|%s|" % (verdict, counts),
                      "FIRST ROW FAIL %s: the app ended during this check" % crashed if crashed else "FIRST ROW PASS "]:
             if line not in output:

@@ -93,9 +93,14 @@ namespace XLua
                 // A dictionary's enumerator gives key and value without reflection.
                 System.Collections.IDictionaryEnumerator entries = enumerator as System.Collections.IDictionaryEnumerator;
                 object current = entries != null ? null : enumerator.Current;
-                translator.PushAny(L, entries != null ? entries.Key : keyValue[0].GetValue(current, null));
-                translator.PushAny(L, entries != null ? entries.Value : keyValue[1].GetValue(current, null));
-                return 2;
+                object key = entries != null ? entries.Key : keyValue[0].GetValue(current, null);
+                // nil as the key would end the loop in Lua: such a pair is an element like any other.
+                if (key != null)
+                {
+                    translator.PushAny(L, key);
+                    translator.PushAny(L, entries != null ? entries.Value : keyValue[1].GetValue(current, null));
+                    return 2;
+                }
             }
             LuaAPI.xlua_pushinteger(L, index - 1);
             PushCurrent(L, translator, enumerator);

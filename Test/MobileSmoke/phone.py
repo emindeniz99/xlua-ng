@@ -699,6 +699,8 @@ def follow(phone, app, build, a):
         # A file of an older build is not this run's.
         if "XLUA_PHONE_BUILD " + build not in now.splitlines()[:1] or now == before:
             now = ""
+        if now:
+            before = None   # this start's own file: from here on, also the same text as before is new
         if now != text:
             text, changed = now, time.monotonic()
         if re.search(r"^XLUA_PHONE_RESULT ", text, re.M):
@@ -901,7 +903,7 @@ def run_apps(a, c, platform, report):
         r["seconds"] = round(time.monotonic() - started)
         save(c, folder, platform, app, r)
         report.write()
-        shown = [l for l in r["text"].splitlines() if l.strip() and not l.startswith(("RUNNING ", "XLUA_PHONE_BUILD"))]
+        shown = [l for l in r["text"].splitlines() if l.strip() and not l.startswith(("RUNNING ", "XLUA_PHONE_BUILD", "XLUA_PHONE_START"))]
         say("\n".join(shown))
         say(phone.pages)
         failed = failed or not shown[-1].startswith("XLUA_PHONE_RESULT PASS") or "FAIL" in phone.pages

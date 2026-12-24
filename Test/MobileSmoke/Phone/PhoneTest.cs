@@ -55,6 +55,8 @@ public class PhoneTest : MonoBehaviour
         try { File.Delete(ResultPath); } catch (Exception) { }
         Line("XLUA_PHONE_BUILD " + build);
         Line("XLUA_PHONE_DEVICE " + Device());
+        // Makes the file of each start another one, also when both fail at once with the same words: phone.py waits for a new file.
+        Line("XLUA_PHONE_START " + DateTime.UtcNow.Ticks);
 
         var checks = PhoneChecks.All();
         checks.Add(new PhoneCheck("The collector this app is for", Collector));
