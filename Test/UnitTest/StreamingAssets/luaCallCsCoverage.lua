@@ -716,7 +716,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseScalarCalls(self)
     o.Tiny = -5
     ASSERT_EQ(o.Tiny, -5)
     o.Big = 12
-    ASSERT_EQ(tostring(o.Big), "12")
+    ASSERT_EQ(tostring(o.Big), ULONG_TOSTRING("12"))
 
     local function raises(text, f, ...)
         local ok, e = pcall(f, ...)

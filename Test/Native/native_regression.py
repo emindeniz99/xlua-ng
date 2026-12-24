@@ -1323,7 +1323,7 @@ def check_call_values(state):
     values = ["7", "-1", "3.0", "2.75", "0/0", "2^63", "'12'", "'2.75'", "'x'", "true", "false", "nil", "{}", "print"]
     self_index, args = C.c_int(-7), [C.c_int64(-7) for _ in range(3)]
     refs = [C.byref(a) for a in args]
-    for owner in ("nil", "io.stdout or print", "5"):
+    for owner in ("nil", "io and io.stdout or print", "5"):
         for i, text in enumerate(values):
             picked = [text, values[(i + 3) % len(values)], values[(i + 8) % len(values)]]
             push_results(state, "return " + ", ".join([owner] + picked), 4)
