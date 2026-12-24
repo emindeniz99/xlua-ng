@@ -1276,10 +1276,9 @@ namespace Coverage
 
         static void useEnv(int thread, int round, int calls)
         {
-            fresh(env =>
-            {
-                using (var delegates = new Delegates(env)) useEnv(env, delegates.Get<Func<string, string>>, thread, round, calls);
-            });
+            // Not fresh(), whose own GC.WaitForPendingFinalizers on several threads can hang (DisposeOnTwoThreads).
+            using (var env = new LuaEnv())
+            using (var delegates = new Delegates(env)) useEnv(env, delegates.Get<Func<string, string>>, thread, round, calls);
         }
 
         static void useEnv(LuaEnv env, Func<string, Func<string, string>> get, int thread, int round, int calls)
@@ -1304,6 +1303,40 @@ namespace Coverage
                 expectEqual(own + "-" + text, r[2], "a static method's string");
                 expectEqual(text, r[3], "a field");
             }
+        }
+
+        sealed class SlowToFinalize
+        {
+            ~SlowToFinalize() { System.Threading.Thread.Sleep(1); }
+        }
+
+        // Two envs disposed at the same time. Mono and IL2CPP wake one of the
+        // threads that wait for the finalizers: until 2026-12-24 the other one
+        // stayed in Dispose.
+        public static string DisposeOnTwoThreads()
+        {
+            for (int round = 0; round < 10; round++)
+            {
+                var both = new System.Threading.Barrier(2);
+                var disposed = new System.Threading.CountdownEvent(2);
+                var leave = new System.Threading.ManualResetEvent(false);
+                System.Threading.ThreadStart use = () =>
+                {
+                    var env = new LuaEnv();
+                    // Finalizers still run when both threads wait for them.
+                    for (int i = 0; i < 10; i++) new SlowToFinalize();
+                    both.SignalAndWait();
+                    env.Dispose();
+                    disposed.Signal();
+                    // A thread that ends wakes the finalizer thread, which lets the other one go.
+                    leave.WaitOne();
+                };
+                for (int i = 0; i < 2; i++) new System.Threading.Thread(use) { IsBackground = true }.Start();
+                bool done = disposed.Wait(30000);
+                leave.Set();
+                if (!done) return "round " + round + ": a thread is still in Dispose after 30 s";
+            }
+            return "";
         }
 
         // Strings pushed while a __gc, which pushes and reads strings of its own, may run.

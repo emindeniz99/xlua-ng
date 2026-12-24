@@ -441,6 +441,13 @@
      ]
     },
     {
+     "name": "DisposeOnTwoThreads",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::DisposeOnTwoThreads()"
+     ]
+    },
+    {
      "name": "EnvPerThread",
      "static": true,
      "overloads": [
