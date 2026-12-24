@@ -2232,6 +2232,8 @@ public class OverloadBase : IOverloadThing { }
 public class OverloadDerived : OverloadBase { }
 // Implements IOverloadThing without deriving from OverloadBase (CaseOverloadTypeCache).
 public class OverloadOther : IOverloadThing { }
+[GCOptimize]
+public struct OverloadStruct : IOverloadThing { public int X; }
 
 [LuaCallCSharp]
 public class OverloadPick
@@ -2278,6 +2280,10 @@ public class OverloadPick
 	public static string InterfaceBase(OverloadBase v) { return "base"; }
 	public static string ObjectTable(object v) { return "object"; }
 	public static string ObjectTable(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(object v) { return "object"; }
+	public static string InterfaceStruct(IOverloadThing v) { return "interface"; }
+	public static string InterfaceStruct(OverloadStruct v) { return "struct"; }
 	public static string Two(double a, double b) { return "double,double"; }
 	public static string Two(int a, int b) { return "int,int"; }
 	public static string Mixed(double a, string b) { return "double,string"; }
@@ -2349,6 +2355,10 @@ internal class OverloadPickReflect
 	public static string InterfaceBase(OverloadBase v) { return "base"; }
 	public static string ObjectTable(object v) { return "object"; }
 	public static string ObjectTable(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(object v) { return "object"; }
+	public static string InterfaceStruct(IOverloadThing v) { return "interface"; }
+	public static string InterfaceStruct(OverloadStruct v) { return "struct"; }
 	public static string Two(double a, double b) { return "double,double"; }
 	public static string Two(int a, int b) { return "int,int"; }
 	public static string Mixed(double a, string b) { return "double,string"; }

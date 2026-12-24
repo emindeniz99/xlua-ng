@@ -4707,6 +4707,14 @@
      ]
     },
     {
+     "name": "InterfaceStruct",
+     "static": true,
+     "overloads": [
+      "OverloadPick::InterfaceStruct(IOverloadThing)",
+      "OverloadPick::InterfaceStruct(OverloadStruct)"
+     ]
+    },
+    {
      "name": "LongInt",
      "static": true,
      "overloads": [
@@ -4818,6 +4826,14 @@
      "overloads": [
       "OverloadPick::StringObject(System.String)",
       "OverloadPick::StringObject(System.Object)"
+     ]
+    },
+    {
+     "name": "TableObject",
+     "static": true,
+     "overloads": [
+      "OverloadPick::TableObject(XLua.LuaTable)",
+      "OverloadPick::TableObject(System.Object)"
      ]
     },
     {
@@ -7273,6 +7289,17 @@
    "groups": []
   },
   {
+   "type": "OverloadStruct",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 4,
+   "fields": [
+    "X System.Int32"
+   ],
+   "groups": []
+  },
+  {
    "type": "PackAsTableStruct",
    "kind": "value",
    "pushed": true,
@@ -7446,6 +7473,7 @@
   "Gen5FloatStruct root",
   "Gen6FloatStruct root",
   "NoReflection.ConvertedStruct root",
+  "OverloadStruct root",
   "PackAsTableStruct root",
   "Pedding",
   "StaticPusherStructA root",
