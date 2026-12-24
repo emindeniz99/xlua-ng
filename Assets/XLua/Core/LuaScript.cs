@@ -107,10 +107,19 @@ namespace XLua
             {
                 throw new ArgumentException("LuaScript cannot open io, os, debug, package, bit, jit or ffi (LuaOptions.Libraries: " + options.Libraries + ")", "options");
             }
-            int version = LuaAPI.xlua_core_version();
+            // The first call into the native library.
+            int version;
+            try
+            {
+                version = LuaAPI.xlua_core_version();
+            }
+            catch (Exception e)
+            {
+                throw NativePlugin.LoadError(e);
+            }
             if (version != CORE_VERSION_EXPECT)
             {
-                throw new InvalidProgramException("wrong core version expect:" + CORE_VERSION_EXPECT + " but got:" + version);
+                throw NativePlugin.WrongVersion("core", CORE_VERSION_EXPECT, version);
             }
             ownerThread = Environment.CurrentManagedThreadId;
             checkThread = options.CheckThread;

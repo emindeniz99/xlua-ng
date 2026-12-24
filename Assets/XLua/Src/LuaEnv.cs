@@ -215,10 +215,19 @@ namespace XLua
             {
                 options = options.Clone();
             }
-            if (LuaAPI.xlua_get_lib_version() != LIB_VERSION_EXPECT)
+            // The first call into the native library.
+            int libVersion;
+            try
             {
-                throw new InvalidProgramException("wrong lib version expect:"
-                    + LIB_VERSION_EXPECT + " but got:" + LuaAPI.xlua_get_lib_version());
+                libVersion = LuaAPI.xlua_get_lib_version();
+            }
+            catch (Exception e)
+            {
+                throw NativePlugin.LoadError(e);
+            }
+            if (libVersion != LIB_VERSION_EXPECT)
+            {
+                throw NativePlugin.WrongVersion("lib", LIB_VERSION_EXPECT, libVersion);
             }
 
             // Generated bindings register from [RuntimeInitializeOnLoadMethod]; other
@@ -486,7 +495,7 @@ namespace XLua
             int version = LuaAPI.xlua_core_version();
             if (version != CORE_VERSION_EXPECT)
             {
-                throw new InvalidProgramException("wrong core version expect:" + CORE_VERSION_EXPECT + " but got:" + version);
+                throw NativePlugin.WrongVersion("core", CORE_VERSION_EXPECT, version);
             }
             var config = new LuaDLL.xlua_core_config();
             config.seed = options.HashSeed.GetValueOrDefault();

@@ -825,6 +825,26 @@ an `XLUA_GENERAL` tool and keeps the whole library, so the reduced default
 itself is only compiled here (`editor_compile_check.py`'s `*-minimal*` player
 configurations), not run.
 
+### Beginner mistakes
+
+```sh
+python3 Test/Native/beginner_errors.py --plugin /absolute/path/libxlua.so --output /absolute/path/output --runtime both
+```
+
+The messages a user gets for typical mistakes must say what is wrong and what
+to do. The managed suite checks them where a library is loaded
+(`CaseBeginnerErrorTexts`, `CaseBeginnerErrorHints` and
+`CaseBeginnerErrorsInCSharp` in
+`luaCallCsCoverage.lua`). `beginner_errors.py` checks the first call of
+`LuaEnv` and, on .NET, `LuaScript` with a library that is missing, damaged,
+built for another CPU (Linux), not xLua's, or of another version: the
+exception type stays the runtime's, which is the `InnerException`, and the
+message names the fix. It runs one process per library, with a timeout
+(`--timeout`, 300 s) that kills the process group. It needs `cc`, Mono with
+`mcs`, and for `--runtime dotnet` the .NET SDK. A library cut off in the middle
+is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
+before any C# code can report it.
+
 ### The core preset
 
 A library built with `XLUA_PRESET=core` (LuaScript's sandbox without the
