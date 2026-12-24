@@ -733,12 +733,8 @@ namespace XLua
                 return ret;
             }
 
-#if XLUA_NO_REFLECTION
             throw new InvalidCastException("This type must add to CSharpCallLua: " + delegateType.GetFriendlyName()
                 + Utils.NoBridgeHint(delegateType));
-#else
-            throw new InvalidCastException("This type must add to CSharpCallLua: " + delegateType.GetFriendlyName());
-#endif
         }
         Dictionary<int, WeakReference> delegate_bridges = new Dictionary<int, WeakReference>();
         public object CreateDelegateBridge(RealStatePtr L, Type delegateType, int idx)
@@ -890,10 +886,8 @@ namespace XLua
                     return Activator.CreateInstance(bridgeType, new object[] { reference, luaEnv }) as LuaBase;
                 };
                 interfaceBridgeCreators.Add(interfaceType, creator);
-#elif XLUA_NO_REFLECTION
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + interfaceType + Utils.NoBridgeHint(interfaceType));
 #else
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + interfaceType);
+                throw new InvalidCastException("This type must add to CSharpCallLua: " + interfaceType + Utils.NoBridgeHint(interfaceType));
 #endif
             }
             LuaAPI.lua_pushvalue(L, idx);

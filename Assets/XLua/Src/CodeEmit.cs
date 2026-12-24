@@ -533,7 +533,8 @@ namespace XLua
 
             if (!gen_interfaces.Contains(to_be_impl))
             {
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + to_be_impl.GetFriendlyName());
+                throw new InvalidCastException("This type must add to CSharpCallLua: " + to_be_impl.GetFriendlyName()
+                    + Utils.NoBridgeHint(to_be_impl));
             }
 
             lock (emitLock)

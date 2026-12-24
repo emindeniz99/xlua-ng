@@ -1091,6 +1091,24 @@ function CMyTestCaseLuaCallCSCoverage.CaseBeginnerErrorsInCSharp(self)
     CS.Coverage.CSharpApi.BeginnerErrors()
 end
 
+-- Typical beginner mistakes: a type that does not exist, a type without a bridge, a hotfix that was not injected.
+function CMyTestCaseLuaCallCSCoverage.CaseBeginnerErrorHints(self)
+    -- A type that does not exist: a constructor or static call, an assignment, a type argument.
+    expectErrorText("No such type: Coverage.Parityy. Check the namespace, the spelling and upper and lower case.", function() CS.Coverage.Parityy(1) end)
+    expectErrorText("No such type: Coverage.Parityy. Check the namespace, the spelling and upper and lower case.", function() CS.Coverage.Parityy.X = 1 end)
+    expectErrorText("type argument #1 of System.Collections.Generic.List is no C# type", function()
+        CS.System.Collections.Generic.List(CS.Coverage.Parityy)
+    end)
+    -- A patch of a method that was not injected (XLUA_RESTRICT_PRIVATE_ACCESS leaves xlua.access out).
+    if xlua.access then
+        expectErrorText("xlua.access, no field __Hotfix0_Missing in Coverage.Ref: the method does not exist, or it was not injected",
+            xlua.access, CS.Coverage.Ref, "__Hotfix0_Missing", print)
+    end
+    -- A delegate type without a bridge: how to add one.
+    expectErrorText("Mark it [CSharpCallLua], or add [assembly: XLua.CSharpCallLua(typeof(Coverage.NoBridgeFive))], so that the source generator",
+        CS.Coverage.NoBridge.Five, function() end)
+end
+
 -- An event's handler is checked before anything else: nil or a number raised
 -- a Lua error through the reflection wrapper's C# frames, or named the bridge
 -- of another function.

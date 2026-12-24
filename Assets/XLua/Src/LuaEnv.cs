@@ -1299,8 +1299,11 @@ namespace XLua
                 return obj
             end
 
+            local no_type_hint = '. Check the namespace, the spelling and upper and lower case. If the type exists,'
+                .. ' its assembly may not be loaded, or IL2CPP stripped it ([LuaCallCSharp] or [ReflectionUse] keeps it)'
+
             function metatable:__newindex()
-                (x_error or error)('No such type: ' .. rawget(self,'.fqn'), 2)
+                (x_error or error)('No such type: ' .. rawget(self,'.fqn') .. no_type_hint, 2)
             end
 
             -- A non-type has been called; e.g. foo = System.Foo()
@@ -1313,7 +1316,7 @@ namespace XLua
                         return rawget(CS, gt)
                     end
                 end
-                (x_error or error)('No such type: ' .. fqn, 2)
+                (x_error or error)('No such type: ' .. fqn .. no_type_hint, 2)
             end
 
             CS = CS or {}
