@@ -2889,6 +2889,13 @@ python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityM
 python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --define XLUA_PRESET_MINIMAL   # with a minimal plugin
 ```
 
+`--ninja` compiles with clang, ninja and ccache in place of Unity's driver.
+2021.3 needs it, with `--tools` and `--csc` as the script's help says. More
+programs for `--main` in `Il2cppLinux`: `Examples.cs` (with `--keep-game`),
+`LuaScriptTypes.cs` and `Soak.cs` (both with `--define XLUA_LUASCRIPT` and a
+library that has `LuaScript`). Results for 2021.3 and 2022.3:
+[2026-12-24-il2cpp-older-unity.md](../docs/research/2026-12-24-il2cpp-older-unity.md).
+
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
