@@ -238,6 +238,9 @@ jobs:
       - name: Check the verdict of gc_check.sh (without Unity)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Test/UnityMatrix/test_gc_check.py
+      - name: Check what the Editor says about configuration lists that were not converted
+        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
+        run: python3 Test/Native/config_lists_check.py --output "$RUNNER_TEMP/config-lists"
       - name: Check P/Invoke signatures against the C definitions (WebAssembly and WebAssembly64 ABI)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 -I Test/Native/check_pinvoke_abi.py

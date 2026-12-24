@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""What the Editor says about configuration lists that were not converted to attributes.
+
+    python3 Test/Native/config_lists_check.py --output DIR
+
+Tencent's xLua read lists ([CSharpCallLua] static List<Type>), the source generator
+reads attributes. The Editor hides the difference, and the first Lua callback fails in
+the player. SourceGenChecks.cs therefore names such lists after each domain reload and
+before a build, and stops an IL2CPP build for a [CSharpCallLua] list. This compiles it
+with the files it uses as the Editor does, against the declarations in
+ConfigListsCheck.cs, and runs it on Mono for small games that the source generator has
+seen. It needs the .NET SDK, Mono and no native library.
+"""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "Tools"))
+import build_source_generator  # noqa: E402
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("--output", type=Path, required=True)
+p.add_argument("--mono", default="mono")
+a = p.parse_args()
+out = a.output.resolve()
+shutil.rmtree(out / "run", ignore_errors=True)
+(out / "run").mkdir(parents=True)
+analyzer = build_source_generator.build(out / "source-gen-build")
+dotnet = build_source_generator.dotnet_path()
+environment = build_source_generator.dotnet_environment()
+csc = sorted(Path(dotnet).resolve().parent.glob("sdk/*/Roslyn/bincore/csc.dll"))[-1]
+mono = Path(shutil.which(a.mono) or sys.exit("no Mono: " + a.mono)).resolve()
+api = mono.parents[1] / "lib/mono/4.5"
+framework = [api / n for n in ["mscorlib.dll", "System.dll", "System.Core.dll", "System.Xml.dll", "System.Xml.Linq.dll", "Facades/netstandard.dll"]]
+DEFINES = ["UNITY_EDITOR", "UNITY_5_3_OR_NEWER", "UNITY_5_6_OR_NEWER", "UNITY_2019_1_OR_NEWER", "UNITY_2021_3_OR_NEWER"]
+
+
+def compile_cs(dest, files, refs, defines, generate=False):
+    command = [dotnet, csc, "-noconfig", "-nologo", "-nostdlib", "-unsafe", "-langversion:9", "-warn:0", "-target:" + ("exe" if dest.suffix == ".exe" else "library"),
+               "-define:" + ";".join(defines), "-out:" + str(dest)] + (["-analyzer:" + str(analyzer)] if generate else [])
+    r = subprocess.run([str(c) for c in command] + ["-r:%s" % x for x in framework + refs] + [str(f) for f in files],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=environment, timeout=300)
+    if r.returncode:
+        sys.exit(r.stdout[-6000:] + "\n%s does not compile" % dest)
+
+
+def sources(folder):
+    return [f for f in sorted((REPO / folder).rglob("*.cs")) if "Editor" not in f.relative_to(REPO / folder).parts]
+
+
+# XLUA_GENERAL: the runtime without Unity; the Editor's files are compiled without it.
+xlua = out / "run/XLua.dll"
+compile_cs(xlua, sources("Assets/XLua/Core") + sources("Assets/XLua/Src"), [], ["XLUA_GENERAL"])
+editor = out / "run/XLua.Editor.exe"
+compile_cs(editor, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChecks.cs", "ConfigMigration.cs", "Generator.cs", "LuaCATSGenerator.cs"]]
+           + [REPO / "Test/Native/ConfigListsCheck.cs"], [xlua], DEFINES)
+
+TYPES = """using System; using System.Collections.Generic; using XLua;
+namespace Old { public delegate int Sum(int a, int b); public interface IPanel { void Open(); } public class Hero { public int Hp; } public class Hidden { class Inner { } } }
+"""
+CALL_LUA = "[CSharpCallLua] public static List<Type> CallLua = new List<Type> { typeof(Old.Sum), typeof(Old.IPanel), typeof(Action<int>), typeof(Action<string>) };"
+CALL_CS = "[LuaCallCSharp] static IEnumerable<Type> CallCs { get { yield return typeof(Old.Hero); yield return typeof(List<int>); } }"
+GAMES = {
+    "both": "public static class Cfg { %s %s }" % (CALL_LUA, CALL_CS),
+    "wrap only": "public static class Cfg { %s }" % CALL_CS,
+    # A package for both libraries: the lists, and attributes for the same types, on the type and at assembly level.
+    "both forms": "[assembly: CSharpCallLua(typeof(Old.Sum), typeof(Old.IPanel))] [assembly: CSharpCallLua(typeof(Action<int>))] [assembly: CSharpCallLua(typeof(Action<string>))]"
+                  "[assembly: LuaCallCSharp(typeof(List<int>), typeof(Old.Hero))] public static class Cfg { %s %s }" % (CALL_LUA, CALL_CS),
+    "one missing": "[assembly: CSharpCallLua(typeof(Old.Sum), typeof(Old.IPanel), typeof(Action<int>))] public static class Cfg { %s }" % CALL_LUA,
+    # The migration leaves these out, too: no bridge can be made for them.
+    "nothing to convert": "public static class Cfg { [CSharpCallLua] static List<Type> L = new List<Type> { typeof(Action<>), typeof(Old.Hero), typeof(Delegate) }; [LuaCallCSharp] static List<Type> E = new List<Type>(); }",
+    "attributes": "[assembly: CSharpCallLua(typeof(Action<int>))] public static class Cfg { public static List<Type> Mine = new List<Type> { typeof(Old.Hero) }; }",
+    "throws": "public static class Cfg { [CSharpCallLua] static List<Type> L { get { throw new InvalidOperationException(\"no such assembly\"); } } }",
+}
+NAMES = "Cfg.CallLua ([CSharpCallLua], 4 types: Old.Sum, Old.IPanel, System.Action`1[System.Int32], ...)"
+WRAPS = "Cfg.CallCs ([LuaCallCSharp], 2 types: Old.Hero, System.Collections.Generic.List`1[System.Int32])"
+# game, arguments, what the first line starts with ("" for silence), and what it has
+CASES = [
+    ("both", "reload", "WARNING: ", [NAMES, WRAPS, "XLua > Migrate Configuration to Attributes", "UPGRADING.md"]),
+    ("both", "il2cpp", "BUILD FAILED: ", [NAMES, WRAPS, "XLua > Migrate Configuration to Attributes"]),
+    ("both", "il2cpp nogenerator", "BUILD FAILED: ", [NAMES]),
+    ("both", "mono", "WARNING: ", [NAMES, WRAPS]),
+    ("both", "reload nogenerator", "", []),
+    ("wrap only", "reload", "WARNING: ", [WRAPS]),
+    ("wrap only", "il2cpp", "WARNING: ", [WRAPS]),
+    ("both forms", "reload", "", []),
+    ("both forms", "il2cpp", "", []),
+    ("one missing", "il2cpp", "BUILD FAILED: ", ["Cfg.CallLua ([CSharpCallLua], 1 type: System.Action`1[System.String])"]),
+    ("nothing to convert", "reload", "", []),
+    ("nothing to convert", "il2cpp", "", []),
+    ("attributes", "reload", "", []),
+    ("attributes", "il2cpp", "", []),
+    ("throws", "reload", "WARNING: ", ["Cfg.L ([CSharpCallLua], cannot be read: InvalidOperationException: no such assembly)"]),
+    ("throws", "il2cpp", "WARNING: ", ["cannot be read"]),
+]
+for name, code in GAMES.items():
+    folder = out / "run" / name.replace(" ", "-")
+    folder.mkdir()
+    # Assembly attributes come before the types.
+    usings, types = TYPES.split("\n", 1)
+    attributes, config = code[:code.index("public static class")], code[code.index("public static class"):]
+    (folder / "Game.cs").write_text("\n".join([usings, attributes, types]), encoding="utf-8")
+    (folder / "Cfg.cs").write_text(usings + "\n" + config, encoding="utf-8")
+    compile_cs(folder / "Game.dll", [folder / "Game.cs", folder / "Cfg.cs"], [xlua], ["UNITY_EDITOR"], generate=True)
+failed = 0
+for game, arguments, start, parts in CASES:
+    r = subprocess.run([str(mono), str(editor), str(out / "run" / game.replace(" ", "-") / "Game.dll")] + arguments.split(),
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=out / "run")
+    lines = r.stdout.splitlines()
+    ok = r.returncode == 0 and lines[-1:] == ["DONE"] and (len(lines) == 1 if not start else len(lines) == 2 and lines[0].startswith(start) and all(x in lines[0] for x in parts))
+    print("%s %s, %s" % ("ok  " if ok else "FAIL", game, arguments), flush=True)
+    if not ok:
+        failed += 1
+        print(r.stdout[-3000:])
+if failed:
+    sys.exit("XLUA_CONFIG_LISTS_FAIL: %d of %d" % (failed, len(CASES)))
+print("XLUA_CONFIG_LISTS_PASS: %d cases" % len(CASES))

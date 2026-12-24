@@ -32,7 +32,8 @@ still 0, false or null, as before.
 | What you see | Who meets it | What to do |
 |---|---|---|
 | Hundreds of compile errors in `Assets/XLua/Gen`, such as `'ObjectTranslator' does not contain a definition for 'DelayWrapLoader'` | Everybody who used Generate Code | Delete the folder (step 2) |
-| `This type must add to CSharpCallLua: T`, only in a player. The Editor is fine, and the build does not complain | Configuration in lists: `[CSharpCallLua] static List<Type>`. They are no longer read | Step 3 |
+| `these configuration lists are not converted`: a warning in the Editor, and an error that stops an IL2CPP build. In a player that got through: `This type must add to CSharpCallLua: T` | Configuration in lists: `[CSharpCallLua] static List<Type>`. They are no longer read, and the Editor hides it | Step 3 |
+| No error, but a label shows `110.00000000000001` in place of `110.0` | Every script that shows a computed float, as soon as you use Lua 5.5 | [Second table](#lua-55-in-place-of-53) |
 | `can not find delegate for Game.Shop.Buy`, or `xlua.access, no field __Hotfix0_Buy` | Hotfix types in a list, for the same reason | Step 3, then inject again |
 | `module 'rapidjson' not found`, `EntryPointNotFoundException: luaopen_rapidjson` (also `pb`, `lpeg`) | Your old library had extra C modules in it; this one does not | [Build them in](../Assets/XLua/Doc/Add_Remove_Lua_Lib.md) |
 | `bad argument #1 to 'Hit' (number has no integer representation)`; for a property `#2 to '?'`; in C# `Get<int>` says it | Scripts that give a fraction to an `int`: `hero.Hp = hero.Hp / 2`. It silently became **0** with Lua 5.3, or was cut off with LuaJIT | `hero.Hp // 2`, or `math.floor(x)`. A whole number such as `10 / 2` is fine |

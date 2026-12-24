@@ -136,6 +136,22 @@ namespace CSObjectWrapEditor
         public string Summary;
     }
 
+    // A configuration list that the source generator does not see (Generator.UnconvertedLists).
+    public sealed class UnconvertedList
+    {
+        public string Name;        // Class.member
+        public string Kind;        // the attribute: "CSharpCallLua"
+        public List<Type> Types;   // the types without an attribute of that kind
+        public string Error;       // why the list could not be read, or null
+
+        public override string ToString()
+        {
+            string what = Types.Count == 0 ? "cannot be read: " + Error : Types.Count + (Types.Count == 1 ? " type: " : " types: ")
+                + string.Join(", ", Types.Take(3).Select(t => t.ToString()).ToArray()) + (Types.Count > 3 ? ", ..." : "");
+            return Name + " ([" + Kind + "], " + what + ")";
+        }
+    }
+
     public static partial class Generator
     {
         // The line that records, in a written file, which list it converts.
@@ -248,10 +264,56 @@ namespace CSObjectWrapEditor
             return found;
         }
 
+        // The [LuaCallCSharp], [CSharpCallLua], [GCOptimize] and [ReflectionUse] lists
+        // with types that have no attribute of that kind, which is what the source
+        // generator reads. A project that keeps its lists for Tencent's xLua and has
+        // the attributes too gets none. This evaluates the lists, as Generate Code did.
+        // Types that the migration would leave out do not count.
+        public static List<UnconvertedList> UnconvertedLists(IEnumerable<Type> types, IEnumerable<Assembly> assemblies)
+        {
+            var found = new List<UnconvertedList>();
+            var configured = new HashSet<Type>[4];
+            var lists = scanLists(types.Where(t => t != null).ToList(), new MigrationOptions(), new MigrationReport(), CfgKind.ReflectionUse);
+            foreach (var list in lists)
+            {
+                int kind = (int)list.Kind;
+                if (configured[kind] == null) configured[kind] = attributeTypes(assemblies, cfgAttributes[kind]);
+                var missing = list.Types.Where(t => !configured[kind].Contains(t) && !isDefined(t, cfgAttributes[kind]) && leftOutReason(t, list.Kind) == null
+                    && !new MigrationOptions().IsEditorOnly(t.Assembly)
+                    && (list.Kind != CfgKind.CSharpCallLua || t.IsInterface || typeof(Delegate).IsAssignableFrom(t))).Distinct().ToList();
+                if (missing.Count > 0 || list.Error != null) found.Add(new UnconvertedList { Name = list.Name, Kind = list.Kind.ToString(), Types = missing, Error = list.Error });
+            }
+            return found;
+        }
+
+        // The types that assembly-level attributes of this kind name.
+        static HashSet<Type> attributeTypes(IEnumerable<Assembly> assemblies, Type attribute)
+        {
+            var types = new HashSet<Type>();
+            foreach (var assembly in assemblies)
+            {
+                object[] found;
+                try
+                {
+                    found = assembly.GetCustomAttributes(attribute, false);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                foreach (var a in found)
+                {
+                    var many = a.GetType().GetProperty("Types").GetValue(a, null) as Type[];
+                    if (many != null) types.UnionWith(many.Where(t => t != null));
+                }
+            }
+            return types;
+        }
+
         // The lists, in the order GetGenConfig reads them: types in the given
         // order, fields before properties, and for each the attributes in the
         // order MergeCfg tests them.
-        static List<CfgList> scanLists(List<Type> types, MigrationOptions options, MigrationReport report)
+        static List<CfgList> scanLists(List<Type> types, MigrationOptions options, MigrationReport report, CfgKind last = CfgKind.AdditionalProperties)
         {
             var lists = new List<CfgList>();
             foreach (var t in types)
@@ -261,7 +323,7 @@ namespace CSObjectWrapEditor
                 var members = t.GetFields(flags).Cast<MemberInfo>().Concat(t.GetProperties(flags).Cast<MemberInfo>());
                 foreach (var member in members)
                 {
-                    var kinds = Enumerable.Range(0, cfgAttributes.Length).Where(i => isDefined(member, cfgAttributes[i])).Select(i => (CfgKind)i).ToList();
+                    var kinds = Enumerable.Range(0, (int)last + 1).Where(i => isDefined(member, cfgAttributes[i])).Select(i => (CfgKind)i).ToList();
                     if (kinds.Count == 0) continue;
                     Type memberType = member is FieldInfo ? ((FieldInfo)member).FieldType : ((PropertyInfo)member).PropertyType;
                     string name = listName(member);
