@@ -24,6 +24,8 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `try to dispose a LuaEnv with C# callback!` | Release the delegates first ([details](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)). |
 | `this lua env had disposed!` | Something used the env, or a table, function or delegate from it, after `Dispose`: dispose the env last. |
 | `this LuaEnv belongs to thread 1 but is used from thread 7` | Call Lua from one thread ([details](#how-do-i-diagnose-crashes-when-multiple-threads-use-xlua)). Release players do not check this. |
+| No error, but `map['a']` is nil for a C# `Dictionary<string, V>` that has `a` | On a C# object a string key names a member. Use `map:get_Item('a')`, which raises for a missing key, or `local found, value = map:TryGetValue('a')`; write with `map:set_Item('a', v)`. A dictionary with number keys takes `map[5]`. |
+| No error, but `Get<SomeDelegate>("missing")` returns null, and calling it throws `NullReferenceException` in C# | There is no Lua function of that name: check the spelling, that the script ran, and that the function is not `local`. `Get` returns null for every class, delegate and interface type when the value is nil; test for null when the function is optional. |
 
 Some mistakes give no error. A C# method with one overload converts its arguments: a string that is no number, or nil, becomes 0 for an `int`, and a value of another kind becomes null for a class or delegate. An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
 
