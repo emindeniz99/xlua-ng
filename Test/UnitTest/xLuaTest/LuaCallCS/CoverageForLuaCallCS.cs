@@ -3784,9 +3784,65 @@ namespace Coverage
         [AdditionalProperties] public int Level { get { return level; } set { level = Math.Min(value, 10); } }
     }
 
+    // The layout of C# is not the one that Lua sees: C# packs the fields by name.
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    public struct TightLayout { public byte A; public double B; public short C; public int D; public PackedPoint At; public bool E; }
+
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    public struct SpreadLayout
+    {
+        [FieldOffset(48)] public byte A;
+        [FieldOffset(16)] public double B;
+        [FieldOffset(40)] public short C;
+        [FieldOffset(8)] public int D;
+        [FieldOffset(56)] public PackedPoint At;
+        [FieldOffset(0)] public bool E;
+    }
+
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Auto)]
+    public struct AutoLayout { public byte A; public double B; public short C; public int D; public PackedPoint At; public bool E; }
+
+    // Fields that C# does not all pack: Lua has the struct's bytes, and C# reads them.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct HeldFields
+    {
+        public int Count;
+        public Flags Flag;
+        public readonly int Fixed;
+        int hidden;
+        public HeldFields(int n) { Count = n; Flag = Flags.None; Fixed = n + 1; hidden = n + 2; }
+        public int Hidden { get { return hidden; } }
+        public string FlagName { get { return Flag.ToString(); } }
+    }
+
+    // Names that differ only in case, and a private field under the public ones.
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Explicit)]
+    public struct SameNames
+    {
+        [FieldOffset(0)] int all;
+        [FieldOffset(0)] public short X;
+        [FieldOffset(2)] public short Y;
+        public int x { get { return X * 2; } set { X = (short)(value / 2); } }
+        public int All { get { return all; } }
+    }
+
     [LuaCallCSharp]
     public static class FieldCalls
     {
+        static string all(byte a, double b, short c, int d, PackedPoint at, bool e) { return a + "," + (int)(b * 2) + "," + c + "," + d + "," + at.X + "," + at.Y + "," + e; }
+        public static string ReadTight(TightLayout s) { return all(s.A, s.B, s.C, s.D, s.At, s.E); }
+        public static string ReadSpread(SpreadLayout s) { return all(s.A, s.B, s.C, s.D, s.At, s.E); }
+        public static string ReadAuto(AutoLayout s) { return all(s.A, s.B, s.C, s.D, s.At, s.E); }
+        public static int ReadNames(SameNames s) { return s.All; }
         public static FieldKinds Kinds;
         public static string Read(FieldKinds k) { Kinds = k; return k.I4 + "," + k.U8 + "," + k.F4.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + k.B1; }
         // Whether the source generator's code is there and used (--source-gen-fallback leaves it out).

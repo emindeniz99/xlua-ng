@@ -2399,6 +2399,46 @@ function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)
     ASSERT_EQ(p.Level, 10)
     ASSERT_EQ(C.FieldCalls.ReadLevel(p), 1003)
 
+    -- Neither the layout of the struct in C# nor its order of fields counts.
+    for _, name in ipairs({ "Tight", "Spread", "Auto" }) do
+        local s = C[name .. "Layout"]()
+        s.A = 200
+        s.B = 2.5
+        s.C = -7
+        s.D = 123456789
+        s.At = C.PackedPoint(3, 4)
+        s.E = true
+        s.At.X = 99 -- in a copy, as in C#
+        ASSERT_EQ(C.FieldCalls["Read" .. name](s), "200,5,-7,123456789,3,4,True")
+        ASSERT_EQ(s.A == 200 and s.B == 2.5 and s.C == -7 and s.D == 123456789 and s.At.X == 3 and s.At.Y == 4 and s.E, true)
+    end
+
+    local held = C.HeldFields(5)
+    held.Count = 9
+    held.Flag = 1 -- Flags.A, which the minimal preset does not bind
+    ASSERT_EQ(held.Count, 9)
+    ASSERT_EQ(held.FlagName, "A")
+    ASSERT_EQ(held.Fixed, 6)
+    ASSERT_EQ(held.Hidden, 7)
+    ASSERT_EQ(pcall(function() held.Fixed = 1 end), false)
+    ASSERT_EQ(held.Fixed, 6)
+
+    local s = C.SameNames()
+    s.X = 5
+    s.Y = 1
+    ASSERT_EQ(s.x, 10)
+    s.x = 14
+    ASSERT_EQ(s.X, 7)
+    ASSERT_EQ(s.All, 65543)
+    ASSERT_EQ(C.FieldCalls.ReadNames(s), 65543)
+    if pcall(xlua.private_accessible, C.SameNames) then
+        ASSERT_EQ(s.all, 65543)
+        ASSERT_EQ(s.X, 7)
+        s.X = 8
+        ASSERT_EQ(s.all, 65544)
+        ASSERT_EQ(s.Y, 1)
+    end
+
     -- A getter must not take another type's userdata for the struct.
     local index = debug.getmetatable(struct).__index
     ASSERT_EQ(index(struct, "I4"), 7)
