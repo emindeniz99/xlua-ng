@@ -12,108 +12,28 @@
 [![docs](https://github.com/emindeniz99/xlua-ng/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/emindeniz99/xlua-ng/actions/workflows/docs.yml)
 <!-- badges: end -->
 
-[中文快速入门与迁移](docs/QUICKSTART_ZH.md)
+Lua for Unity games on Android and iOS, on desktop and in the browser, and for .NET and Mono: the real Lua in C, with calls in
+both directions between Lua and C#.
 
-Lua scripting for Unity, .NET and Mono, with calls in both directions between
-Lua and C#. xLua-NG is an independent, community-maintained fork of
-[Tencent/xLua](https://github.com/Tencent/xLua); it is not affiliated with or
-endorsed by Tencent. It keeps the `XLua` namespace and the bridge API, and
-modernises the rest: current Lua versions, a Roslyn source generator instead
-of the code generation menu, presets that leave out what a project does not
-use, a sandbox for untrusted scripts, and regression tests for its changes.
+xLua-NG is an independent, community-maintained fork of [Tencent/xLua](https://github.com/Tencent/xLua), with no release of
+its own yet; it is not affiliated with or endorsed by Tencent. It keeps the `XLua` namespace and the bridge API.
+
+**Start here**
+
+- **New to xLua:** the [quick start](#quick-start) puts the package into your project, runs a script with a type of your game,
+  and ends with the [build for a phone](#3-build-for-a-phone).
+- **Coming from Tencent/xLua:** [what is different](#what-is-different-from-xlua) and
+  [what to do once](#migrating-from-tencentxlua). 中文：[快速入门与迁移](docs/QUICKSTART_ZH.md).
+- **Not sure that it is the right library?**
+  [MoonSharp or xLua-NG](https://github.com/emindeniz99/moonsharp/blob/master/docs/choosing.md), an interpreter in pure C#, side
+  by side with measured numbers.
 
 > **Work in progress.** APIs, presets and native exports still change, and
 > nothing is published: no release and no UPM package in a registry. The
-> [quick start](#quick-start) makes a package from the repository and the
-> libraries of the last CI run. Open work is in [ROADMAP.md](ROADMAP.md).
-
-## What is different from xLua
-
-- **Lua 5.5.1 by default**, with Lua 5.4.9, 5.3.6 and LuaJIT 2.1 as build
-  options (upstream's default is Lua 5.3.5). 64-bit integers stay lossless on Lua
-  5.3 and later.
-- **Source-generated bindings.** A Roslyn source generator writes the
-  bindings while Unity compiles the scripts; there is no generation step and
-  no generated folder. Upstream's **XLua > Generate Code** menu and its
-  templates are removed. `GEN_CODE_MINIMIZE` selects the generator's smaller
-  wrappers. See [Configuration](Assets/XLua/Doc/Configure_EN.md#the-source-generator).
-- **Configuration with attributes**, on types or at assembly level for types
-  you do not own. **XLua > Migrate Configuration to Attributes** converts
-  upstream's static configuration lists once
-  ([Converting configuration lists](Assets/XLua/Doc/Migrating_Configuration.md)).
-- **Presets** (`legacy`, `minimal`, `core`) and a build option for every
-  optional part, so a project pays in size only for what it uses
-  ([below](#presets)).
-- **`LuaScript` (preview)**: a separate API for scripts you do not trust, such
-  as mods or downloaded rules. It has memory, instruction and time limits and
-  no bridge to C#: scripts reach only the functions you register
-  ([LuaScript](Assets/XLua/Doc/LuaScript.md)).
-- **Assembly definitions by default**: xLua compiles into `XLua.Core` and
-  `XLua`, so asmdefs of your own can use it.
-  **XLua > Project Layout > Use Assembly-CSharp (no asmdefs)** goes back to
-  upstream's layout.
-- **A UPM package** built from the repository (preview,
-  [below](#as-a-upm-package-preview)).
-- **Bridge fixes and opt-in hardening.** Upstream bugs fixed in this fork are
-  listed with their issues in [UPSTREAM.md](UPSTREAM.md), and every change in
-  behaviour is in [MIGRATING.md](docs/MIGRATING.md). The Editor and
-  Development Builds check that a userdata is one of xLua's before using it
-  as a C# object ([bridge checks](Assets/XLua/Doc/Security.md#bridge-checks-in-debug-builds)),
-  and scripting defines add more, such as locked metatables
-  ([opt-in bridge hardening](Assets/XLua/Doc/Security.md#opt-in-bridge-hardening)).
-- **Tests.** Managed bridge suites in every binding mode, native checks,
-  sanitizers, fuzzing, Lua's and LuaJIT's own test suites, a Unity editor
-  suite and player smoke tests ([Test/README.md](Test/README.md)).
-
-To choose between xLua-NG and an interpreter in pure C#, see
-[MoonSharp or xLua-NG](https://github.com/emindeniz99/moonsharp/blob/master/docs/choosing.md).
-
-Kept from upstream: calling C# from Lua and Lua from C# (delegates,
-interfaces, `LuaTable`, `LuaFunction`), hotfix of instrumented C# methods
-([Hotfix guide](Assets/XLua/Doc/Hotfix_EN.md)), passing configured structs
-without allocations ([GC optimization](Assets/XLua/Doc/GC_Optimization.md)), and running
-in the Editor without generated bindings through reflection and
-Reflection.Emit.
-
-## Supported versions and platforms
-
-| | Supported | Notes |
-| --- | --- | --- |
-| Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
-| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#install-the-source-generator)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Unity 6.7 LTS has not been tested. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
-| Scripting backends | IL2CPP and Mono | Players need the source generator for `[CSharpCallLua]` delegates and interfaces; only the Editor creates them without it |
-| Outside Unity | .NET and Mono applications | [General/README.md](General/README.md) |
-
-Each platform needs a native library built from this repository
-([build/README.md](build/README.md)). What has run so far:
-
-| Platform | Native library | Run in a Unity player |
-| --- | --- | --- |
-| Android | armeabi-v7a, arm64-v8a, x86, x86_64; API 23 and later | IL2CPP players on an emulator (16 KB pages) and on a phone |
-| iOS | arm64 device and simulator libraries; iOS 15.0 and later | IL2CPP players in the iOS Simulator; not yet on an iPhone |
-| macOS | universal bundle and arm64 dylib; macOS 12.0 and later | Editor, and Mono players (arm64 and universal) |
-| Windows | x64, x86, ARM64 | not yet; the x64 and ARM64 libraries pass the native checks in CI |
-| Linux | x64 | not yet; the managed and native test suites run on Linux |
-| WebGL | compiled by Unity from the sources, Lua 5.5.1 | a Unity 6000.6 player in headless Chrome |
-| OpenHarmony | built with the OpenHarmony SDK | not yet; a static smoke test runs on x86_64 and arm64-v8a |
-
-The UWP and Nintendo Switch build scripts come from upstream and are not
-verified by this fork.
-
-## Presets
-
-A preset is a set of C# scripting defines and native build options
-([presets.md](docs/design/presets.md), sizes in
-[SIZE.md](build/SIZE.md#presets)).
-
-| Preset | Select it with | What you get |
-| --- | --- | --- |
-| `legacy` (default) | nothing | Upstream's feature set; what behaves differently is in [MIGRATING.md](docs/MIGRATING.md#changes-in-every-build) |
-| `minimal` | the define `XLUA_PRESET_MINIMAL`; for the smaller size also a native library built with `XLUA_PRESET=minimal` (with another library xLua takes the same Lua functions away when a `LuaEnv` starts) | The bridge without rarely used parts (StreamingAssets loader, `SignatureLoader`, `template`, LuaSocket, `io`, most of `os`, C module loading) and with the bridge hardening checks on |
-| `core` | the define `XLUA_CORE_ONLY` and a native library built with `XLUA_PRESET=core` | `LuaScript` only, without the C# bridge (preview) |
-
-How to switch, and what each define changes, is in
-[MIGRATING.md](docs/MIGRATING.md#presets).
+> quick start makes a package from the repository and the libraries of the
+> last CI run. What has run on which platform is in
+> [the table below](#supported-versions-and-platforms), open work in
+> [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -279,6 +199,96 @@ public static class RewardRules
 
 A script that exceeds a limit throws a `LuaLimitException`; a script error
 throws a `LuaException` with the Lua traceback.
+
+## Supported versions and platforms
+
+| | Supported | Notes |
+| --- | --- | --- |
+| Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
+| Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#install-the-source-generator)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Unity 6.7 LTS has not been tested. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
+| Scripting backends | IL2CPP and Mono | Players need the source generator for `[CSharpCallLua]` delegates and interfaces; only the Editor creates them without it |
+| Outside Unity | .NET and Mono applications | [General/README.md](General/README.md) |
+
+Each platform needs a native library built from this repository
+([build/README.md](build/README.md)). What has run so far:
+
+| Platform | Native library | Run in a Unity player |
+| --- | --- | --- |
+| Android | armeabi-v7a, arm64-v8a, x86, x86_64; API 23 and later | IL2CPP players on an emulator (16 KB pages) and on a phone |
+| iOS | arm64 device and simulator libraries; iOS 15.0 and later | IL2CPP players in the iOS Simulator; not yet on an iPhone |
+| macOS | universal bundle and arm64 dylib; macOS 12.0 and later | Editor, and Mono players (arm64 and universal) |
+| Windows | x64, x86, ARM64 | not yet; the x64 and ARM64 libraries pass the native checks in CI |
+| Linux | x64 | not yet; the managed and native test suites run on Linux |
+| WebGL | compiled by Unity from the sources, Lua 5.5.1 | a Unity 6000.6 player in headless Chrome |
+| OpenHarmony | built with the OpenHarmony SDK | not yet; a static smoke test runs on x86_64 and arm64-v8a |
+
+The UWP and Nintendo Switch build scripts come from upstream and are not
+verified by this fork.
+
+## What is different from xLua
+
+The fork modernises what is around the bridge: current Lua versions, a source
+generator instead of the code generation menu, presets that leave out what a
+project does not use, a sandbox for scripts you do not trust, and regression
+tests for its changes.
+
+- **Lua 5.5.1 by default**, with Lua 5.4.9, 5.3.6 and LuaJIT 2.1 as build
+  options (upstream's default is Lua 5.3.5). 64-bit integers stay lossless on Lua
+  5.3 and later.
+- **Source-generated bindings.** A Roslyn source generator writes the
+  bindings while Unity compiles the scripts; there is no generation step and
+  no generated folder. Upstream's **XLua > Generate Code** menu and its
+  templates are removed. `GEN_CODE_MINIMIZE` selects the generator's smaller
+  wrappers. See [Configuration](Assets/XLua/Doc/Configure_EN.md#the-source-generator).
+- **Configuration with attributes**, on types or at assembly level for types
+  you do not own. **XLua > Migrate Configuration to Attributes** converts
+  upstream's static configuration lists once
+  ([Converting configuration lists](Assets/XLua/Doc/Migrating_Configuration.md)).
+- **Presets** (`legacy`, `minimal`, `core`) and a build option for every
+  optional part, so a project pays in size only for what it uses
+  ([below](#presets)).
+- **`LuaScript` (preview)**: a separate API for scripts you do not trust, such
+  as mods or downloaded rules. It has memory, instruction and time limits and
+  no bridge to C#: scripts reach only the functions you register
+  ([LuaScript](Assets/XLua/Doc/LuaScript.md)).
+- **Assembly definitions by default**: xLua compiles into `XLua.Core` and
+  `XLua`, so asmdefs of your own can use it.
+  **XLua > Project Layout > Use Assembly-CSharp (no asmdefs)** goes back to
+  upstream's layout.
+- **A UPM package** built from the repository (preview,
+  [below](#as-a-upm-package-preview)).
+- **Bridge fixes and opt-in hardening.** Upstream bugs fixed in this fork are
+  listed with their issues in [UPSTREAM.md](UPSTREAM.md), and every change in
+  behaviour is in [MIGRATING.md](docs/MIGRATING.md). The Editor and
+  Development Builds check that a userdata is one of xLua's before using it
+  as a C# object ([bridge checks](Assets/XLua/Doc/Security.md#bridge-checks-in-debug-builds)),
+  and scripting defines add more, such as locked metatables
+  ([opt-in bridge hardening](Assets/XLua/Doc/Security.md#opt-in-bridge-hardening)).
+- **Tests.** Managed bridge suites in every binding mode, native checks,
+  sanitizers, fuzzing, Lua's and LuaJIT's own test suites, a Unity editor
+  suite and player smoke tests ([Test/README.md](Test/README.md)).
+
+Kept from upstream: calling C# from Lua and Lua from C# (delegates,
+interfaces, `LuaTable`, `LuaFunction`), hotfix of instrumented C# methods
+([Hotfix guide](Assets/XLua/Doc/Hotfix_EN.md)), passing configured structs
+without allocations ([GC optimization](Assets/XLua/Doc/GC_Optimization.md)), and running
+in the Editor without generated bindings through reflection and
+Reflection.Emit.
+
+## Presets
+
+A preset is a set of C# scripting defines and native build options
+([presets.md](docs/design/presets.md), sizes in
+[SIZE.md](build/SIZE.md#presets)).
+
+| Preset | Select it with | What you get |
+| --- | --- | --- |
+| `legacy` (default) | nothing | Upstream's feature set; what behaves differently is in [MIGRATING.md](docs/MIGRATING.md#changes-in-every-build) |
+| `minimal` | the define `XLUA_PRESET_MINIMAL`; for the smaller size also a native library built with `XLUA_PRESET=minimal` (with another library xLua takes the same Lua functions away when a `LuaEnv` starts) | The bridge without rarely used parts (StreamingAssets loader, `SignatureLoader`, `template`, LuaSocket, `io`, most of `os`, C module loading) and with the bridge hardening checks on |
+| `core` | the define `XLUA_CORE_ONLY` and a native library built with `XLUA_PRESET=core` | `LuaScript` only, without the C# bridge (preview) |
+
+How to switch, and what each define changes, is in
+[MIGRATING.md](docs/MIGRATING.md#presets).
 
 ## Other ways to install
 

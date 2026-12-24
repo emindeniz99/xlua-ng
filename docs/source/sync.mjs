@@ -114,7 +114,7 @@ description: An independent community-maintained fork of Tencent/xLua.
 template: splash
 hero:
   title: xLua-NG
-  tagline: Lua scripting for Unity, .NET, and Mono, with calls in both directions between Lua and C#. An independent community-maintained fork of Tencent/xLua.
+  tagline: Lua for Unity games on Android and iOS, and for .NET and Mono, with calls in both directions between Lua and C#. An independent community-maintained fork of Tencent/xLua.
   image:
     file: ../../assets/logo.png
     alt: xLua logo
