@@ -15,6 +15,9 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import phone
+
 BUILD_INFO = b"\0Lua 5.5.1,preset=legacy,luascript=%s,buffer=off\0"
 
 # One program under many names. FAKE is a folder with set.json (what is wrong) and the "phone".
@@ -39,6 +42,11 @@ def start():
     crashed = bad.get("crash") and n == 1
     if not crashed:
         failed = 1 if bad.get("crash") or bad.get("fail") else 0
+        lines[1] = "XLUA_PHONE_DEVICE Fake1,1 | Fake OS 9 | 16 KB pages | seen from " + os.environ["HOME"]
+        times = {"on": 10, "off": 20, "luajit": 5}[build.split("-")[1]]
+        lines += ["BENCH Lua: static %%.1f ns (1.0 to 99.0)" %% times, "BENCH Lua: C# calls Lua with 2 numbers 50.0 ns (1.0 to 99.0)",
+                  "BENCH Lua: game_a %%.1f ns (1.0 to 99.0)" %% times, "BENCH Lua: game_b %%.1f ns (1.0 to 99.0)" %% (4 * times),
+                  "FRAMES Lua, as usual: garbage 1.2 KB in a frame"]
         lines += ["FAIL Structs: x" if failed else "PASS Structs", "XLUA_PHONE_RESULT %%s: 1 passed, %%d failed" %% ("FAIL" if failed else "PASS", failed)]
     (fake / "alive").write_text("" if crashed else "1")
     (fake / "result.txt").write_text("\n".join(lines) + "\n")
@@ -48,6 +56,10 @@ if name == "Unity":
     out, project = Path(os.environ["XLUA_SMOKE_OUTPUT_ROOT"]), Path(value("-projectPath"))
     build = (project / "Assets/Resources/xlua-phone-build.txt").read_text().split("\n")
     assert build[1] == os.environ["XLUA_SMOKE_STRIPPING"], build
+    assert build[2] == {"1": "on", "0": "off"}[os.environ["XLUA_SMOKE_INCREMENTAL_GC"]], build
+    library = next((project / "Assets/Plugins").rglob("libxlua.*")).read_text()
+    assert library == ("luajit" if "-luajit-" in build[0] else "lua55"), library
+    assert os.environ["XLUA_SMOKE_DEFINES"] == ("" if library == "luajit" else "XLUA_LUASCRIPT")
     if value("-buildTarget") == "iOS":
         (out / "unity-ios-smoke").mkdir()
         (out / "unity-ios-smoke/build").write_text(build[0])
@@ -163,14 +175,30 @@ class PhoneTests(unittest.TestCase):
         program.chmod(0o755)
         for name in ["xcrun", "xcodebuild", "security"]:
             shutil.copy2(program, self.bin / name)
+        (self.bin / "git").symlink_to(shutil.which("git"))
         shutil.copy2(program, self.editor / "Unity.app/Contents/MacOS/Unity")
         shutil.copy2(program, self.editor / "PlaybackEngines/AndroidPlayer/SDK/platform-tools/adb")
         (self.fake / "iphone.json").write_text(json.dumps(IPHONE))
         (self.fake / "elf").write_bytes(elf(0x4000))
         self.certificates([("Me", "ABCDE12345")])
         for p in ["ios", "android"]:
-            (self.work / p / "Assets").mkdir(parents=True)
-            (self.work / p / "phone.json").write_text(json.dumps({"unity": "6000.3.27f2", "editor": str(self.editor / "PlaybackEngines"), "luascript": True}))
+            self.project(p)
+
+    def project(self, p, **changes):
+        """As prepare leaves it."""
+        library = self.work / p / "Assets" / phone.LIBRARY[p]
+        library.parent.mkdir(parents=True, exist_ok=True)
+        library.write_text("lua55")
+        for engine in ["lua55", "luajit"]:
+            kept = self.work / "libraries" / p / engine / library.name
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(engine)
+        (self.work / p / "phone.json").write_text(json.dumps(dict({
+            "unity": "6000.3.27f2", "editor": str(self.editor / "PlaybackEngines"), "luascript": {"lua55": True, "luajit": False},
+            "source": phone.source(), "libraries": "built here"}, **changes)))
+
+    def report(self, platform):
+        return (self.work / ("xlua-ng-phone-%s.txt" % platform)).read_text()
 
     def certificates(self, owners):
         text = ""
@@ -197,36 +225,89 @@ class PhoneTests(unittest.TestCase):
         self.assertIn(expected, text)
         self.assertEqual(1, text.count("PROBLEM: "), text)
 
-    def test_ios_builds_installs_and_reports_both_levels(self):
+    def test_ios_builds_installs_and_reports_each_app(self):
         text = self.phone("ios")
-        self.assertEqual(4, text.count("XLUA_PHONE_RESULT PASS: 1 passed, 0 failed"), text)
-        self.assertEqual(2, len(list((self.work / "results").glob("ios-*.txt"))))
+        self.assertEqual(3, text.count("XLUA_PHONE_RESULT PASS: 1 passed, 0 failed"), text)
+        self.assertTrue(text.endswith("\nSEND THIS FILE: %s\n" % (self.work / "xlua-ng-phone-ios.txt")), text)
         calls = (self.fake / "calls.txt").read_text()
         self.assertIn("DEVELOPMENT_TEAM=ABCDE12345", calls)
-        self.assertIn("org.xluang.phone.abcde12345.high", calls)
-        self.assertIn("org.xluang.phone.abcde12345.medium", calls)
+        for name in ["on", "off", "luajit"]:
+            self.assertIn("org.xluang.phone.abcde12345." + name, calls)
 
-    def test_android_builds_installs_and_reports_both_levels(self):
+    def test_android_builds_installs_and_reports_each_app(self):
         text = self.phone("android")
-        self.assertEqual(4, text.count("XLUA_PHONE_RESULT PASS: 1 passed, 0 failed"), text)
+        self.assertEqual(3, text.count("XLUA_PHONE_RESULT PASS: 1 passed, 0 failed"), text)
         self.assertIn("16 KB pages: PASS", text)
         self.assertIn("Android phone: Pixel_9, API 36", text)
+
+    def test_the_report(self):
+        self.phone("ios")
+        text = self.report("ios")
+        self.assertIn("Source: %s. Unity 6000.3.27f2." % phone.source(), text)
+        self.assertIn("Phone: Fake1,1, Fake OS 9, 16 KB pages\n", text)
+        table = text[text.index("SPEED."):].splitlines()
+        self.assertEqual("nanoseconds collector on collector off ratio LuaJIT ratio".split(), table[1].split())
+        self.assertEqual("mean of the game_ programs 20.0 40.0 2.00 10.0 0.50".split(), table[2].split())
+        self.assertEqual("static 10.0 20.0 2.00 5.0 0.50".split(), table[3].split())
+        self.assertIn("C# calls Lua with 2 numbers", table[4])
+        self.assertIn("collector off: FRAMES Lua, as usual: garbage 1.2 KB in a frame", text)
+        self.assertEqual(3, text.count("RUNNING Lua starts"), "the full text of each app")
+        self.assertIn("seen from ~", text)
+        for private in [str(self.root), "Test phone", "UDID-1", "ABCDE12345"]:
+            self.assertNotIn(private.lower(), text.lower())
+        self.assertEqual("~/a (left out) (mail address)", phone.scrub("/Users/someone/a Eve's phone eve@example.com", ["Eve's Phone"]))
+
+    def test_it_goes_on_where_it_stopped(self):
+        text = self.phone("android", code=2, unity="x.cs(1,1): error CS1002: ; expected at %s/x eve@example.com" % self.root)
+        self.assertIn("The Unity build failed", text)
+        self.assertIn("SEND THIS FILE", text)
+        report = self.report("android")
+        self.assertIn("PROBLEM: The Unity build failed", report)
+        self.assertIn("The log's last 40 lines:", report)
+        self.assertIn("error CS1002: ; expected at ~/x (mail address)", report)
+        self.assertIn("(no app has run)", report)
+        # Built, and then the phone refuses it: the second start builds only what is missing.
+        def builds():
+            return sum(json.loads(l)[0] == "Unity" for l in (self.fake / "calls.txt").read_text().splitlines())
+        before = builds()
+        self.problem("refused the app", "android", install="INSTALL_FAILED_USER_RESTRICTED")
+        self.assertEqual(before + 1, builds())
+        self.assertIn("Built already.", self.phone("android"))
+        self.assertEqual(before + 3, builds())
+        self.assertNotIn("PROBLEM", self.report("android"))
+        # All done: nothing is built or started again, unless asked.
+        self.assertEqual(3, self.phone("android").count("Already done"))
+        self.assertEqual(before + 3, builds())
+        self.assertEqual(3, self.report("android").count("RUNNING Lua starts"))
+        self.phone("android", "--again", "--app", "off")
+        self.assertEqual(before + 4, builds())
+
+    def test_other_sources_prepare_again(self):
+        self.project("android", source="older")
+        self.problem("cmake is missing", "android", "--unity", str(self.editor), path=str(self.bin))
+
+    def test_without_luajit_the_others_run(self):
+        self.project("android", luascript={"lua55": True})
+        text = self.phone("android")
+        self.assertIn("Left out: LuaJIT", text)
+        self.assertEqual(2, text.count("XLUA_PHONE_RESULT PASS"), text)
 
     def test_a_failed_check_ends_with_1(self):
         self.assertIn("FAIL Structs", self.phone("android", code=1, fail=True))
 
     def test_4k_aligned_library_fails(self):
-        self.assertIn("16 KB pages: FAIL", self.phone("android", "--stripping", "High", code=1, elf=elf(0x1000).hex()))
+        self.assertIn("16 KB pages: FAIL", self.phone("android", "--app", "on", code=1, elf=elf(0x1000).hex()))
+        self.assertIn("16 KB pages: FAIL", self.report("android"))
 
     def test_a_crash_starts_the_app_again(self):
         for platform in ["ios", "android"]:
             (self.fake / "starts").unlink(missing_ok=True)
-            text = self.phone(platform, "--stripping", "High", code=1, crash=True)
+            text = self.phone(platform, "--app", "on", code=1, crash=True)
             self.assertIn("The app ended during: Structs. Starting it again", text)
             self.assertIn("XLUA_PHONE_RESULT FAIL", text)
 
     def test_untrusted_developer_is_told_once_and_waits(self):
-        text = self.phone("ios", "--stripping", "High", untrusted=4)
+        text = self.phone("ios", "--app", "on", untrusted=4)
         self.assertEqual(1, text.count("VPN & Device Management"), text)
         self.assertIn("XLUA_PHONE_RESULT PASS", text)
 
@@ -246,7 +327,7 @@ class PhoneTests(unittest.TestCase):
         self.problem("error: something new", "ios", xcodebuild="note\nerror: something new\n")
         self.certificates([("Me", "ABCDE12345"), ("Firm", "FGHIJ67890")])
         self.problem("--team FGHIJ67890   Firm", "ios")
-        self.phone("ios", "--team", "FGHIJ67890", "--stripping", "High")
+        self.phone("ios", "--team", "FGHIJ67890", "--app", "on")
         (self.fake / "certificates.pem").write_text("")
         self.problem("No signing team found", "ios")
 
@@ -260,6 +341,7 @@ class PhoneTests(unittest.TestCase):
         self.problem("sudo xcode-select -s %s/Applications/Xcode-27.app" % self.root, "ios", xcode=tools, xcode_code=1)
         empty = self.root / "empty"
         empty.mkdir()
+        (empty / "git").symlink_to(shutil.which("git"))
         self.problem("Xcode is missing", "ios", path=str(empty))
 
     def test_android_problems(self):
@@ -280,7 +362,8 @@ class PhoneTests(unittest.TestCase):
         self.problem("open in another Unity", "android", unity="It looks like another Unity instance is running with this project open.")
         shutil.rmtree(self.editor / "PlaybackEngines/AndroidPlayer")
         self.problem("no Android Build Support", "android")
-        self.problem("Run first: phone.py prepare", "ios", "--work", str(self.root / "other"))
+        # Nothing prepared, and no phone.json that names the editor.
+        self.problem("No Unity editor found", "ios", "--work", str(self.root / "other"))
         (self.work / "blocked").write_text("")
         self.problem("Not a directory", "prepare", "--unity", str(self.editor), "--work", str(self.work / "blocked/x"), "--only", "ios", "--artifacts", str(self.fake))
         shutil.rmtree(self.editor / "Unity.app")
@@ -299,7 +382,7 @@ class PhoneTests(unittest.TestCase):
         self.assertFalse((self.work / "logs").exists())
         shutil.rmtree(self.editor / "PlaybackEngines/iOSSupport")
         self.problem("no iOS Build Support", "prepare", *hub)
-        self.problem("--only ios (or android)", "prepare", *hub)
+        self.problem("one platform only: phone.py ios (or android)", "prepare", *hub)
         old = self.root / "2020.3.1f1"
         (old / "Unity.app").mkdir(parents=True)
         self.problem("2021.3 or newer", "prepare", "--unity", str(old))
@@ -316,15 +399,17 @@ class PhoneTests(unittest.TestCase):
         text = self.phone("prepare", *self.artifacts(b"off"))
         self.assertIn("PREPARED", text)
         self.assertEqual(2, text.count("has no LuaScript"), text)
+        self.assertEqual(2, text.count("have no LuaJIT"), text)
         for p in ["ios", "android"]:
             assets = self.work / p / "Assets"
-            for name in ["PhoneTest.cs", "PhoneChecks.cs", "PhoneApi.cs", "PhoneBench.cs", "Editor/SmokeBuild.cs",
+            for name in ["PhoneTest.cs", "PhoneChecks.cs", "PhoneApi.cs", "PhoneBench.cs", "PhoneFrames.cs", "World.cs",
+                         "Resources/phone-normal.txt", "Resources/phone-careful.txt", "Resources/phone-games.txt", "Editor/SmokeBuild.cs",
                          "XLua/Src/Analyzers/XLua.SourceGenerator.dll", "XLua/Core/LuaScript.cs"]:
                 self.assertTrue((assets / name).is_file(), name)
             self.assertIn("XLUA_SMOKE_PHONE", (assets / "csc.rsp").read_text())
             self.assertIn("-define:XLUA_STRICT_ARGUMENTS\n", (assets / "csc.rsp").read_text())
             self.assertFalse((assets / "XluaSmoke.cs").exists())
-            self.assertFalse(json.loads((self.work / p / "phone.json").read_text())["luascript"])
+            self.assertFalse(json.loads((self.work / p / "phone.json").read_text())["luascript"]["lua55"])
             self.assertIn("com.unity.modules.imgui", (self.work / p / "Packages/manifest.json").read_text())
         self.assertTrue((self.work / "ios/Assets/Plugins/iOS/PhoneThermal.mm").is_file())
         # Prepared again, and never over a folder that is not its own.
@@ -343,11 +428,12 @@ class PhoneTests(unittest.TestCase):
         return found, text.strip().splitlines()[-1]
 
     def tools(self, *names):
-        """A PATH with these fake programs, and openssl, which every Mac has."""
+        """A PATH with these fake programs, and openssl and git, which every Mac with this repository has."""
         folder = self.root / "tools"
         folder.mkdir(exist_ok=True)
-        if not (folder / "openssl").exists():
-            (folder / "openssl").symlink_to(shutil.which("openssl"))
+        for name in ["openssl", "git"]:
+            if not (folder / name).exists():
+                (folder / name).symlink_to(shutil.which(name))
         for name in names:
             shutil.copy2(self.root / "program", folder / name)
         return str(folder)
@@ -401,7 +487,7 @@ class PhoneTests(unittest.TestCase):
         step("Android phone", "USB debugging, on", adb="")
         found, last = self.doctor(*work, path=path)
         self.assertEqual({"Unity licence"}, {n for n, (state, _) in found.items() if state == "LOOK"} - {"Disk"}, found)
-        self.assertIn("Next: phone.py prepare", last)
+        self.assertTrue(last.startswith("DOCTOR: nothing to fix"), last)
         licence = self.root / "Library/Unity/licenses/UnityEntitlementLicense.xml"
         licence.parent.mkdir(parents=True)
         licence.write_text("")
@@ -418,17 +504,16 @@ class PhoneTests(unittest.TestCase):
         found, last = self.doctor("--unity", str(self.editor), path=path)
         self.assertEqual(("OK", "Test phone"), found["iPhone"])
         self.assertEqual(("OK", "Pixel_9, API 36"), found["Android phone"])
-        self.assertIn("Next: phone.py ios and phone.py android", last)
+        self.assertTrue(last.startswith("DOCTOR: nothing to fix"), last)
         self.assertEqual(before, sorted(self.work.rglob("*")))
         calls = {" ".join(json.loads(l)[:4]).split(" --json-output")[0] for l in (self.fake / "calls.txt").read_text().splitlines()}
         self.assertEqual({"xcodebuild -version", "xcodebuild -checkFirstLaunchStatus", "xcodebuild -showsdks", "xcrun devicectl list devices",
                           "security find-certificate -a -c", "adb devices -l", "adb -s SERIAL1 shell"} | {"cmake --version", "dotnet --version"}, calls)
         found, last = self.doctor("--unity", str(self.editor), "--only", "android", path=path)
         self.assertNotIn("Xcode", found)
-        self.assertIn("Next: phone.py android", last)
 
     def test_dry_run_needs_nothing(self):
-        for command, line in [("prepare", "make_ios_lua55.sh"), ("ios", "devicectl device install app"), ("android", "monkey -p org.xluang.phone.high")]:
+        for command, line in [("prepare", "make_ios_lua55.sh"), ("ios", "devicectl device install app"), ("android", "make_android_luajit.sh"), ("android", "monkey -p org.xluang.phone.luajit")]:
             self.assertIn(line, self.phone(command, "--dry-run", path=str(self.root / "nowhere")))
 
 

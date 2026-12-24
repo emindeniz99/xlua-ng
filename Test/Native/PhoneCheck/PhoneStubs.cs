@@ -5,6 +5,8 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
+    namespace Scripting { public static class GarbageCollector { public static bool isIncremental { get { return false; } } } }
+
     public enum CameraClearFlags { SolidColor = 2 }
     public class Camera : Behaviour
     {

@@ -55,6 +55,11 @@ test -f "$asan_runtime" || { echo "$asan_name not found for $cc" >&2; exit 1; }
 # Mono turns SIGSEGV into NullReferenceException; leave those signals to it.
 export ASAN_OPTIONS="detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:abort_on_error=1"
 export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
+# For a collection Mono stops the other threads with a signal, also inside ASan's
+# malloc with its lock held. Mono 6.14 then calls malloc itself (SGen's sweep reads
+# the cgroup's memory limit) and waits for that lock for good. With coop, native
+# code is not stopped: it runs on and waits where it returns to C#.
+export MONO_THREADS_SUSPEND=coop
 # Clang's -fsanitize=undefined includes float-cast-overflow; GCC's does not, and
 # without it a GCC run misses out-of-range float to integer conversions.
 sanitizers=address,undefined
