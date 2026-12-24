@@ -109,11 +109,13 @@ FRAGMENTS = {
     "luaenv.DoString(@\"": ("statements", ENV, None),
 }
 
-# Types of the samples to run, by guide: (type, methods, what they must print).
+# Types of the samples to run, by guide: (type, methods, what they must print[, a line of the guide's Lua block whose
+# text the methods get]).
 RUN_CS = {
     "README.md": [("HelloLua", "Start,OnDestroy", ["hello from Lua", "32"]),
                   ("RewardRules", "Reward", ["=> 120"])],
     "docs/QUICKSTART_ZH.md": [("HelloLua", "Start,OnDestroy", ["hello from Lua", "32"])],
+    "docs/EXAMPLES.md": [("Level", "Play", ["10 shots, 15 coins"], "local wave, coins = {}, 0")],
     "General/README.md": [("XLuaTest", "Main", ["hello world"])],
     "Assets/XLua/Doc/LuaScript.md": [("RewardRules", "Start,OnDestroy", ["reward 120"])],
 }
@@ -126,6 +128,8 @@ HOTFIX = "needs an injected assembly (hotfix_check.py)"
 RUN_LUA = {
     "local Bag = {VERSION = 2}": ("", []),  # Test/UnitTest runs it with values (CaseStringPackVersionedMessage)
     "local f = template.compile([[": ("", []),
+    "local wave, coins = {}, 0":
+        ("", ["10 shots, 15 coins"], "start(3) while shoot({Shots = 10, Fire = function() return 7 end}) do end"),
     "go:GetButton().onClick:AddListener(function()":
         ("go = CS.UnityEngine.GameObject('button') go:AddComponent(typeof(CS.UnityEngine.UI.Button))", [],
          "go:GetButton().onClick:RemoveAllListeners()"),
@@ -330,12 +334,21 @@ for n, b in enumerate(csharp):
 for key in set(FRAGMENTS) - used:
     problems.append("FRAGMENTS has an entry without a block: %r" % key)
 for file, runs in RUN_CS.items():
-    for type_name, methods, prints in runs:
+    for type_name, methods, prints, *lua_line in runs:
         if (file, type_name) not in type_names:
             problems.append("RUN_CS: %s declares no type %s" % (file, type_name))
             continue
         label = "%s:%s" % (file, type_name)
-        plan.append("cs\t%s\t%s\t%s" % (label, type_names[(file, type_name)], methods))
+        text = ""
+        if lua_line:
+            chunk = [b for b in lua if b.file == file and lua_line[0] in b.lines]
+            if not chunk:
+                problems.append("RUN_CS: %s has no lua block with the line %r" % (file, lua_line[0]))
+                continue
+            path = samples / (type_name + ".argument.lua")
+            path.write_text(chunk[0].code, encoding="utf-8")
+            text = "\t%s" % path
+        plan.append("cs\t%s\t%s\t%s%s" % (label, type_names[(file, type_name)], methods, text))
         expected[label] = prints
 
 # ---- Lua ----
