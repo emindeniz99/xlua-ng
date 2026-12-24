@@ -1469,6 +1469,12 @@ python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.
     --main Test/Native/StructMaths/Maths.cs
 ```
 
+`Test/Native/struct_maths_samples.py --plugin <libxlua> --output <dir>` checks the
+samples in `xlua.c` that decide whether C# keeps an operation: C functions stand in for
+C#'s, compiled with and without fused multiplications and additions, and as a model
+that fuses every set of products in turn. It needs GCC or Clang, and on x64 a CPU with
+FMA. Run it after any change to `maths_samples`.
+
 ## Lua's official test suites
 
 `Test/Native/lua_tests.py` runs the test suites from <https://www.lua.org/tests/>

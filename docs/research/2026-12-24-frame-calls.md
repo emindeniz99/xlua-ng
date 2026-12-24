@@ -81,18 +81,25 @@ about as exact as its alignment allows.
   `CMakeLists.txt` sets for this file, GCC makes none; Clang makes none by default
   [C]. These objects were compiled and disassembled, not run.
 - It is also checked where it runs: at the first use of an operation in a state,
-  C# and `xlua.c` calculate nine samples. If one bit differs, C# keeps the
-  operation. This would catch another formula in another version of Unity. Nine
-  samples cannot prove equality; the run above is the stronger evidence.
+  C# and `xlua.c` calculate 14 samples. If one bit differs, C# keeps the
+  operation. This would catch another formula in another version of Unity. Samples
+  cannot prove equality; the run above is the stronger evidence.
+- The first nine samples were too weak for fused C#: most fused products round to the
+  same float. With `-ffp-contract=fast`, which Unity does not set but a project can,
+  operations passed them, stayed in `xlua.c` and differed from C# in the last bits.
+  In a model that fuses each set of products in turn, 18 of the 19 operations that
+  add products let some set pass [C]. Six samples found by a search took the place of
+  one: no set passes for any operation. For `Quaternion * Vector3` with its 27
+  products all 2^27 sets were tried once [C];
+  [struct_maths_samples.py](../../Test/Native/struct_maths_samples.py) repeats
+  200,000 of them and all sets of the others.
+- The same script compiles Unity's formulas with `-ffp-contract=fast`. GCC 13 fuses in
+  all 19 operations, and `xlua.c` refuses all 19, on x64 and on ARM64 under qemu [C].
+  Clang with its vectors leaves 6 at `-O2` and 1 at `-O3` unfused on x64. Those give
+  the same bits for a million numbers, and rightly stay in `xlua.c` [C].
 - **On ARM64 `Maths.cs` gives the same bits** [C]: IL2CPP code of 6000.0.85f1 under
   qemu, and `xlua.c` takes every operation. The next section says why Android's C# is
   not fused.
-- **The samples do not find every fused operation** [C]. With C# compiled with
-  `-ffp-contract=fast`, which Unity does not do, they turn 13 entries away, but
-  `Vector3.Cross`, `Vector2.Distance`, `Vector2`'s `magnitude` and `sqrMagnitude`,
-  and `Quaternion`'s `*` and `==` pass all nine and then differ from C# in the
-  last bits for other numbers. More samples would be needed for a project that sets
-  that flag, or `-ffast-math`, itself.
 
 ## Is Unity's C# fused on phones?
 
@@ -114,7 +121,8 @@ iOS is open [U]. il2cpp does not build for it on Linux. No assembly of its build
 tools but `Bee.Toolchain.GNU.dll` names the setting, so there is probably no flag
 either, and `on` would find nothing there too. The phone test says it: its check
 `Vector maths` counts the operations that `xlua.c` took, 42 of 42 as IL2CPP code on
-x64 and ARM64, and 29 of 42 with C# compiled with `fast` [C].
+x64 and ARM64. With C# compiled with `fast` it was 29 with the first nine samples; with
+the 14 of today it was not measured again [C].
 
 ## What cannot be halved without new rules
 
