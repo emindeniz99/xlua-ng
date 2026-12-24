@@ -67,7 +67,10 @@ lib.lua_settop.argtypes = [P, C.c_int]
 lib.lua_close.argtypes = [P]
 lib.xlua_pushstruct.argtypes = [P, C.c_uint, C.c_int]
 lib.xlua_pushstruct.restype = P
-CSFunction = C.CFUNCTYPE(C.c_int, P)
+# A lua_CFunction returns an int, but LuaJIT's VM reads the whole register (vm_x64.dasc, BC_FUNCC), and
+# ctypes on Windows leaves garbage in its upper half: "access violation reading 0xFFFFFFFFFFFFFFFF".
+# A compiler writes the whole register when it returns a small number, so only callbacks need this.
+CSFunction = C.CFUNCTYPE(C.c_int64, P)
 for name, args, res in [("lua_gettop", [P], C.c_int), ("lua_pushnil", [P], None),
                         ("lua_pushboolean", [P, C.c_int], None), ("lua_pushlightuserdata", [P, P], None),
                         ("lua_pushstring", [P, C.c_char_p], P), ("lua_pushnumber", [P, C.c_double], None),
