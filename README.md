@@ -125,7 +125,7 @@ public class HelloLua : MonoBehaviour
 
     void Update()
     {
-        luaEnv.Tick();   // releases C# objects that Lua no longer uses, and the reverse
+        luaEnv.Tick();   // lets go of the Lua values that C# no longer uses
     }
 
     void OnDestroy()
