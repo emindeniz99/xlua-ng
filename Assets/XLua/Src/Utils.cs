@@ -298,7 +298,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -320,7 +320,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -345,7 +345,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -377,7 +377,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -515,11 +515,11 @@ namespace XLua
 					// As generated code reports a C# exception.
 					catch (TargetInvocationException e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				}
 
@@ -571,11 +571,11 @@ namespace XLua
 					}
 					catch (TargetInvocationException e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				}
 
@@ -1475,7 +1475,7 @@ namespace XLua
 			}
 			catch (Exception e)
 			{
-				return LuaAPI.luaL_error(L, "c# exception in LazyReflectionCall:" + e);
+				return LuaAPI.luaL_error(L, "c# exception in LazyReflectionCall:" + XLua.Binding.BindingApi.ExceptionText(e));
 			}
 		}
 
@@ -1816,7 +1816,7 @@ namespace XLua
 				}
 				catch (Exception e)
 				{
-					return LuaAPI.luaL_error(LL, "c# exception:" + e);
+					return LuaAPI.luaL_error(LL, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 				}
 			});
 			LuaAPI.lua_rawset(L, -3);
@@ -1831,7 +1831,7 @@ namespace XLua
 				}
 				catch (Exception e)
 				{
-					return LuaAPI.luaL_error(LL, "c# exception:" + e);
+					return LuaAPI.luaL_error(LL, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 				}
 			});
 			LuaAPI.lua_rawset(L, -3);

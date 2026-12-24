@@ -1346,6 +1346,7 @@ namespace XLua
         private static readonly MethodInfo BindingApi_InvalidOperatorArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidOperatorArguments");
         private static readonly MethodInfo BindingApi_InvalidArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidArguments");
         private static readonly MethodInfo BindingApi_InstanceException = typeof(XLua.Binding.BindingApi).GetMethod("InstanceException");
+        private static readonly MethodInfo BindingApi_ExceptionText = typeof(XLua.Binding.BindingApi).GetMethod("ExceptionText", new Type[] { typeof(Exception) });
         private static readonly MethodInfo BindingApi_HandlerExpected = typeof(XLua.Binding.BindingApi).GetMethod("HandlerExpected");
         private static readonly MethodInfo BindingApi_NumberCheck = typeof(XLua.Binding.BindingApi).GetMethod("NumberCheck");
         private static readonly MethodInfo BindingApi_CheckedArgScore = typeof(XLua.Binding.BindingApi).GetMethod("CheckedArgScore",
@@ -1414,6 +1415,7 @@ namespace XLua
             {
                 il.Emit(OpCodes.Ldstr, "c# exception:");
                 il.Emit(OpCodes.Ldloc, ex);
+                il.Emit(OpCodes.Call, BindingApi_ExceptionText);
                 il.Emit(OpCodes.Call, String_Concat);
                 il.Emit(OpCodes.Call, LuaAPI_luaL_error);
             }
