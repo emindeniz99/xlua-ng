@@ -57,6 +57,7 @@ net = sorted(sorted(sdk.glob("packs/Microsoft.NETCore.App.Ref/*/ref/net*"))[-1].
 UNITY = ["UNITY_5_3_OR_NEWER", "UNITY_2018_3_OR_NEWER", "UNITY_2019_1_OR_NEWER", "UNITY_2020_1_OR_NEWER", "UNITY_2021_1_OR_NEWER",
          "UNITY_2021_3_OR_NEWER", "NET_STANDARD", "NET_STANDARD_2_1"]
 SCRIPT = ["XLUA_LUASCRIPT"]
+STRICT = ["XLUA_STRICT_ARGUMENTS"]   # as MobileSmoke/prepare.py
 
 
 def run(cmd, cwd=REPO, env=environment):
@@ -91,7 +92,7 @@ def compile_app(work, engine, defines, extra_sources, options):
     work.mkdir(parents=True)
     core, xlua, app = work / "XLua.Core.dll", work / "XLua.dll", work / "Assembly-CSharp.dll"
     compile_cs(core, runtime_sources("Assets/XLua/Core"), engine, defines, ["-target:library", "-unsafe", "-warn:0"])
-    compile_cs(xlua, runtime_sources("Assets/XLua/Src"), engine + [core], defines, ["-target:library", "-unsafe", "-warn:0"])
+    compile_cs(xlua, runtime_sources("Assets/XLua/Src"), engine + [core], defines + STRICT, ["-target:library", "-unsafe", "-warn:0"])
     # A warning in the phone test is an error, but not the generator's XLSG010, which PhoneHidden asks for.
     compile_cs(app, sorted((REPO / "Test/MobileSmoke/Phone").glob("*.cs")) + extra_sources, engine + [core, xlua], defines,
                options + ["-warnaserror+", "-warnaserror-:XLSG010"])

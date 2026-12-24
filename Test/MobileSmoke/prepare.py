@@ -149,7 +149,7 @@ elif args.package:
     dependencies[make_upm_package.DEFAULT_NAME] = "file:../LocalPackages/" + tgz.name
 (output / "Packages/manifest.json").write_text(json.dumps({"dependencies": dependencies}) + "\n")
 (output / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: " + args.unity_version + "\n")
-(output / "Assets/csc.rsp").write_text("-unsafe\n" +
+(output / "Assets/csc.rsp").write_text("-unsafe\n-define:XLUA_STRICT_ARGUMENTS\n" +   # as the quick start
     ("-define:XLUA_SMOKE_LUA53\n" if args.lua_version == "5.3" else
      "-define:XLUA_SMOKE_LUA55\n" if args.lua_version == "5.5" else "") +
     ("-define:XLUA_SMOKE_PHONE\n" if args.phone else "-define:XLUA_SMOKE_SOURCE_GEN\n" if args.source_gen else "") +
