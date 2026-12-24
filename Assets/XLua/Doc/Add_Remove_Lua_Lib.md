@@ -70,42 +70,47 @@ Preparations
 
 Each C extension library on Lua will provide a function, luaopen_xxx, where xxx is the name of the dynamic library. For example, the function for the Lua-RapidJSON library is luaopen_rapidjson. Such functions are automatically called by the Lua virtual machine when loading the dynamic library. In the mobile platform, we cannot load the dynamic library due to iOS restrictions. They are compiled directly into the process instead.
 
-For this purpose, xLua provides an API to replace this feature (LuaEnv's member methods):
-
-```csharp
-public void AddBuildin(string name, LuaCSFunction initer)
-```
+For this purpose, xLua provides an API to replace this feature, a method of LuaEnv: `public void AddBuildin(string name, LuaCSFunction initer)`.
 
 Parameters:
 
-- `Name`: name of the buildin module, a parameter entered during require.
+- `name`: name of the buildin module, a parameter entered during require.
 - `initer`: the initialization function. Its prototype is `public delegate int lua_CSFunction(IntPtr L)`. This must be a static function and be modified with the property `MonoPInvokeCallbackAttribute`. This API will check these two conditions.
 
 We use calling luaopen_rapidjson to show how to use it.
 
-Extend the LuaDLL.Lua type, export luaopen_rapidjson to C# via pinvoke, and then write a static function that satisfies the definition of lua_CSFunction. You can write initialization work in it, such as calling luaopen_rapidjson. Here is the complete code:
+Import luaopen_rapidjson with P/Invoke in a class of your own, and write a static function next to it that satisfies the definition of lua_CSFunction. You can write initialization work in it, such as calling luaopen_rapidjson. Here is the complete code (upstream's tutorial extended `partial class XLua.LuaDLL.Lua` instead; that class is in the `XLua.Core` assembly now, and a script in another assembly cannot extend it):
 
 ```csharp
-namespace XLua.LuaDLL
-{
-public partial class Lua
-{
-[DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-public static extern int luaopen_rapidjson(System.IntPtr L);
+using System;
+using System.Runtime.InteropServices;
+using XLua;
+using XLua.LuaDLL;
 
-[MonoPInvokeCallback(typeof(LuaDLL.lua_CSFunction))]
-public static int LoadRapidJson(System.IntPtr L)
+public static class RapidJson
 {
-return luaopen_rapidjson(L);
-}
-}
+    // The library that holds the function: the xLua plugin, or the player itself where plugins are static.
+#if (UNITY_IOS || UNITY_TVOS || UNITY_WEBGL || UNITY_SWITCH) && !UNITY_EDITOR
+    const string Library = "__Internal";
+#else
+    const string Library = "xlua";
+#endif
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    static extern int luaopen_rapidjson(IntPtr L);
+
+    [MonoPInvokeCallback(typeof(lua_CSFunction))]
+    public static int Load(IntPtr L)
+    {
+        return luaopen_rapidjson(L);
+    }
 }
 ```
 
 Then call AddBuildin:
 
 ```csharp
-luaenv.AddBuildin("rapidjson", XLua.LuaDLL.Lua.LoadRapidJson);
+luaenv.AddBuildin("rapidjson", RapidJson.Load);
 ```
 
 A module in `package.preload` is found before the built-in libraries, so a name that the native library already registers there (`socket`, `socket.core`, `mime`, `mime.core`) cannot be replaced with `AddBuildin`; build without that module, or set `package.preload[name] = nil` first.

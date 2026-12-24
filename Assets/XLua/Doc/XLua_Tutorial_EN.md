@@ -8,7 +8,7 @@
 For example:
 
    ```csharp
-   luaenv.DoString("print('hello world')")
+   luaenv.DoString("print('hello world')");
    ```
 
    See the full code in the XLua\Tutorial\LoadLuaScript\ByString directory.
@@ -20,7 +20,7 @@ For example:
    Use Lua's require function.
 
    ```csharp
-   DoString("require 'byfile'")
+   luaenv.DoString("require 'byfile'");
    ```
 
    See the full code in the XLua\Tutorial\LoadLuaScript\ByFile directory.
@@ -34,11 +34,10 @@ In addition to native loaders, xLua also adds loaders loaded from the Resource. 
 
 3. Customized loaders
 
-   It’s simple to customize loaders on xLua. Only one interface is involved:
+   It’s simple to customize loaders on xLua. `LuaEnv` has a method `AddLoader(CustomLoader loader)`, and a loader is this delegate (`LuaEnv.CustomLoader`):
 
    ```csharp
    public delegate byte[] CustomLoader(ref string filepath);
-   public void LuaEnv.AddLoader(CustomLoader loader)
    ```
 
    With the AddLoader, you can register a callback. Its parameter is a string. When calling require in the Lua code, the parameter will be transparently transferred to the callback, which can load the specified files based on this parameter. If debugging support is required, you need to modify the filepath to a real path and transfer it. The returned value of this callback is a byte array. Null means the loader is not found. Otherwise, the content of the Lua file is returned.
@@ -56,9 +55,9 @@ The examples mentioned in this chapter can be found in the XLua\Tutorial\CSharpC
 Access LuaEnv.Global, which provides a template Get method. You can specify the type returned.
 
    ```csharp
-   luaenv.Global.Get<int>("a")
-   luaenv.Global.Get<string>("b")
-   luaenv.Global.Get<bool>("c")
+   int a = luaenv.Global.Get<int>("a");
+   string b = luaenv.Global.Get<string>("b");
+   bool c = luaenv.Global.Get<bool>("c");
    ```
 
 2. Access a global table
@@ -149,7 +148,7 @@ local newGameObj2 = CS.UnityEngine.GameObject('helloworld')
 ##### Read static properties
 
 ```lua
-CS.UnityEngine.Time.deltaTime
+print(CS.UnityEngine.Time.deltaTime)
 ```
 
 ##### Write static properties
@@ -176,7 +175,7 @@ GameObject.Find('helloworld')
 ##### Read member properties
 
 ```lua
-testobj.DMF
+print(testobj.DMF)
 ```
 
 ##### Write member properties
@@ -229,7 +228,7 @@ This is the same as when C# calls a function with a default value. If the given 
 For the following C# parameter:
 
 ```csharp
-void VariableParamsFunc(int a, params string[] strs)
+public void VariableParamsFunc(int a, params string[] strs) { }
 ```
 
 You can call it in Lua this way:
@@ -327,20 +326,20 @@ The definition of B structure (type also supported) on C# is as follows:
 ```csharp
 public struct A
 {
-public int a;
+    public int a;
 }
 
 public struct B
 {
-public A b;
-public double c;
+    public A b;
+    public double c;
 }
 ```
 
 A type has this member function:
 
 ```csharp
-void Foo(B b)
+public void Foo(B b) { }
 ```
 
 Lua can call it in this way:
@@ -354,7 +353,7 @@ obj:Foo({b = {a = 100}, c = 200})
 For example, you can get the type information of the UnityEngine.ParticleSystem type this way:
 
 ```lua
-typeof(CS.UnityEngine.ParticleSystem)
+print(typeof(CS.UnityEngine.ParticleSystem))
 ```
 
 ##### "Strong" conversion
@@ -362,8 +361,8 @@ typeof(CS.UnityEngine.ParticleSystem)
 Lua is dynamically typed, so it does not use C#-style static casts. However, there's something similar: tell xLua to call an object with the specified generated code. Under what circumstances will it be used? The answer is that, sometimes third-party libraries expose an interface or an abstract type. The implementation type is hidden, so we cannot generate code for the implementation type. This implementation type will be identified by xLua as the ungenerated code and accessed via reflection. Frequently calling it will affect performance significantly. We can add this interface or abstract type to the generated code, and then specify using the generated code to access objects:
 
 ```lua
-cast(calc, typeof(CS.Tutorial.Calc))
+cast(calc, typeof(CS.Tutorial.ICalc))
 ```
 
-The above example specifies using the generated code of CS.Tutorial.Calc to access the calc object.
+The above example specifies using the generated code of CS.Tutorial.ICalc to access the calc object.
 

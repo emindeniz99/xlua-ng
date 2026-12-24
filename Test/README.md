@@ -1213,6 +1213,55 @@ The tests do not run in the Linux container: its Mono declares
 `ReadOnlySpan<T>`'s `ref readonly` members without the `modreq` that the
 macOS build has, which Roslyn refuses.
 
+## Code samples in the guides
+
+`Test/Native/doc_samples.py` compiles every C# and Lua block of the README, the
+guides (`Assets/XLua/Doc`, `docs/*.md`), `General/README.md` and
+`build/README.md`, and runs those that can run:
+
+```sh
+cmake -S build -B BUILD -DCMAKE_BUILD_TYPE=Release -DLUA_VERSION=5.5.1 -DXLUA_LUASCRIPT=ON
+cmake --build BUILD
+python3 Test/Native/doc_samples.py --plugin BUILD/libxlua.so --output DIR
+```
+
+It needs the .NET SDK and no Mono. xLua is compiled as in a Unity player (no
+`XLUA_GENERAL`, no `UNITY_EDITOR`) against the UnityEngine stubs of
+`Test/Native/DocSamples`, and the samples in an assembly of their own with the
+source generator, as a project's `Assembly-CSharp`. So the run also covers the
+code that `XLUA_GENERAL` leaves out, on CoreCLR. A shell block's scripts must exist and must know the
+options the block gives them.
+
+A fragment, a block that runs and a Lua block that only compiles each have an
+entry in the script's tables; a new block without one, or an entry without its
+block, fails the run. `--unity-engine DIR --netstandard DIR` also compiles the
+C# against real UnityEngine assemblies, which checks the stubs.
+
+2026-12-24, Linux x64, .NET SDK 10.0.401: 56 C# samples (21 run), 53 Lua
+samples (41 run) and 24 shell blocks pass, and the C# compiles against the
+UnityEngine assemblies of Unity 2021.3.33 too. Not covered: the `#if
+UNITY_2023_1_OR_NEWER` lines, and the Lua blocks that need an injected
+assembly (hotfix).
+
+## xLua compiled as Unity compiles it, without Unity
+
+The managed suite defines `XLUA_GENERAL`, which leaves Unity's code out, and
+the editor suite needs an editor. `Test/Native/unity_path_check.py` compiles
+xLua without that define against the UnityEngine stubs of
+`Test/Native/DocSamples`, as a player, as the Editor and as the Editor without
+the source generator, and runs `UnityPath.cs` on .NET and on Mono:
+
+```sh
+python3 Test/Native/unity_path_check.py --plugin BUILD/libxlua.so --output DIR
+```
+
+It covers Type objects, overloads, events, delegates, interfaces and a second
+`LuaEnv`. Before the fixes of 2026-12-24 the .NET builds threw in the first
+`LuaEnv` ("Can not find System.MonoType") and the Mono builds failed on
+`typeof(T):GetField(name)`. All eight builds (with a minimal player since then) pass on Linux x64 with .NET 10.0.401
+and Mono 6.8. It is no replacement for a Unity editor: no engine, no IL2CPP,
+and .NET instead of Unity's own CoreCLR.
+
 ## Lua's official test suites
 
 `Test/Native/lua_tests.py` runs the test suites from <https://www.lua.org/tests/>

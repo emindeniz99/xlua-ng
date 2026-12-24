@@ -10,6 +10,7 @@ copyright notices, and license obligations remain in force.
 | --- | --- |
 | Getting started | [Repository README](../README.md) |
 | Migrating from xLua | [Behaviour changes](MIGRATING.md) |
+| 中文 | [快速入门与迁移 (quick start and migration)](QUICKSTART_ZH.md) |
 | Tutorial | [Tutorial](../Assets/XLua/Doc/XLua_Tutorial_EN.md) |
 | Configuration | [Configuration](../Assets/XLua/Doc/Configure_EN.md) |
 | Converting upstream configuration lists | [Converting configuration lists](../Assets/XLua/Doc/Migrating_Configuration.md) |
@@ -36,8 +37,8 @@ and [test coverage](../Test/README.md) for the fork's tested behavior.
 
 ## Design and research
 
-Design decisions that are not implemented yet live in [design](design/), for
-example [presets, size flags and the core preset](design/presets.md),
+Design decisions, each with what of it is implemented, live in [design](design/),
+for example [presets, size flags and the core preset](design/presets.md),
 [source-generated bindings](design/source-generator.md),
 [the core preset's `LuaScript` API](design/core-luascript.md), and every
 action item from the research in [the backlog](design/backlog.md). The
@@ -52,7 +53,9 @@ generation, platform levels and TDR. Size measurements are in
 - Translate all useful Chinese-only documentation into English before removing the original Chinese documentation files.
 - Translate Chinese code comments into clear, technically accurate English.
 - Remove redundant Chinese translations after verifying that no unique technical information is lost.
-- Do not maintain synchronized multilingual documentation.
+- Do not maintain synchronized multilingual documentation. The one exception is
+  the short [Chinese quick start and migration page](QUICKSTART_ZH.md): it says
+  only what the English pages say and links to them for everything else.
 - Accept contributions from developers of all nationalities. English is preferred for issues and pull requests.
 - Preserve all copyright notices, license texts, attribution, and required third-party notices.
 - Do not remove or modify Chinese string literals, test fixtures, identifiers, or other functional content merely because of their language.
@@ -64,8 +67,8 @@ generation, platform levels and TDR. Size measurements are in
 The maintained English guides consolidate the useful textual content of the
 upstream Chinese and English Markdown, website sources, and extracted Word
 documents. Historical screenshots and embedded objects remain accessible in
-Git history. We do not keep or synchronize a second documentation language in
-the current tree.
+Git history. Apart from the Chinese quick start above, we do not keep or
+synchronize a second documentation language in the current tree.
 
 - [Tencent/xLua](https://github.com/Tencent/xLua)
 - [Original upstream documentation](https://github.com/Tencent/xLua/tree/master/Assets/XLua/Doc)

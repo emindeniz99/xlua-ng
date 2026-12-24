@@ -115,8 +115,9 @@ Each item says what is left and where the runs that passed are recorded.
   timings, no IL2CPP player and no size of its per-type instantiations yet
   ([backlog.md](docs/design/backlog.md)).
 - **Windows ARM64**: load `Plugins/arm64/xlua.dll` in a Unity 2023.1+ Windows
-  ARM64 player (and the Windows on Arm Editor), and run the `windows-arm64`
-  job of `build.yml` once. `native-build.yml` built the Lua 5.3.6, 5.4.9,
+  ARM64 player (and the Windows on Arm Editor). The `windows-arm64` job of
+  `build.yml` passes (run 51484642732 on `main`, 2026-12-24).
+  `native-build.yml` built the Lua 5.3.6, 5.4.9,
   5.5.1 and LuaJIT plugins on `windows-11-arm` and passed the native checks on
   2026-10-17 (run 39059626940); no Unity process has loaded them yet.
 - **Windows hosts** (`windows-host.yml`, since 2026-10-28): the managed suite
@@ -128,16 +129,17 @@ Each item says what is left and where the runs that passed are recorded.
   Framework and fixed `luaL_newmetatable`'s ANSI import and `xlua_gl` on
   LuaJIT without GC64. The owner then dropped that mode (question 2, option
   c): every 64-bit LuaJIT is GC64, `make_win64_luajit.bat` included, and
-  `xlua_gl` reads `G(L)` again. Left: owner questions 1 and 3 in
-  windows-host.md (the `[CSharpCallLua]` scan and dynamic assemblies,
-  `NATIVE_LUA_PUSHSTRING`); the source generator passes, .NET (Core)
-  and the console code page of #1179 on Windows; and a `gh workflow run` of
-  the workflow from `main` (until the merge it ran from pushes to
-  `ci/windows-host`).
+  `xlua_gl` reads `G(L)` again. Its questions 1 and 3 (the
+  `[CSharpCallLua]` scan and dynamic assemblies, `NATIVE_LUA_PUSHSTRING`)
+  were decided and done the same day. The workflow also runs on pushes to
+  `main` and passes there (run 51513480426, 2026-12-24). Left: the source
+  generator passes, .NET (Core) and the console code page of #1179 on
+  Windows.
 
 ## Upcoming Unity versions
 
-Checked 2026-10-16, 6000.0 on 2026-10-18. Every local editor (2021.3,
+Checked 2026-10-16, 6000.0 on 2026-10-18, 6.7 LTS on 2026-12-24 (Unity's
+pages only; the editor is not installed). Every local editor (2021.3,
 2022.3, 6000.0, 6000.3, 6000.6) compiles scripts with `-langversion:9.0`;
 2021.3 to 6000.3 ship Roslyn 4.3.1 on macOS (C# 10 at most through
 `csc.rsp`), 6000.6 ships Roslyn 4.10.0 (C# 12). Unity 2021.3.45f2 for Windows
@@ -161,15 +163,31 @@ and Linux ships Roslyn 3.9.0, which cannot load the source generator (found
     `Test/Examples/prepare.py` and the others) from 6000.3.21f1; both old
     6.3 editors are removed. Most size and phone measurements so far used
     6000.3.21f1, so the next measurement rebuilds its baseline too.
-  - When 6.7 LTS ships, it replaces 6000.6 (it is then both the newest LTS
-    and the newest release).
+  - 6.7 LTS is to replace 6000.6, locally and in CI (it is both the newest
+    LTS and the newest release since 2026-12-09). Not done yet.
   - The 6.x editors share one Android SDK, NDK r27c and OpenJDK 17
     (`/Volumes/T7Data/Unity/Shared/Android-6000`); 2021.3 and 2022.3 bundle
     other NDK and JDK versions.
-- Unity 6.7 LTS (not released yet; Mono, C# 9 by default): add it to
-  `unity-matrix.yml` and the local editor runs when it ships, and note the
-  Roslyn version it bundles. Try its experimental CoreCLR player and the
-  experimental IL2CPP iOS player with the Unity smoke test.
+- **Unity 6.7 LTS: xLua-NG has not been tested with it.** It was released on
+  2026-12-09 as
+  [6000.7.0f1](https://unity.com/releases/editor/whats-new/6000.7.0f1).
+  Unity's documentation for 6000.7 says:
+  - [C# 9.0](https://docs.unity.com/en-us/engine/6000.7/manual/programming-environment/overview-of-dot-net-in-unity/csharp-compiler)
+    is the language version. The Roslyn version is not given; the page on
+    [analyzers](https://docs.unity.com/en-us/engine/6000.7/manual/programming-environment/script-compilation/roslyn-analyzers/create-roslyn-analyzer)
+    asks for `Microsoft.CodeAnalysis.CSharp` 4.3.
+  - Mono and IL2CPP stay.
+    [CoreCLR](https://docs.unity.com/en-us/engine/6000.7/manual/programming-environment/scripting-backends/coreclr)
+    is a third, experimental scripting back end for macOS, Windows and Linux
+    players.
+  - [Players](https://docs.unity.com/en-us/engine/6000.7/manual/get-started/install-and-upgrade/getting-started-installing-unity/system-requirements)
+    need Android 8.0 (API 26), iOS 16 or macOS 12. xLua's plugins ask for
+    API 23, iOS 15.0 and macOS 12.0, so they allow that.
+
+  Left: install it, add it to `unity-matrix.yml` and the local editor runs,
+  and note the Roslyn version it bundles. Try the experimental CoreCLR
+  player, and the experimental IL2CPP iOS player on .NET 10's class library,
+  with the Unity smoke test.
 - Unity 7.0 (CoreCLR, .NET 10, C# 14 planned): check Reflection.Emit in the
   CoreCLR editor and players, native callbacks (`MonoPInvokeCallback`, and
   whether function pointers or `UnmanagedCallersOnly` are needed), the
@@ -209,10 +227,11 @@ The P1 items from the [UPSTREAM.md](UPSTREAM.md) sweep are fixed. Left over:
   under "Unity CI" above.
 - Bridge hardening: every item of
   [bridge-audit.md](docs/research/bridge-audit.md#summary) is done or has a
-  design. Left are owner decisions, listed in
-  [backlog.md](docs/design/backlog.md#correctness-and-security): whether the
-  three checks become unconditional, read-only class tables and the enum
-  cache in class tables. The type allowlist is not planned for now (owner,
+  design. The three checks follow the build type (owner, 2026-10-19) and the
+  enum cache left the class tables (2026-10-18). Left is one owner decision,
+  read-only class tables
+  ([bridge-hardening.md](docs/design/bridge-hardening.md),
+  section C). The type allowlist is not planned for now (owner,
   2026-10-18).
 - The P2 rows of UPSTREAM.md that are not closed:
   [#741](https://github.com/Tencent/xLua/issues/741) (fixed, needs a WebGL
@@ -252,7 +271,8 @@ The P1 items from the [UPSTREAM.md](UPSTREAM.md) sweep are fixed. Left over:
 
 ## Before the first release
 
-The repository is public since 2026-10-19: the CI triggers are back, CodeQL
+The repository is public since 2026-10-19: the CI triggers are back (except
+those of `unity-matrix.yml`, "Unity CI" above), CodeQL
 uploads to code scanning, `main` and `v*` tags are protected by rulesets, and
 secret scanning, push protection and private vulnerability reporting are on
 (`.github/CI.md`). Left before a first release, which the owner decides:
@@ -273,7 +293,7 @@ secret scanning, push protection and private vulnerability reporting are on
   [release.md](docs/design/release.md). The package from a local tarball
   passed the editor suite on 2021.3.45f2 and 6000.3.21f1 and an IL2CPP
   Android player on the emulator (`Test/README.md`, "UPM package layout").
-  Left: another dry run (pull requests #13 to #24 came after the first), its
+  Left: another dry run (pull requests #13 to #28 came after the first), its
   package opened in Unity (release.md, step 5), then the owner's version bump
   and release run. The release notes are the first section of
   [CHANGELOG.md](CHANGELOG.md).

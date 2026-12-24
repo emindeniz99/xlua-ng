@@ -95,7 +95,7 @@ The historical UWP instructions require the **Universal Windows Platform develop
 
 ## How do I fix "please install the Tools"?
 
-Place the `Tools` directory alongside `Assets`, at the Unity project root. The original English translation incorrectly said not to do this. The distribution and repository include `Tools`.
+Hotfix injection needs `Tools/XLuaHotfixInject.exe` in a `Tools` directory next to `Assets`, at the Unity project root. The repository and the UPM package do not contain the program: extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
 
 ## How do I fix "This delegate/interface must add to CSharpCallLua: XXX"?
 
@@ -107,10 +107,10 @@ In the editor without generated bindings, xLua emits the bridges for `CSharpCall
 
 The project uses the minimal preset (`XLUA_PRESET_MINIMAL`), which turns off xLua's reflection fallback (`XLUA_NO_REFLECTION`), and Lua used a member of a C# type that the source generator did not bind. Mark the type `[LuaCallCSharp]`, or add `[assembly: XLua.LuaCallCSharp(typeof(T))]` for a type you cannot change; **XLua > Migrate Configuration to Attributes** converts old configuration lists. If the type is configured, check with **XLua > Validate Setup** that the generator ran for its assembly. To keep reflection in the preset, define `XLUA_REFLECTION`. See [MIGRATING.md](../../../docs/MIGRATING.md#reflection-off-in-the-minimal-preset).
 
-The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToString()`, `obj:GetType()`, `obj:Equals(x)` and `typeof(CS.T).Name` raise this error, with a hint. `tostring()` needs no bindings: `tostring(obj)` gives `obj.ToString()` followed by `: ` and the hash code, and `tostring(typeof(CS.T))` the type's name in the same form. To call their members, bind them once in a player assembly:
+The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToString()`, `obj:GetType()`, `obj:Equals(x)` and `typeof(CS.T).Name` raise this error, with a hint. `tostring()` needs no bindings: `tostring(obj)` gives `obj.ToString()` followed by `: ` and the hash code, and `tostring(typeof(CS.T))` the type's name in the same form. To call their members, bind them once in a player assembly, with `MemberInfo`, which declares `Name`:
 
 ```csharp
-[assembly: XLua.LuaCallCSharp(typeof(object), typeof(System.Type))]
+[assembly: XLua.LuaCallCSharp(typeof(object), typeof(System.Type), typeof(System.Reflection.MemberInfo))]
 ```
 
 `[ReflectionUse]` does not help here: in the minimal preset it only writes `link.xml` entries and does not open reflection for its type. The only way back to the reflection fallback is `XLUA_REFLECTION`, for the whole project.
@@ -186,10 +186,17 @@ The minimal preset has no reflection fallback: there `ReflectionUse` only preser
 Methods constrained to a supported base class can be called as illustrated in [Example 9](../Examples/09_GenericMethod/). For unconstrained methods, a non-generic C# wrapper is often simplest. Wrap static methods with another static method, or use an extension method for instance methods:
 
 ```csharp
-// C#
-public static Button GetButton(this GameObject go)
+using UnityEngine;
+using UnityEngine.UI;
+using XLua;
+
+[LuaCallCSharp]   // Lua sees extension methods only of configured classes
+public static class GameObjectExtensions
 {
-    return go.GetComponent<Button>();
+    public static Button GetButton(this GameObject go)
+    {
+        return go.GetComponent<Button>();
+    }
 }
 ```
 

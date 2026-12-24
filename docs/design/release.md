@@ -82,7 +82,7 @@ The version, the package name and Unity 2021.3 are settled
    **Done 2026-12-22, and needed again:** run 51135058714 took 18 minutes and
    all 15 build and check jobs passed; `release` and `upm-branch` were
    skipped, as they should be. `SHA256SUMS.txt` matched the downloaded files.
-   Since then pull requests #13 to #24 changed the three Lua trees (fixes
+   Since then pull requests #13 to #28 changed the three Lua trees (fixes
    from Lua's development branch), LuaJIT (now `b82d612f`), LuaSocket's
    `tcp.c`, `xlua.c`, `xlua_core.c`, the runtime C# and the source generator,
    so every plugin and the package differ from that run's.
@@ -119,7 +119,8 @@ The version, the package name and Unity 2021.3 are settled
    - `(cd DIR && sha256sum -c SHA256SUMS.txt)` (on macOS
      `(cd DIR && shasum -a 256 -c SHA256SUMS.txt)`).
    - The package in a fresh project of the oldest and the newest editor
-     (2021.3.45f2 and 6000.6.7f1, on macOS):
+     (2021.3.45f2 and 6000.6.7f1, on macOS; Unity 6.7 LTS, 6000.7.0f1, is
+     newer since 2026-12-09 and has not been tried yet):
 
      ```sh
      python3 Test/UnityMatrix/prepare.py --output PROJECT --unity-version 2021.3.45f2 \

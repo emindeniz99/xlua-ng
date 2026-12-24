@@ -257,17 +257,25 @@ using (LuaCoroutine co = lua.Start("quest", 3))   // runs to the first yield
 **Drivers** loop for you: the handler serves one request (`co[0]` ...) and
 fills the `LuaReply`, whose values the driver passes to the next `Resume`.
 
-```csharp
-// Unity coroutine: the handler's enumerator runs inside it, so it may wait.
-StartCoroutine(co.Run((c, reply) => Serve(c, reply)));
+In a Unity coroutine the handler's enumerator runs inside the driver, so it may
+wait:
 
+```csharp
+StartCoroutine(co.Run((c, reply) => Serve(c, reply)));   // in a MonoBehaviour
+```
+
+```csharp
 IEnumerator Serve(LuaCoroutine co, LuaReply reply)
 {
     yield return new WaitForSeconds((float)co[0].AsTable().GetDouble("seconds"));
     reply.Set(true);
 }
+```
 
-// async: continues on the caller's SynchronizationContext (Unity's main thread)
+In an `async` method the code goes on in the caller's `SynchronizationContext`
+(Unity's main thread):
+
+```csharp
 await co.RunAsync(async (c, reply, ct) => { reply.Set(await LoadRewardAsync(ct)); }, ct);
 
 #if UNITY_2023_1_OR_NEWER

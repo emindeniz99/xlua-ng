@@ -251,6 +251,11 @@ namespace XLua
             {
                 throw new ArgumentException("Can not find " + alias);
             }
+            Alias(type, alias_type);
+        }
+
+        internal void Alias(Type type, Type alias_type)
+        {
             aliasCfg[alias_type] = type;
         }
 

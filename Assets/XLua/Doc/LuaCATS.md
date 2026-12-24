@@ -32,6 +32,9 @@ mono Tools/XLuaGenerate.exe --luacats [--strict] [--suffix .d.lua] [--luarc path
     Game.dll Game.Editor.dll LuaTypes/ [search paths...]
 ```
 
+It asks the native xLua library which Lua version it has, so put the library
+(`libxlua.so`, `libxlua.dylib` or `xlua.dll`) next to `XLuaGenerate.exe`.
+
 The output does not depend on the machine: files are UTF-8 without BOM with
 `\n` line ends, members are sorted, and the current culture is not used.
 
