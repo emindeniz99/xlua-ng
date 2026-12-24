@@ -1370,7 +1370,7 @@ def check_struct_maths(state):
     entries += ["odd_new c3;", "odd_add a3;", "odd_unm n3;", "odd_other c3;"]
     run(state, "script = function() end")
     # Not there, no C# function, no such operation: all left as they are.
-    text = "".join(entries) + "missing a3;script a3;math z3;"
+    text = "".join(entries) + "missing a3;script a3;math z3;math a0;math a5;"
     lib.lua_getglobal.argtypes = [P, C.c_char_p]
     lib.lua_getglobal(state, b"_G")
     half = len(entries) // 2
@@ -1473,7 +1473,9 @@ for _, f in ipairs({add3, eq3, dot3, new3, turn4, same4}) do assert(native(f, 3)
 local finalized = 0
 local other = {__gc = function() finalized = finalized + 1 end}
 local file = io and io.stdout
-for _, make in ipairs({function() return file end, function() local u = xlua.structclone(p3) debug.setmetatable(u, other) return u end}) do
+local bare = xlua.structclone(p3) -- a struct by its bytes, but none of xLua's
+debug.setmetatable(bare, {})
+for _, make in ipairs({function() return file end, function() return bare end, function() local u = xlua.structclone(p3) debug.setmetatable(u, other) return u end}) do
     for _ = 1, 2 do
         for _, call in ipairs({function(o) return odd_add(o, p3) end, function(o) return odd_add(p3, o) end, function(o) return odd_unm(o, o) end}) do
             local operand = make()

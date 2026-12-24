@@ -2032,7 +2032,8 @@ static const char *maths_operand(lua_State *L, int idx, int size, int upvalue) {
 	}
 	udata = object_of(Udata, value);
 	if (udata->len < offsetof(CSharpStruct, data) + (size_t)size * sizeof(float)
-			|| (upvalue != 0 && udata->metatable != object_of(Table, &running_closure(L)->upvalue[upvalue - 1]))) {
+			/* an address only: debug.setupvalue can put any value there */
+			|| (upvalue != 0 && (const void *)udata->metatable != (const void *)running_closure(L)->upvalue[upvalue - 1].value_.gc)) {
 		return NULL;
 	}
 	css = (const CSharpStruct *)(const void *)getudatamem(udata);
@@ -2105,11 +2106,15 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 	int i, id;
 	luaL_checkstack(L, 12, NULL);
 	/* base + 1 and base + 2: the metatables */
-	if (s->structs == 0 || !lua_getmetatable(L, a)) {
+	if (s->structs == 0) {
 		lua_pushnil(L);
+	} else {
+		lua_getmetatable(L, a); /* maths_structs saw that they have one */
 	}
-	if (s->structs < 2 || !lua_getmetatable(L, b)) {
+	if (s->structs < 2) {
 		lua_pushvalue(L, base + 1);
+	} else {
+		lua_getmetatable(L, b);
 	}
 	id = maths_type_id(L, base + 2);
 	if (id < 0) {
