@@ -190,6 +190,17 @@ namespace BridgeHardening
             return false;
 #endif
         }
+
+        // XLUA_STRICT_ARGUMENTS: a missing argument, or a value of another type for
+        // a number or a boolean, raises (CaseArgumentsFollowTheDefine).
+        public static bool StrictArguments()
+        {
+#if XLUA_STRICT_ARGUMENTS
+            return true;
+#else
+            return false;
+#endif
+        }
     }
 
     // C functions that build userdata a script cannot otherwise make: a block that

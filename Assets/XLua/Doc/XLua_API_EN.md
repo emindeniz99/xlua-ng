@@ -627,6 +627,17 @@ Without `HOTFIX_ENABLE`, `xlua.access`, `xlua.private_accessible` and `xlua.hotf
 
 `xlua.load_assembly` is not defined, so scripts cannot load assemblies by name or path.
 
+#### XLUA_STRICT_ARGUMENTS
+
+Off by default, in every preset; recommended for new projects and for development builds of existing ones. Without it, a C# method with one overload reads a missing argument, or one of the wrong type, as 0, `false`, `true` or null without an error, as upstream does. With it, such a call raises `bad argument #1 to 'Hit' (number expected, got no value)` in generated, emitted and reflection bindings alike:
+
+- every parameter without a default value must be given (`nil` counts for a class, string, delegate or `Nullable<T>` parameter), so write `obj:Find(name, nil)`, not `obj:Find(name)`;
+- a number parameter takes a number or a string that converts to one, as Lua's own functions do; `nil`, a boolean, a table and `"x"` raise;
+- a `bool` parameter takes `true`, `false` or `nil`, which is `false` as in Lua, so `obj:SetActive(self.visible)` works with a field that was never set; a number, a string or an object raises. An overloaded method takes `nil` for a `bool` neither with nor without the define: write `x == true` there;
+- a field or property of a number or `bool` type follows the same rule when Lua sets it (the message counts the object as argument 1 there, `bad argument #2 to '?'`), and so does each value of a `params` array.
+
+Extra arguments are still ignored, and a value of the wrong kind for a class, string or delegate parameter still becomes null. Overloaded methods, constructors and methods with default values check their arguments with or without the define. It adds about 0.1 to 0.2 µs to a call of a generated binding (Mono, desktop); without it the generated code is the same as if the option did not exist. A release build may leave it out: scripts that ran without such an error behave the same.
+
 #### XLUA_NO_SIGNATURE_LOADER
 
 Leaves `SignatureLoader` out of the build. Without it the RSA and SHA-256 code from `System.Security.Cryptography` is not linked: on Android with Minimal managed stripping that is 239,384 bytes of APK; Medium stripping already removes it when nothing calls it. Projects that sign their Lua sources need `SignatureLoader`; see [Source Code Signatures](signature.md).

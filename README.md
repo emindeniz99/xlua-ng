@@ -256,6 +256,12 @@ public class HelloLua : MonoBehaviour
 }
 ```
 
+In a new project, also add the scripting define `XLUA_STRICT_ARGUMENTS`
+(Project Settings > Player), at least for the Editor and development builds: a
+forgotten or wrong argument, such as `player:Hit()`, then raises an error
+instead of passing 0
+([details](Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments)).
+
 Each `LuaEnv` owns a Lua state. Keep one for the game's lifetime rather than
 creating one per call. A `LuaEnv` is not a sandbox: its scripts can reach C#
 ([Security and sandboxing](Assets/XLua/Doc/Security.md)). The

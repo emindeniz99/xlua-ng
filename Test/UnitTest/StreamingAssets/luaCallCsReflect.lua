@@ -1150,6 +1150,8 @@ function CMyTestCaseLuaCallCSReflect.CaseVariableParamFuncNoParam(self)
     self.count = 1 + self.count
 	local ret = CS.LuaTestObjReflect.VariableParamFunc2()
 	ASSERT_EQ(ret, 0)
+	-- With XLUA_STRICT_ARGUMENTS these raise (CaseArgumentsFollowTheDefine in luaCallCs.lua).
+	if CS.BridgeHardening.Defines.StrictArguments() then return end
 	local ret = CS.LuaTestObjReflect.VariableParamFunc2("abc", "haha")
 	ASSERT_EQ(ret, 2)
 end

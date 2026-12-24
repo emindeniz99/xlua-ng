@@ -509,11 +509,16 @@ namespace CSObjectWrapEditor
                 headerTail = tail.ToString();
 
                 var extensions = extensionMethods(type).ToArray();
-                var groups = inMetadataOrder(type.GetMethods(flags))
+                var declared = inMetadataOrder(type.GetMethods(flags))
                     .Where(method => !isDefined(method, typeof(ExtensionAttribute)) || method.GetParameters()[0].ParameterType.IsInterface || method.DeclaringType != type)
                     .Where(method => !method.IsSpecialName
                         || (((method.Name == "get_Item" && method.GetParameters().Length == 1) || (method.Name == "set_Item" && method.GetParameters().Length == 2))
                             && method.GetParameters()[0].ParameterType.IsAssignableFrom(typeof(string))))
+                    .Where(method => keepMethod(type, b, method)).ToArray();
+                // The overloads that the base classes add to the names declared here, as bound (Utils.InheritedOverloads).
+                var inherited = Utils.InheritedOverloads(type, declared.Where(m => !m.IsSpecialName).Select(m => m.Name).Distinct().ToArray()) ?? new List<MethodInfo>();
+                var groups = declared
+                    .Concat(inMetadataOrder(inherited.ToArray()).Where(m => declared.Any(d => d.Name == m.Name && d.IsStatic == m.IsStatic)))
                     .Concat(extensions)
                     .Where(method => keepMethod(type, b, method) && (!method.IsGenericMethod || extensions.Contains(method) || isLuaCATSGenericMethod(method)))
                     .GroupBy(method => new { method.Name, IsStatic = method.IsStatic && !extensions.Contains(method) })

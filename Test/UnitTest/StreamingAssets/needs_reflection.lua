@@ -36,6 +36,7 @@ return {
     ["CMyTestCaseCSCallLua.testLuaTableGetSetKeyValue_class"] = true,
 
     -- CMyTestCaseLuaCallCS
+    ["CMyTestCaseLuaCallCS.CaseArgumentsFollowTheDefineByReflection"] = true,
     ["CMyTestCaseLuaCallCS.CaseArrayPairs"] = "debug",
     ["CMyTestCaseLuaCallCS.CaseCast2"] = true,
     ["CMyTestCaseLuaCallCS.CaseCastRejectsInvalid"] = "debug",

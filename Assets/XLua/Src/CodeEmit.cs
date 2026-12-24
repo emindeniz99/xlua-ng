@@ -1342,6 +1342,17 @@ namespace XLua
         private static readonly MethodInfo BindingApi_NumberScore = typeof(XLua.Binding.BindingApi).GetMethod("NumberScore");
         private static readonly MethodInfo BindingApi_FastGetCSObj = typeof(XLua.Binding.BindingApi).GetMethod("FastGetCSObj");
         private static readonly MethodInfo BindingApi_InvalidOperatorArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidOperatorArguments");
+#if XLUA_STRICT_ARGUMENTS
+        private static readonly MethodInfo BindingApi_CheckArguments = typeof(XLua.Binding.BindingApi).GetMethod("CheckArguments");
+        static void emitCheckArguments(ILGenerator il, int first, string kinds)
+        {
+            if (kinds.Length == 0) return;
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldc_I4, first);
+            il.Emit(OpCodes.Ldstr, kinds);
+            il.Emit(OpCodes.Call, BindingApi_CheckArguments);
+        }
+#endif
         private static readonly MethodInfo BindingApi_InvalidArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidArguments");
         private static readonly MethodInfo BindingApi_InstanceException = typeof(XLua.Binding.BindingApi).GetMethod("InstanceException");
         private static readonly MethodInfo BindingApi_ExceptionText = typeof(XLua.Binding.BindingApi).GetMethod("ExceptionText", new Type[] { typeof(Exception) });
@@ -1463,6 +1474,9 @@ namespace XLua
             }
             else
             {
+#if XLUA_STRICT_ARGUMENTS
+                emitCheckArguments(il, field.IsStatic ? 1 : 2, Binding.BindingApi.ArgumentKind(field.FieldType).ToString());
+#endif
                 if (!field.IsStatic)
                 {
                     EmitGetObject(il, 1, field.DeclaringType, L, translator, null);
@@ -1551,6 +1565,9 @@ namespace XLua
             }
             else
             {
+#if XLUA_STRICT_ARGUMENTS
+                emitCheckArguments(il, op.IsStatic ? 1 : 2, Binding.BindingApi.ArgumentKind(prop.PropertyType).ToString());
+#endif
                 if (!op.IsStatic)
                 {
                     EmitGetObject(il, 1, prop.DeclaringType, L, translator, null);
@@ -2580,6 +2597,13 @@ namespace XLua
                 {
                     emitOverloadCheck(il, methods[i], translator, top, endOfBlock);
                 }
+#if XLUA_STRICT_ARGUMENTS
+                else
+                {
+                    var signature = OverloadSignature.Create(declaringType, methods[i]);
+                    emitCheckArguments(il, signature.checkStart, signature.argumentKinds);
+                }
+#endif
 
                 emitOverloadCall(il, methods[i], isIndexer, L, translator, wrapRet, retPoint);
 
