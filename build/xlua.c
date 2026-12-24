@@ -1863,8 +1863,10 @@ LUA_API void xlua_pushcstable_checked(lua_State *L, unsigned int size, int meta_
  * operation in a state, C# and this file calculate the same samples, and an
  * operation that differs anywhere stays with C#. (Another version of Unity, a
  * compiler that fuses a multiplication with an addition, a runtime that calculates
- * in double.) CMakeLists.txt turns the fusing off for this file. What is not the
- * plain case goes to C# as well. */
+ * in double.) CMakeLists.txt turns the fusing off for this file; il2cpp's C# is not
+ * fused on Android, as each multiplication is in a function of its own. The samples
+ * miss some fused operations (docs/research/2026-12-24-frame-calls.md). What is not
+ * the plain case goes to C# as well. */
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
 #elif defined(_MSC_VER)
