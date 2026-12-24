@@ -1337,6 +1337,11 @@ source generator, as a project's `Assembly-CSharp`. So the run also covers the
 code that `XLUA_GENERAL` leaves out, on CoreCLR. A shell block's scripts must exist and must know the
 options the block gives them.
 
+The samples of the package (`Assets/XLua/Examples` and `Tutorial`) are played too, on the stubs, by
+`DocSamples/PackageSamples.cs`: the objects of their scene, `Start`, some frames of `Update`, and what they
+must print. Not the hotfix samples (08, 14), which need an injected assembly. Everything runs with
+`XLUA_STRICT_ARGUMENTS`, as the quick start sets it, so a wrong or missing argument in a sample fails the run.
+
 A fragment, a block that runs and a Lua block that only compiles each have an
 entry in the script's tables; a new block without one, or an entry without its
 block, fails the run. `--unity-engine DIR --netstandard DIR` also compiles the
