@@ -2824,6 +2824,39 @@ function CMyTestCaseLuaCallCS.CaseNoReflectionEnum(self)
 	end
 end
 
+-- pairs over an array gives index (from 0) and element, as over a List.
+function CMyTestCaseLuaCallCS.CaseArrayPairs(self)
+    self.count = 1 + self.count
+	if not debug.getmetatable then return end -- release players reduce debug (XLUA_REDUCED_DEBUG)
+	local function each(o)
+		local found = {}
+		for k, v in debug.getmetatable(o).__pairs(o) do found[#found + 1] = tostring(k) .. "=" .. tostring(v) end
+		return table.concat(found, ",")
+	end
+	local numbers = CS.System.Array.CreateInstance(typeof(CS.System.Int32), 3)
+	numbers[0], numbers[2] = 7, 9
+	ASSERT_EQ(each(numbers), "0=7,1=0,2=9")
+	local texts = CS.System.Array.CreateInstance(typeof(CS.System.String), 3)
+	texts[1] = "b"
+	ASSERT_EQ(each(texts), "0=nil,1=b,2=nil")
+	ASSERT_EQ(each(CS.System.Array.CreateInstance(typeof(CS.System.Int32), 0)), "")
+	if not jit then -- LuaJIT's pairs ignores __pairs
+		local n = 0
+		for _, v in pairs(numbers) do n = n + v end
+		ASSERT_EQ(n, 16)
+	end
+end
+
+function CMyTestCaseLuaCallCS.CaseTypeofNilAndRequireExtension(self)
+    self.count = 1 + self.count
+	local ok, err = pcall(function() local t = typeof(NoSuchGlobalType) end)
+	ASSERT_EQ(ok, false)
+	ASSERT_TRUE(err:find("typeof needs a C# type", 1, true) ~= nil and err:find("luaCallCs", 1, true) ~= nil)
+	ok, err = pcall(require, "no_such_module.lua")
+	ASSERT_EQ(ok, false)
+	ASSERT_TRUE(err:find("require 'no_such_module')", 1, true) ~= nil)
+end
+
 -- pairs over C# collections whose types and enumerators have no bindings: the
 -- C# __pairs of XLUA_NO_REFLECTION gives what the Lua version gives (index from
 -- 0 and element, or key and value). Called through the metatable, since
@@ -3482,6 +3515,9 @@ function CMyTestCaseLuaCallCS.CaseSetUnknownMemberRaises(self)
 	arr[0] = 5
 	ASSERT_EQ(arr[0], 5)
 	raises("cannot set foo, no such field", function() arr.foo = 1 end)
+	-- The line and the class; LuaJIT's metatables have no __name.
+	if not jit then raises("cannot set NoSuchField, no such field: LuaTestObj has no public field", function() obj.NoSuchField = 1 end) end
+	ASSERT_TRUE(select(2, pcall(function() obj.NoSuchField = 1 end)):find("luaCallCs", 1, true) ~= nil)
 	raises("no static field NoSuchStatic", function() CS.LuaTestObj.NoSuchStatic = 1 end)
 	raises("no static field NoSuchStatic", function() CS.System.Text.StringBuilder.NoSuchStatic = 1 end)
 	ASSERT_EQ(CS.LuaTestObj.NoSuchStatic, nil)
@@ -3515,9 +3551,6 @@ function CMyTestCaseLuaCallCS.CaseLuaTableInPath(self)
 	end
 	ASSERT_EQ(t.a.missing, nil)
 	ASSERT_EQ(t.nothing, nil)
-	-- The line and the class; LuaJIT's metatables have no __name.
-	if not jit then raises("cannot set NoSuchField, no such field: LuaTestObj has no public field", function() obj.NoSuchField = 1 end) end
-	ASSERT_TRUE(select(2, pcall(function() obj.NoSuchField = 1 end)):find("luaCallCs", 1, true) ~= nil)
 end
 
 -- LuaFunction.SetEnv sets the function's _ENV. On Lua 5.3+ it used to set

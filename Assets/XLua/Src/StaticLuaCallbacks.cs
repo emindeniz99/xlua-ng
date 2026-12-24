@@ -445,6 +445,42 @@ namespace XLua
             }
         }
 
+        // __pairs of arrays: index (from 0) and element, as for a List. LuaJIT's
+        // pairs does not look at __pairs.
+        [MonoPInvokeCallback(typeof(LuaCSFunction))]
+        internal static int ArrayPairs(RealStatePtr L)
+        {
+            LuaAPI.lua_pushstdcallcfunction(L, ArrayNextFunction);
+            LuaAPI.lua_pushvalue(L, 1);
+            return 2;
+        }
+
+        static readonly LuaCSFunction ArrayNextFunction = ArrayNext;
+
+        [MonoPInvokeCallback(typeof(LuaCSFunction))]
+        static int ArrayNext(RealStatePtr L)
+        {
+            try
+            {
+                ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
+                System.Array array = (System.Array)translator.FastGetCSObj(L, 1);
+                int i = LuaAPI.lua_isnil(L, 2) ? 0 : LuaAPI.xlua_checkint32(L, 2) + 1;
+                if (i < 0 || i >= array.Length) return 0;
+                LuaAPI.xlua_pushinteger(L, i);
+                Type type = array.GetType();
+                if (!tryPrimitiveArrayGet(type, L, array, i)
+                    && (InternalGlobals.genTryArrayGetPtr == null || !InternalGlobals.genTryArrayGetPtr(type, L, translator, array, i)))
+                {
+                    translator.PushAny(L, array.GetValue(i));
+                }
+                return 2;
+            }
+            catch (Exception e)
+            {
+                return LuaAPI.luaL_error(L, "c# exception in pairs of an array:" + XLua.Binding.BindingApi.ExceptionText(e));
+            }
+        }
+
 
         // The integer elements follow Lua's integer rule (LuaDLL.cs xlua_get*):
         // a float without an integer value raises. obj_idx is a stack slot,
