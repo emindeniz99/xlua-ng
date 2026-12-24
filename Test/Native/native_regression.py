@@ -1055,19 +1055,21 @@ def check_struct_fields(state):
     other = lib.xlua_pushstruct(state, 8, tagged_meta(state, 6))
     C.memset(other + 8, 0, 8)
     lib.lua_setglobal(state, b"other")
+    C.memset(push_userdata(state, 16), 0, 16)  # nobody's: no metatable, as a library of the host may have
+    lib.lua_setglobal(state, b"plain")
     run(state, """
 collectgarbage() collectgarbage()
 assert(read(real, "x") == 1.5 and read(real, "y") == -2.5 and read(short, "x") == 0)
 write(real, "x", 4)
 assert(read(real, "x") == 4 and read(real, "y") == -2.5)
 -- What is not the plain case goes to the function, here math.abs, which refuses it.
-for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, {read, 1, "x"}, {read, io.stdout, "x"},
+for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, {read, 1, "x"}, {read, plain, "x"},
         {write, real, "x", "5"}, {write, real, "y", 5}, {write, other, "x", 5}, {write, real, "x"}}) do
     local ok, message = pcall(call[1], call[2], call[3], call[4])
     assert(ok == (call[2] == 1) and (ok or message:find("number expected")), message)
 end
 assert(read(real, "x") == 4 and read(real, "y") == -2.5)
-real, short, other, read, write, getters, setters = nil
+real, short, other, plain, read, write, getters, setters = nil
 """)
     lib.lua_settop(state, 0)
     check_struct_field_kinds(state)
