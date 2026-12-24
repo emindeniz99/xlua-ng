@@ -468,7 +468,8 @@ if a.unity_engine:
     print("XLUA_DOC_SAMPLES_UNITY_PASS: %d C# samples compile against %s" % (len(csharp), engine[0].parent.name))
 
 shutil.copy2(a.plugin, work / a.plugin.name)
-version = sorted(sdk.glob("shared/Microsoft.NETCore.App/*"))[-1].name
+versions = [d.name for d in sdk.glob("shared/Microsoft.NETCore.App/*")]
+version = max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])  # 10.0 is newer than 8.0
 (work / "Assembly-CSharp.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
     "tfm": framework.name, "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
 (work / "plan.txt").write_text("\n".join(plan) + "\n", encoding="utf-8")

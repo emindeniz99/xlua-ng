@@ -177,6 +177,13 @@ namespace XLua
             throw new Exception("get field [" + key + "] error:" + err);
         }
 
+        // Get and GetInPath when the table has nil where C# wants a value type.
+        static InvalidCastException NilRefused(Type type, object key)
+        {
+            return new InvalidCastException("can not assign nil to " + type.GetFriendlyName() + ": the table has no value for '" + key
+                + "'. Check the name and that the Lua code that sets it has run; if it may be missing, use ContainsKey first or read it as object");
+        }
+
         // no boxing version get
         public void Get<TKey, TValue>(TKey key, out TValue value)
         {
@@ -202,7 +209,7 @@ namespace XLua
                     }
                     if ((LuaTypes)type == LuaTypes.LUA_TNIL && ValueOf<TValue>.NilRefused)
                     {
-                        throw new InvalidCastException("can not assign nil to " + typeof(TValue).GetFriendlyName());
+                        throw NilRefused(typeof(TValue), key);
                     }
                     value = scalar.Read(raw, valid);
                     return;
@@ -219,7 +226,7 @@ namespace XLua
                 if (lua_type == LuaTypes.LUA_TNIL && ValueOf<TValue>.NilRefused)
                 {
                     LuaAPI.lua_settop(L, oldTop);
-                    throw new InvalidCastException("can not assign nil to " + typeof(TValue).GetFriendlyName());
+                    throw NilRefused(typeof(TValue), key);
                 }
 
                 try
@@ -337,7 +344,7 @@ namespace XLua
                 if (lua_type == LuaTypes.LUA_TNIL && ValueOf<T>.NilRefused)
                 {
                     LuaAPI.lua_settop(L, oldTop);
-                    throw new InvalidCastException("can not assign nil to " + typeof(T).GetFriendlyName());
+                    throw NilRefused(typeof(T), path);
                 }
 
                 T value;

@@ -1522,6 +1522,11 @@ def check_core_stop_window(lib, L):
         armed.append(1)
         s, n, _, err = call_global(lib, L, "kinds", cap=2, results=results)
         assert s == INTERRUPTED and lib.xlua_core_unref(L, kept[0].u.i) == 1, "a handle past the results was released"
+        # A caller that wants the count only: no array, whatever results_cap says.
+        armed.append(1)
+        argv = (Value * 1)()
+        c = Call(kind=0, name=C.cast(C.c_char_p(b"kinds"), P), name_len=5, args=argv, nargs=0, results=None, results_cap=4)
+        assert lib.xlua_core_call(L, C.byref(c)) == INTERRUPTED and c.nresults == 0 and not armed
         assert lib.xlua_core_set_limits(L, 0, 0, 0) == 1
     finally:
         lib.xlua_core_set_test_point(None)

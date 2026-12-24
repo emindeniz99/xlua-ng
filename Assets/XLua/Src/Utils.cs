@@ -1099,6 +1099,8 @@ namespace XLua
 			else
 			{
 				wrap.invalidArguments = MethodWrap.InvalidArgumentsText(entry.wrapType, entry.wrapName);
+				wrap.call = entry.kind == ReflectionMembers.Kind.Method && !entry.isStatic ? Binding.BindingApi.InstanceCall
+					: Binding.BindingApi.StaticCall;
 			}
 			return wrap;
 		}
@@ -1356,6 +1358,7 @@ namespace XLua
 						}
 						var methodWrap = translator.methodWrapsCache._GenMethodWrap(type, memberName, methods.ToArray());
 						methodWrap.invalidArguments = MethodWrap.InvalidArgumentsText(type, memberName);
+						methodWrap.call = isStatic ? Binding.BindingApi.StaticCall : Binding.BindingApi.InstanceCall;
 						wrap = new LuaCSFunction(methodWrap.Call);
 						if (isStatic)
 						{
@@ -1937,15 +1940,6 @@ namespace XLua
 			return "";
 		}
 
-		// The hint after "This type must add to CSharpCallLua" under XLUA_NO_REFLECTION,
-		// where the Editor emits no bridges either.
-		internal static string NoBridgeHint(Type type)
-		{
-			return ". Mark it [CSharpCallLua], or add [assembly: XLua.CSharpCallLua(typeof(" + csharpName(type)
-				+ "))], so that the source generator writes its bridge; this build has no CodeEmit (XLUA_NO_REFLECTION, part of "
-				+ "XLUA_PRESET_MINIMAL), so the Editor needs the bridge as players do";
-		}
-
 		// The error for a Lua table converted to a class or struct that has no
 		// generated table converter under XLUA_NO_REFLECTION (owner decision
 		// 2026-10-28, question 4 of docs/design/presets.md): the source generator
@@ -1966,12 +1960,27 @@ namespace XLua
 				+ " object instead of a table, or define XLUA_REFLECTION";
 		}
 
+#endif
+
+		// The hint after "This type must add to CSharpCallLua: T". Under XLUA_NO_REFLECTION
+		// the Editor emits no bridges either.
+		internal static string NoBridgeHint(Type type)
+		{
+			return ". Mark it [CSharpCallLua], or add [assembly: XLua.CSharpCallLua(typeof(" + csharpName(type)
+				+ "))], so that the source generator writes its bridge; "
+#if XLUA_NO_REFLECTION
+				+ "this build has no CodeEmit (XLUA_NO_REFLECTION, part of "
+				+ "XLUA_PRESET_MINIMAL), so the Editor needs the bridge as players do";
+#else
+				+ "if it is marked, the source generator did not run for the assembly with the attribute (in Unity: XLua > Validate Setup)";
+#endif
+		}
+
 		static string csharpName(Type type)
 		{
 			string name = type.FullName == null ? type.ToString() : type.GetFriendlyName();
 			return name.Replace('+', '.');
 		}
-#endif
 
 		//meta: -4, method:-3, getter: -2, setter: -1
 		public static void BeginObjectRegister(Type type, RealStatePtr L, ObjectTranslator translator, int meta_count, int method_count, int getter_count,

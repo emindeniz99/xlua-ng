@@ -2860,8 +2860,11 @@ function CMyTestCaseLuaCallCS.CaseNoReflectionBridges(self)
 	local delegateError = noBindingsError(api.CallDelegate, function(text) return text .. "!" end)
 	has(interfaceError, "This type must add to CSharpCallLua: NoReflection.IUnbound")
 	has(delegateError, "This type must add to CSharpCallLua: NoReflection.UnboundDelegate")
-	ASSERT_EQ(interfaceError:find("Mark it [CSharpCallLua]", 1, true) ~= nil, strict)
-	ASSERT_EQ(delegateError:find("Mark it [CSharpCallLua]", 1, true) ~= nil, strict)
+	for _, message in ipairs({interfaceError, delegateError}) do
+		has(message, "Mark it [CSharpCallLua], or add [assembly: XLua.CSharpCallLua(typeof(NoReflection.")
+		ASSERT_EQ(message:find("this build has no CodeEmit (XLUA_NO_REFLECTION", 1, true) ~= nil, strict)
+		ASSERT_EQ(message:find("the source generator did not run", 1, true) ~= nil, not strict)
+	end
 	if strict then
 		ASSERT_EQ(api.HasCodeEmit(), false)
 	end

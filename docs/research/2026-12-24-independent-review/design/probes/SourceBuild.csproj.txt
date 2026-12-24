@@ -1,0 +1,63 @@
+<!--
+  Compiles xLua's sources (the list of General/vs2013/XLua.Mini.csproj) into a .NET console
+  program, because Tools/XLua.Mini.dll (built with Mono's mcs) fails on .NET with
+  MissingMethodException: AppDomain.DefineDynamicAssembly.
+
+  Use: copy as <name>.csproj next to one .cs file with Main, then
+    dotnet build -p:XLuaRepo=<path to the repository> [-p:XLuaDefines=XLUA_LUASCRIPT]
+    cp <repository>/build/plugin_lua55/Plugins/x86_64/libxlua.so bin/Debug/net10.0/
+    dotnet bin/Debug/net10.0/<name>.dll
+  With General/README.md's "Quick start" as the program, this prints
+    XLua.LuaException: [string "chunk"]:1: No such type: System.Console.WriteLine
+  unless C# has used System.Console before the script runs.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);XLUA_GENERAL;$(XLuaDefines)</DefineConstants>
+    <NoWarn>CS0108;CS0649;CS0618;CS0612;SYSLIB0011;SYSLIB0003;CS0168;CS0219;CS0414;CS0162;CS0067;CS0169;CA2200</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/Binding.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/CodeEmit.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/CopyByValue.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/DelegateBridge.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/EmbeddedModules.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/GenAttributes.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/GenericDelegateBridge.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/InternalGlobals.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/LuaBase.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaDLL.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/AssemblyInfo.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaTypes.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaScript.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaCall.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaValue.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaBufferRef.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaTableRef.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaFunctionRef.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaCoroutine.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaCoroutineDrivers.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/LuaDLLBridge.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/LuaEnv.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaException.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/LuaFunction.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/LuaMemorySnapshot.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaOptions.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Core/LuaWatchdog.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/LuaTable.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/MethodWarpsCache.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/ObjectCasters.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/ObjectPool.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/ObjectTranslator.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/ObjectTranslatorPool.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/RawObject.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/SignatureLoader.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/StaticLuaCallbacks.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/TemplateEngine/TemplateEngine.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/TypeExtensions.cs" />
+    <Compile Include="$(XLuaRepo)/General/vs2013/../../Assets/XLua/Src/Utils.cs" />
+  </ItemGroup>
+</Project>

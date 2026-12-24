@@ -88,7 +88,9 @@ namespace XLua
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         internal static void ThrowDisposed()
         {
-            throw new ObjectDisposedException("LuaEnv", "this lua env had disposed!");
+            throw new ObjectDisposedException("LuaEnv", "this lua env had disposed! The LuaEnv, or a LuaTable, LuaFunction, delegate"
+                + " or interface that came from it, was used after LuaEnv.Dispose(): drop these objects and unsubscribe the delegates"
+                + " first, and dispose the LuaEnv last.");
         }
 
         // The thread that may use the env: the first one that reads L after the
@@ -215,10 +217,19 @@ namespace XLua
             {
                 options = options.Clone();
             }
-            if (LuaAPI.xlua_get_lib_version() != LIB_VERSION_EXPECT)
+            // The first call into the native library.
+            int libVersion;
+            try
             {
-                throw new InvalidProgramException("wrong lib version expect:"
-                    + LIB_VERSION_EXPECT + " but got:" + LuaAPI.xlua_get_lib_version());
+                libVersion = LuaAPI.xlua_get_lib_version();
+            }
+            catch (Exception e)
+            {
+                throw NativePlugin.LoadError(e);
+            }
+            if (libVersion != LIB_VERSION_EXPECT)
+            {
+                throw NativePlugin.WrongVersion("lib", LIB_VERSION_EXPECT, libVersion);
             }
 
             // Generated bindings register from [RuntimeInitializeOnLoadMethod]; other
@@ -490,7 +501,7 @@ namespace XLua
             int version = LuaAPI.xlua_core_version();
             if (version != CORE_VERSION_EXPECT)
             {
-                throw new InvalidProgramException("wrong core version expect:" + CORE_VERSION_EXPECT + " but got:" + version);
+                throw NativePlugin.WrongVersion("core", CORE_VERSION_EXPECT, version);
             }
             var config = new LuaDLL.xlua_core_config();
             config.seed = options.HashSeed.GetValueOrDefault();
@@ -753,6 +764,7 @@ namespace XLua
 
         public T LoadString<T>(byte[] chunk, string chunkName = "chunk", LuaTable env = null)
         {
+            if (chunk == null) throw NullChunk();
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnvLock)
             {
@@ -791,8 +803,16 @@ namespace XLua
 #endif
         }
 
+        // For the chunk of DoString and LoadString, which a loader or an asset
+        // that was not found often leaves null.
+        static ArgumentNullException NullChunk()
+        {
+            return new ArgumentNullException("chunk", "the Lua code is null: the file or asset it comes from was not found or not loaded");
+        }
+
         public T LoadString<T>(string chunk, string chunkName = "chunk", LuaTable env = null)
         {
+            if (chunk == null) throw NullChunk();
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(chunk);
             return LoadString<T>(bytes, chunkName, env);
         }
@@ -804,6 +824,7 @@ namespace XLua
 
         public object[] DoString(byte[] chunk, string chunkName = "chunk", LuaTable env = null)
         {
+            if (chunk == null) throw NullChunk();
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnvLock)
             {
@@ -842,6 +863,7 @@ namespace XLua
 
         public object[] DoString(string chunk, string chunkName = "chunk", LuaTable env = null)
         {
+            if (chunk == null) throw NullChunk();
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(chunk);
             return DoString(bytes, chunkName, env);
         }
@@ -1100,7 +1122,14 @@ namespace XLua
 
                 if (!translator.AllDelegateBridgeReleased())
                 {
-                    throw new InvalidOperationException("try to dispose a LuaEnv with C# callback!");
+                    throw new InvalidOperationException("try to dispose a LuaEnv with C# callback! C# still holds "
+                        + translator.LiveDelegateBridges() + " Lua function(s) as delegates. Before Dispose, set the fields that hold them"
+                        + " to null, remove them from C# events, and remove hotfixes with xlua.hotfix(class, method, nil); a delegate in"
+                        + " a local variable can live until its C# method returns."
+#if !XLUA_NO_UTIL
+                        + " In Lua, require('xlua.util').print_func_ref_by_csharp() prints where these functions are defined."
+#endif
+                        );
                 }
                 
                 // The __gc functions that run while the state closes may call C#,
@@ -1171,6 +1200,11 @@ namespace XLua
 
                 // A non-wrapped Lua error (best interpreted as a string) - wrap it and throw it
                 if (err == null) err = "Unknown Lua Error";
+                if (err is LuaTable)
+                {
+                    err = "the Lua error is a table (" + err + "), which has no message or traceback here: raise a string, error('...'),"
+                        + " or catch the table in Lua with pcall";
+                }
                 throw new LuaException(err.ToString());
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
@@ -1269,8 +1303,11 @@ namespace XLua
                 return obj
             end
 
+            local no_type_hint = '. Check the namespace, the spelling and upper and lower case. If the type exists,'
+                .. ' its assembly may not be loaded, or IL2CPP stripped it ([LuaCallCSharp] or [ReflectionUse] keeps it)'
+
             function metatable:__newindex()
-                (x_error or error)('No such type: ' .. rawget(self,'.fqn'), 2)
+                (x_error or error)('No such type: ' .. rawget(self,'.fqn') .. no_type_hint, 2)
             end
 
             -- A non-type has been called; e.g. foo = System.Foo()
@@ -1283,7 +1320,7 @@ namespace XLua
                         return rawget(CS, gt)
                     end
                 end
-                (x_error or error)('No such type: ' .. fqn, 2)
+                (x_error or error)('No such type: ' .. fqn .. no_type_hint, 2)
             end
 
             CS = CS or {}
@@ -1420,6 +1457,7 @@ namespace XLua
         //                        返回值：如果返回null，代表加载该源下无合适的文件，否则返回UTF8编码的byte[]
         public void AddLoader(CustomLoader loader)
         {
+            if (loader == null) throw new ArgumentNullException("loader");
             customLoaders.Add(loader);
         }
 

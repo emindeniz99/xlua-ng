@@ -14,6 +14,46 @@
 // shims xlua.c defines for macros, such as lua_pcall and lua_insert) are in
 // XLua.LuaDLL.Bridge (Assets/XLua/Src/LuaDLLBridge.cs), which derives from
 // this class, so that the bridge and generated code reach both through it.
+namespace XLua
+{
+    using System;
+
+    // The errors of a native library that is missing, cannot be loaded or belongs
+    // to another xLua version, for the first call of LuaEnv and LuaScript. The
+    // runtime's own messages name neither the cause nor a remedy (Mono: "xlua
+    // assembly:<unknown assembly> type:<unknown type> member:(null)").
+    internal static class NativePlugin
+    {
+        const string GetMatching = " Use the library built from the build folder of the same xLua version (build/README.md); the libraries of"
+            + " Tencent/xLua and of older versions do not work. The Unity Editor keeps a loaded plugin until it restarts.";
+
+        // An exception of the same type as e, which the import threw, with e as the inner exception.
+        internal static Exception LoadError(Exception e)
+        {
+            if (e is EntryPointNotFoundException)
+            {
+                return new EntryPointNotFoundException("the native library xlua was found, but it lacks a function that this xLua needs,"
+                    + " so it is another library or another version." + GetMatching + " (" + e.Message + ")", e);
+            }
+            string message = "cannot load the native library xlua: it is missing, built for another platform or CPU (this process is "
+                + (IntPtr.Size == 8 ? "64" : "32") + "-bit), damaged, or a library it needs is missing. Build or download it for this"
+                + " platform (build/README.md). In Unity it belongs in a Plugins folder, with its platform and CPU set in the import"
+                + " settings; outside Unity, next to the program (libxlua.so, libxlua.dylib or xlua.dll). (" + e.Message + ")";
+            if (e is DllNotFoundException)
+            {
+                return new DllNotFoundException(message, e);
+            }
+            return e is BadImageFormatException ? new BadImageFormatException(message, e) : e;
+        }
+
+        internal static InvalidProgramException WrongVersion(string what, int expected, int actual)
+        {
+            return new InvalidProgramException("wrong " + what + " version expect:" + expected + " but got:" + actual
+                + ". The native library xlua does not match this xLua's C# code." + GetMatching);
+        }
+    }
+}
+
 namespace XLua.LuaDLL
 {
 

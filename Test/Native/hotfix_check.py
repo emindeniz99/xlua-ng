@@ -313,6 +313,13 @@ result = run_output([a.mono, tools / "XLuaHotfixInject.exe", second, exe, nobrid
                     cwd=nobridges)
 if "configured only by a [Hotfix] configuration list" not in result.stdout or "inject finish!" in result.stdout:
     raise SystemExit("injecting a list-only type without hotfix bridges did not stop with the conversion hint")
+# A build script reads the exit code: a failed injection must not look like a finished one.
+if result.returncode == 0:
+    raise SystemExit("XLuaHotfixInject exited with 0 although it injected nothing")
+result = run_output([a.mono, tools / "XLuaHotfixInject.exe", nobridges / "Missing.dll", exe, nobridges / "missing_map.lua", nobridges],
+                    cwd=nobridges)
+if result.returncode == 0:
+    raise SystemExit("XLuaHotfixInject exited with 0 for an assembly that does not exist")
 print("HOTFIX_NO_BRIDGES_PASS (a list-only type in an assembly the generator did not compile is refused with the hint)",
       flush=True)
 
@@ -372,8 +379,13 @@ def source_gen_pass():
     maps = []
     for target in [exe2, second_sg]:
         map_path = multi_sg / ("hotfix_id_map_" + target.stem + ".lua")
-        inject_ok(target, exe2, map_path, multi_sg)
+        log = inject_ok(target, exe2, map_path, multi_sg)
         maps.append(map_path)
+    # What no bridge can carry is skipped by name, and the rest of the assembly is injected.
+    for odd in ["RemoteOdd", "RemoteOddInline", "RemoteOddGeneric`1"]:
+        for method, why in [("TakeRefStruct", "ref struct"), ("RefReturn", "returns by reference")]:
+            if not any("hotfix skips" in line and odd + "::" + method in line and why in line for line in log.splitlines()):
+                raise SystemExit("the injector did not report that it skips %s.%s (%s)" % (odd, method, why))
     if '["<assembly>"] = "HotfixFixture.SecondSG"' not in maps[1].read_text() or "HotfixFixture.SecondSG.RemoteKeyed" not in maps[1].read_text():
         raise SystemExit("the id map of HotfixFixture.SecondSG.dll lacks RemoteKeyed with its assembly")
     # [assembly: Hotfix(HotfixFlag.IntKey, typeof(A), typeof(B))]: both types, with the flag.
