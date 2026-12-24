@@ -567,6 +567,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/unity_path_check.py --plugin "$plugin" --output "$RUNNER_TEMP/unity-path"
+      - name: Compile and run members at the edge of the source generator (source_gen_edges.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/source_gen_edges.py --plugin "$plugin" --output "$RUNNER_TEMP/source-gen-edges"
       - name: Check the errors for a missing, damaged or wrong library (beginner_errors.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10

@@ -102,6 +102,8 @@ In the [minimal preset](#presets) this generated conversion is the only one: a L
 
 This is GCOptimize's extended configuration. Sometimes, some structs want to make the field private and access the field through the property. In this case, you need to use this configuration (by default, GCOptimize only packetizes/depacketizes the public field).
 
+A struct that keeps part of its value elsewhere, such as an auto-property without this configuration, a `record struct`, `DateTime` or a private field, is passed as a boxed object, so nothing of it is lost, and the generator reports warning `XLSG010` with the name of the field or property. Mark an auto-property that has a public `get` and `set` with `[AdditionalProperties]` to pass the struct without boxing.
+
 Name the type and its properties at assembly level: `[assembly: AdditionalProperties(typeof(UnityEngine.Ray), "origin", "direction")]`. xLua configures several UnityEngine value types this way in [GenAttributes.cs](../Src/GenAttributes.cs).
 
 ### XLua.BlackList

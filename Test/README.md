@@ -1282,6 +1282,25 @@ It covers Type objects, overloads, events, delegates, interfaces and a second
 and Mono 6.8. It is no replacement for a Unity editor: no engine, no IL2CPP,
 and .NET instead of Unity's own CoreCLR.
 
+## Members at the edge of what the source generator binds
+
+`Test/Native/source_gen_edges.py` compiles `Test/Native/SourceGenEdges` with
+C# 14 (extension operators, `nuint`, `[OverloadResolutionPriority]`,
+`__arglist`, ref structs, tuples, internal bridges, `[GCOptimize]` structs with
+fields that are not public) and runs it with the source generator, with
+`GEN_CODE_MINIMIZE`, with the minimal preset and without the generator:
+
+```sh
+python3 Test/Native/source_gen_edges.py --plugin BUILD/libxlua.so --output DIR
+```
+
+Each member gives Lua the value that C# has, or a diagnostic says why not; the
+script checks both, and that the generated code has no warnings. Before the
+fixes of 2026-12-24 the generated builds did not compile and the build without
+the generator ended in the first `LuaEnv`. It needs the .NET SDK and runs on
+.NET only; `build_source_generator.py --test` covers the same rules with C# 9
+and the compiler of Unity 2021.3.
+
 ## Lua's official test suites
 
 `Test/Native/lua_tests.py` runs the test suites from <https://www.lua.org/tests/>
