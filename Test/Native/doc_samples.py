@@ -177,7 +177,7 @@ RUN_LUA = {
     "local lst = CS.System.Collections.Generic[\"List`1[System.String]\"]()": ("", []),
     "local dic = CS.System.Activator.CreateInstance(CS.System.Type.GetType('System.Collections.Generic.Dictionary`2"
     "[[System.String, mscorlib],[UnityEngine.Vector3, UnityEngine]],mscorlib'))": ("", ["true\t(1, 2, 3)"]),
-    "util.print_func_ref_by_csharp()": ("", []),
+    "require('xlua.util').print_func_ref_by_csharp()": ("", []),
     "local d1 = util.createdelegate(CS.TestDelegate, obj, CS.TestClass, 'Foo', {typeof(CS.System.Int32)}) "
     "-- Foo is an instance method; argument 2 must be a TestClass instance.":
         ("obj = CS.TestClass() obj_has_TestDelegate = CS.DelegateHolder()", []),

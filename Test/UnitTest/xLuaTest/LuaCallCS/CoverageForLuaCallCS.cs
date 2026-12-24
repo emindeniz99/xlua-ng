@@ -1006,10 +1006,26 @@ namespace Coverage
             }
 
             var env2 = new LuaEnv();
-            Action held = env2.LoadString<Action>("x = 1");
-            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates."
+            Action held = env2.LoadString<Action>("x = 1", "@game/held.lua");
+            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates: System.Action (game/held.lua)."
                 + " Before Dispose, set the fields that hold them to null", () => env2.Dispose());
+            // It names the types of one function's delegates, and at most five functions, and Dispose can be tried again.
+            env2.DoString("function twice() end for i = 1, 7 do _G['f' .. i] = load('\\n\\nreturn function() end', '@game/f' .. i .. '.lua')() end", "@game/two.lua");
             ((LuaBase)held.Target).Dispose();
+            held = env2.Global.Get<Action>("twice");
+            ParamsBytes other = env2.Global.Get<ParamsBytes>("twice");
+            says("1 Lua function(s) as delegates: System.Action and ", () => env2.Dispose());
+            says(" (game/two.lua:1). Before", () => env2.Dispose());
+            GC.KeepAlive(other);
+            ((LuaBase)held.Target).Dispose();
+            var many = new List<Action>();
+            for (int i = 1; i <= 7; i++) many.Add(env2.Global.Get<Action>("f" + i));
+            says("7 Lua function(s) as delegates: System.Action (game/f", () => env2.Dispose());
+            says(".lua:3), ...", () => env2.Dispose());
+            // Without debug.getinfo it still says the types.
+            env2.DoString("debug.getinfo = nil");
+            says("delegates: System.Action, System.Action, System.Action, System.Action, System.Action, .... Before", () => env2.Dispose());
+            foreach (Action a in many) ((LuaBase)a.Target).Dispose();
             env2.Dispose();
         }
 
@@ -3631,6 +3647,68 @@ namespace Coverage
     }
 
     public class ShapesCallsArgument { public override string ToString() { return "argument"; } }
+
+    // Delegates that Lua calls: those with [LuaCallCSharp] through generated
+    // code, the others by reflection. Both give Lua the same.
+    [LuaCallCSharp] public delegate double BoundMix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest);
+    [LuaCallCSharp] public delegate string BoundDefault(int a, int b = 5, string c = "c");
+    [LuaCallCSharp] public delegate void BoundNumber(int n);
+    [LuaCallCSharp] public delegate object BoundObject(object o, BoxedPoint p, DayOfWeek day, long? maybe);
+    public delegate double PlainMix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest);
+    public delegate string PlainDefault(int a, int b = 5, string c = "c");
+    public delegate void PlainNumber(int n);
+    public delegate object PlainObject(object o, BoxedPoint p, DayOfWeek day, long? maybe);
+
+    [LuaCallCSharp] public struct BoxedPoint { public int X, Y; }
+
+    [LuaCallCSharp]
+    public static class DelegateCalls
+    {
+        public static int Sum;
+
+        public static object Make(string name)
+        {
+            switch (name)
+            {
+                case "BoundMix": return new BoundMix(Mix);
+                case "PlainMix": return new PlainMix(Mix);
+                case "BoundDefault": return new BoundDefault(Default);
+                case "PlainDefault": return new PlainDefault(Default);
+                case "BoundNumber": return new BoundNumber(Number);
+                case "PlainNumber": return new PlainNumber(Number);
+                case "BoundTwice": return new BoundNumber(Number) + Number;
+                case "PlainTwice": return new PlainNumber(Number) + Number;
+                case "BoundObject": return new BoundObject(Object);
+                case "PlainObject": return new PlainObject(Object);
+                case "BoundThrows": return new BoundNumber(new Disposable().Use);
+                case "PlainThrows": return new PlainNumber(new Disposable().Use);
+                default: throw new ArgumentException(name);
+            }
+        }
+
+        // A target that is gone, as a destroyed Unity object raises.
+        sealed class Disposable
+        {
+            public void Use(int n) { throw new ObjectDisposedException("the target " + n); }
+        }
+
+        static double Mix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest)
+        {
+            moved = new PackedPoint(at.X + a, at.Y + rest.Length);
+            f *= 2;
+            foreach (int r in rest) a += r;
+            return a + (b == null ? 0 : b.Length) + f;
+        }
+
+        static string Default(int a, int b, string c) { return a + "," + b + "," + c; }
+
+        static void Number(int n) { Sum += n; }
+
+        static object Object(object o, BoxedPoint p, DayOfWeek day, long? maybe)
+        {
+            return o == null ? (object)p : o + "," + p.X + "," + day + "," + (maybe.HasValue ? maybe.Value.ToString() : "none");
+        }
+    }
 
     // Like UnityEngine.RaycastHit: no public field, and properties without a
     // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.PackBytes).

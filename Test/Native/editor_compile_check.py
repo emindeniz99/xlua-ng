@@ -211,7 +211,7 @@ def configurations():
     player("player-android-il2cpp-development", "android-il2cpp", ["DEVELOPMENT_BUILD", "XLUA_NO_PROFILER"])
     # The memory diagnostics in a release player, with the defines their code branches on.
     player("player-android-il2cpp-memory-diagnostics", "android-il2cpp",
-           ["XLUA_MEMORY_DIAGNOSTICS", "XLUA_NO_UTIL", "XLUA_NO_PROFILER", "SINGLE_ENV", "THREAD_SAFE"])
+           ["XLUA_MEMORY_DIAGNOSTICS", "XLUA_NO_UTIL", "XLUA_NO_PROFILER", "THREAD_SAFE"])
     player("player-android-il2cpp-features", "android-il2cpp", FEATURES)
     player("player-android-il2cpp-everything", "android-il2cpp",
            FEATURES + ["GEN_CODE_MINIMIZE", "THREAD_SAFE", "HOTFIX_ENABLE"])
@@ -228,8 +228,7 @@ def configurations():
     player("player-android-il2cpp-gen-code-minimize-source-gen", "android-il2cpp", ["GEN_CODE_MINIMIZE"], source_gen=True)
     player("player-android-il2cpp-minimal-source-gen", "android-il2cpp", MINIMAL, source_gen=True)
     player("player-android-il2cpp-minimal-no-gcm-source-gen", "android-il2cpp", MINIMAL + ["XLUA_NO_GCM"], source_gen=True)
-    player("player-legacy-options", "android-il2cpp", ["NATIVE_LUA_PUSHSTRING", "SINGLE_ENV", "GENERIC_SHARING",
-                                                       "NOT_GEN_WARNING"])
+    player("player-legacy-options", "android-il2cpp", ["NATIVE_LUA_PUSHSTRING", "GENERIC_SHARING", "NOT_GEN_WARNING"])
     by_name = {c[0]: c for c in out}
     out += [("assets-" + n,) + by_name[n][1:4] + ("assets",) for n in ASSETS_LAYOUT]
     SOURCE_GEN_CONFIGS.update("assets-" + n for n in ASSETS_LAYOUT if n in SOURCE_GEN_CONFIGS)

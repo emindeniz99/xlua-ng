@@ -15,6 +15,9 @@ using XLua;
 // FRAME_BALLAST is a Lua file, FRAME_JIT=off turns LuaJIT's compiler off. README.md says the rest.
 [assembly: CSharpCallLua(typeof(Action), typeof(Action<int>), typeof(Action<string>), typeof(IEnumerator))]
 
+// Collections and delegates that Lua uses: float is configured, int is not.
+[assembly: LuaCallCSharp(typeof(List<float>), typeof(Dictionary<string, float>), typeof(Action<float>))]
+
 [CSharpCallLua] public delegate void TickFunction(float dt);
 [CSharpCallLua] public delegate double CountFunction();
 [CSharpCallLua] public delegate void SelfFunction(LuaTable self, float dt);
@@ -52,13 +55,27 @@ public struct PlainVec
     public PlainVec(float x, float y, float z) { X = x; Y = y; Z = z; }
 }
 
-// RaycastHit, which xLua does not configure either
+// RaycastHit has these fields and properties: nothing public but the properties, and no setter for the collider.
+#if HIT_COPIED
+[GCOptimize]
+#endif
 [LuaCallCSharp]
 public struct Hit
 {
-    public Vec3 Point, Normal;
-    public float Distance;
-    public int Collider;
+    Vec3 m_Point, m_Normal;
+    uint m_FaceID;
+    float m_Distance;
+    float m_U, m_V;
+    int m_Collider;
+    public Vec3 Point { get { return m_Point; } set { m_Point = value; } }
+    public Vec3 Normal { get { return m_Normal; } set { m_Normal = value; } }
+    public float Distance { get { return m_Distance; } set { m_Distance = value; } }
+    public int TriangleIndex { get { return (int)m_FaceID; } }
+    public int Collider { get { return m_Collider; } }
+    public Hit(Vec3 point, Vec3 normal, float distance, int collider)
+    {
+        m_Point = point; m_Normal = normal; m_Distance = distance; m_Collider = collider; m_FaceID = 0; m_U = m_V = 0;
+    }
 }
 
 // Transform
@@ -92,6 +109,9 @@ public class HitArgs : EventArgs
 {
     public int Amount { get; set; }
 }
+
+[LuaCallCSharp, GCOptimize]
+public enum Mood { Calm, Angry }
 
 // WaitForSeconds
 [LuaCallCSharp]
@@ -156,7 +176,7 @@ public class World
 
     public bool Raycast(Vec3 from, Vec3 direction, out Hit hit)
     {
-        hit = new Hit { Point = from, Normal = direction, Distance = 1, Collider = 5 };
+        hit = new Hit(from, direction, 1, 5);
         return true;
     }
 
@@ -167,6 +187,26 @@ public class World
     public void TakeObject(object o) { }
     public void Each(Action<int> f) { }
 
+    // What a script uses besides: collections, enums, statics, delegates of C#, overloads, params, nullables, generics.
+    public List<int> Numbers { get; } = new List<int> { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+    public List<float> Floats { get; } = new List<float> { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+    public Dictionary<string, float> Costs { get; } = new Dictionary<string, float> { { "a", 1 }, { "b", 2 } };
+    public Action<float> OnFloat { get; set; } = x => { };
+    public List<Thing> Things { get { return m_Things; } }
+    public Dictionary<string, int> Prices { get; } = new Dictionary<string, int> { { "a", 1 }, { "b", 2 } };
+    public int[] Array { get; } = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+    public Vec3[] Points { get; } = new Vec3[10];
+    public Mood Mood { get; set; }
+    public static int Add(int a, int b) { return a + b; }
+    public Action<int> OnNumber { get; set; } = x => { };
+    public int Pick(int x) { return x; }
+    public string Pick(string x) { return x; }
+    public int Many(params int[] x) { return x.Length; }
+    public int? Maybe(int? x) { return x; }
+    public Mood Next(Mood m) { return m == Mood.Calm ? Mood.Angry : Mood.Calm; }
+    public object GetComponent(Type type) { return Player; }
+    public long Ticks { get { return 5000000000L; } }
+    public string Label2(int i) { return i % 2 == 0 ? "even" : "odd"; }
     [BlackList] public Thing At(int i) { return m_Things[i]; }
 }
 

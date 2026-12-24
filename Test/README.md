@@ -2899,6 +2899,8 @@ library that has `LuaScript`). Results for 2021.3 and 2022.3:
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
+With a LuaJIT library as `--plugin`, the cases that make and close environments also check what `LuaEnv.Dispose` does
+about old values on the stack (`ClearStackBelow`): without it four of them fail there, and none with Lua 5.5.
 The program contains Unity's libil2cpp, so keep it on your machine.
 
 [Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
@@ -3953,9 +3955,9 @@ preset with its `XLUA_REFLECTION` opt-in):
   `XLUA_ANDROID_SOURCE_PLUGIN`, iOS, tvOS, WebGL, Switch and UWP IL2CPP; with
   `HOTFIX_ENABLE`; Android IL2CPP with each feature define, `GEN_CODE_MINIMIZE`,
   `THREAD_SAFE`, `DEVELOPMENT_BUILD`, all feature defines and all of them
-  together, `XLUA_MEMORY_DIAGNOSTICS` with `XLUA_NO_UTIL`, `XLUA_NO_PROFILER`,
-  `SINGLE_ENV` and `THREAD_SAFE`; iOS with the feature defines and hotfix; `NATIVE_LUA_PUSHSTRING`,
-  `SINGLE_ENV`, `GENERIC_SHARING` and `NOT_GEN_WARNING`.
+  together, `XLUA_MEMORY_DIAGNOSTICS` with `XLUA_NO_UTIL`, `XLUA_NO_PROFILER`
+  and `THREAD_SAFE`; iOS with the feature defines and hotfix; `NATIVE_LUA_PUSHSTRING`,
+  `GENERIC_SHARING` and `NOT_GEN_WARNING`.
 - **The bridge checks:** with `ikdasm` or `monodis` (Mono) on the PATH, every configuration
   also disassembles the runtime assembly (`XLua`, or `Assembly-CSharp` in the
   Assets layout) and checks that it calls `xlua_tryget_cachedud_checked` and

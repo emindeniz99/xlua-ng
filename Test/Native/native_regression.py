@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_finalizer, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -740,6 +740,29 @@ assert(not pcall(xlua.structclone))
 tagged, untagged, plainmeta, object, lud = nil
 """)
     lib.lua_settop(state, 0)
+
+
+def check_c_function_result(state):
+    """A lua_CFunction returns an int, and the ABI of x64 leaves the upper half of the result
+    register undefined. LuaJIT's interpreter took all of it for the number of results and read
+    far outside the stack (build/LUA_PATCHES.md). Python's ctypes leaves such a value on Windows;
+    this callback returns one everywhere."""
+    lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+    lib.lua_pushcclosure.restype = None
+
+    @C.CFUNCTYPE(C.c_int64, P)
+    def answer(L):
+        lib.lua_pushnumber(L, 42.0)
+        return 0x7f5400000001
+    lib.lua_pushcclosure(state, C.cast(answer, P), 0)
+    lib.lua_setglobal(state, b"answer")
+    run(state, """
+        for i = 1, 200 do
+            local x, y = answer()
+            assert(x == 42 and y == nil)
+            assert(select("#", answer()) == 1)
+        end
+    """)
 
 
 def check_struct_finalizer(state):

@@ -14,6 +14,7 @@ namespace XLua.SourceGenerator
         public const string BindingsFile = "XLua.Bindings.g.cs";
         public const string BridgesFile = "XLua.Bridges.g.cs";
         public const string StructsFile = "XLua.Structs.g.cs";
+        public const string DelegateCallsFile = "XLua.DelegateCalls.g.cs";
         public const string PackFile = "XLua.PackUnpack.g.cs";
         public const string LinkXmlFile = "XLua.LinkXml.g.cs";
         public const string HotfixBridgesFile = "XLua.HotfixBridges.g.cs";
@@ -144,6 +145,8 @@ namespace XLua.SourceGenerator
             }
             spc.AddSource(BindingsFile, SourceText.From(Bindings(assembly, named, wrappers), Encoding.UTF8));
             if (wrappers.DelegateBridges.Length > 0) spc.AddSource(BridgesFile, SourceText.From(Bridges(assembly, wrappers), Encoding.UTF8));
+            if (wrappers.DelegateCalls.Length > 0)
+                spc.AddSource(DelegateCallsFile, SourceText.From(Class(assembly, "DelegateCalls", "the calls of [LuaCallCSharp] delegates", wrappers.DelegateCalls, wrappers.Pragmas), Encoding.UTF8));
             if (wrappers.HotfixBridges.Length > 0)
             {
                 spc.AddSource(HotfixBridgesFile, SourceText.From(Class(assembly, "HotfixBridges",

@@ -15,7 +15,7 @@ assert(ok, tostring(err))
 ok, err = pcall(function() CS.System.NoSuchTypeHere.Bar = 1 end) -- Foo is cached now
 assert(not ok and err:find('No such type: System.NoSuchTypeHere', 1, true), tostring(err))
 
--- Generic types through the namespace's __call, and pairs over an IEnumerable (enumerable_pairs).
+-- Generic types through the namespace's __call, and pairs over an IEnumerable.
 local List = CS.System.Collections.Generic.List(CS.System.Int32)
 local list = List()
 list:Add(1)

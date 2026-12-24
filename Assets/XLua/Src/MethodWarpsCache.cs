@@ -837,11 +837,14 @@ namespace XLua
             {
                 return null;
             }
-            if (!delegateCache.ContainsKey(type))
+            LuaCSFunction call;
+            if (!delegateCache.TryGetValue(type, out call))
             {
-                delegateCache[type] = _GenMethodWrap(type, type.ToString(), new MethodBase[] { type.GetMethod("Invoke") }).Call;
+                call = Binding.BindingRegistry.DelegateCall(type)
+                    ?? _GenMethodWrap(type, type.ToString(), new MethodBase[] { type.GetMethod("Invoke") }).Call;
+                delegateCache[type] = call;
             }
-            return delegateCache[type];
+            return call;
         }
 
         public LuaCSFunction GetEventWrap(Type type, string eventName)

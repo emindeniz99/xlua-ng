@@ -935,6 +935,9 @@ static int describe_error(lua_State *L, lua_State *T, int level) {
 	xlua_core_t *xc = xlua_core_of(L);
 	size_t reserve = xc->reserve;
 	int msg = lua_gettop(L), err = msg, is_string = lua_tostring(L, err) != NULL;
+	if (L == T && is_string && xlua_core_stop_described(L, xc, err)) {
+		return 1;  /* the stop, raised again on the way out: the first traceback stays */
+	}
 	xc->reserve = XLUA_CORE_ERROR_RESERVE;
 	if (!is_string) {  /* is error object not a string? */
 		int st;

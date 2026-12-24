@@ -862,6 +862,7 @@ namespace XLua.Binding
         internal readonly List<KeyValuePair<Type, string>> names = new List<KeyValuePair<Type, string>>();
         internal readonly List<KeyValuePair<Type, Func<int, LuaEnv, LuaBase>>> interfaceBridges = new List<KeyValuePair<Type, Func<int, LuaEnv, LuaBase>>>();
         internal readonly List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>> delegates = new List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>>();
+        internal readonly List<KeyValuePair<Type, LuaDLL.lua_CSFunction>> delegateCalls = new List<KeyValuePair<Type, LuaDLL.lua_CSFunction>>();
         internal readonly List<KeyValuePair<Type, Action<LuaEnv, ObjectTranslator>>> structs = new List<KeyValuePair<Type, Action<LuaEnv, ObjectTranslator>>>();
         internal readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
         internal readonly List<KeyValuePair<Type, MethodInfo[]>> extensionMethods = new List<KeyValuePair<Type, MethodInfo[]>>();
@@ -935,6 +936,13 @@ namespace XLua.Binding
         public void Delegate(Type delegateType, Func<DelegateBridge, Delegate> create)
         {
             delegates.Add(new KeyValuePair<Type, Func<DelegateBridge, Delegate>>(delegateType, create));
+        }
+
+        // How Lua calls a [LuaCallCSharp] delegate type, without reflection: call
+        // gets the delegate as argument 1. The errors are those of a method.
+        public void DelegateCall(Type delegateType, LuaDLL.lua_CSFunction call)
+        {
+            delegateCalls.Add(new KeyValuePair<Type, LuaDLL.lua_CSFunction>(delegateType, call));
         }
 
         // Generate Code's output (Assets/XLua/Gen/XLuaGenAutoRegister.cs and
@@ -1118,6 +1126,7 @@ namespace XLua.Binding
         static readonly Dictionary<Type, Func<DelegateBridge, Delegate>> delegates = new Dictionary<Type, Func<DelegateBridge, Delegate>>();
         // The same entries in registration order, for the lookup by signature.
         static readonly List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>> delegateOrder = new List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>>();
+        static readonly Dictionary<Type, LuaDLL.lua_CSFunction> delegateCalls = new Dictionary<Type, LuaDLL.lua_CSFunction>();
         static volatile MethodInfo[] bridgeMethods = null;
         static readonly HashSet<Type> structTypes = new HashSet<Type>();
         static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
@@ -1167,6 +1176,10 @@ namespace XLua.Binding
                     if (delegates.ContainsKey(kv.Key)) continue;
                     delegates.Add(kv.Key, kv.Value);
                     delegateOrder.Add(kv);
+                }
+                foreach (var kv in b.delegateCalls)
+                {
+                    if (!delegateCalls.ContainsKey(kv.Key)) delegateCalls.Add(kv.Key, kv.Value);
                 }
                 foreach (var kv in b.structs)
                 {
@@ -1513,6 +1526,16 @@ namespace XLua.Binding
             lock (sync)
             {
                 return delegates.TryGetValue(type, out creator);
+            }
+        }
+
+        // The generated call of a delegate type, or null.
+        internal static LuaDLL.lua_CSFunction DelegateCall(Type type)
+        {
+            LuaDLL.lua_CSFunction call;
+            lock (sync)
+            {
+                return delegateCalls.TryGetValue(type, out call) ? call : null;
             }
         }
 
