@@ -895,6 +895,13 @@ local indexfuncs = {[C] = function(obj, key) return "base " .. tostring(key) end
 local arrayindexer = function(obj, i) return i * 10 end
 return methods, getters, csindexer, A, indexfuncs, arrayindexer
 """, 6)
+    # Members in a table with a metatable, and under keys that are no short names.
+    make(b"oi_keys", lib.gen_obj_indexer, """
+long = ("k"):rep(100)
+local methods = {m = "method", no = false, [long] = "long name", [2.5] = "float", [true] = "boolean"}
+setmetatable(methods, {__index = function(t, k) return k == "late" and "from __index" or nil end})
+return methods, {g = function(obj) return "getter of " .. obj.name end}, nil, nil, {}, nil
+""", 6)
     make(b"oi_empty", lib.gen_obj_indexer, chain + "return nil, nil, nil, A, {}, nil", 6)
     make(b"oi_none", lib.gen_obj_indexer, "return nil, nil, nil, nil, {}, nil", 6)
     make(b"on", lib.gen_obj_newindexer, chain + """
@@ -924,6 +931,8 @@ return setters, A, indexfuncs
     for index, name in [(-2, b"collected"), (7, b"alive")]:
         C.cast(push_userdata(state, 4), C.POINTER(C.c_int))[0] = index
         lib.lua_setglobal(state, name)
+    C.memset(push_userdata(state, 2), 0xFE, 2)  # -2, but too small for a pool index
+    lib.lua_setglobal(state, b"small")
     # The error has the line of the first Lua function; called by C alone there is none.
     push_results(state, "return on_none, {}, 'nope', 1", 4)
     assert lib.lua_pcall(state, 3, 0, 0) == LUA_ERRRUN
@@ -949,6 +958,20 @@ assert(#calls == 1)
 assert(select("#", oi_empty(obj, "x")) == 0)  -- chain ends with no entry
 assert(select("#", oi_empty(obj, "x")) == 0)
 assert(select("#", oi_none(obj, 1)) == 0)
+-- PUC Lua finds a short name in the table itself, without the API: every other key and
+-- table must give what lua_gettable gives.
+for key, value in pairs({m = "method", [long] = "long name", [2.5] = "float", [true] = "boolean",
+                         late = "from __index", no = false, g = "getter of obj"}) do
+    assert(oi_keys(obj, key) == value, key)
+end
+for _, key in ipairs({"absent", long .. "k", 2, false}) do
+    assert(select("#", oi_keys(obj, key)) == 0)
+end
+assert(select("#", oi_keys(obj)) == 0 and select("#", oi_keys(obj, nil)) == 0)
+debug.setupvalue(oi_keys, 1, 7)
+raises("attempt to index a number value", oi_keys, obj, "m")
+debug.setupvalue(oi_keys, 1, nil)
+assert(select("#", oi_keys(obj, "m")) == 0 and oi_keys(obj, "g") == "getter of obj")
 
 on(obj, "s", 1)
 on(obj, "cs", 2)
@@ -978,7 +1001,7 @@ raises("after Lua collected it", on, collected, "s", 1)
 assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
 assert(select("#", oi_none()) == 0)
 collected, alive, small = nil
-oi, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
+oi, oi_keys, long, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
 
@@ -1314,7 +1337,8 @@ def check_call_values(state):
     for name, args in [("pcall_prepare", [P, C.c_int, C.c_int]), ("xlua_method_prepare", [P, C.c_int, C.c_int, I]),
                        ("xlua_pcall_value", [P, C.c_int, C.c_int, C.c_int, I64, I]),
                        ("xlua_call_values", [P, C.c_int, C.c_int, C.c_int, C.c_int64, C.c_int64, C.c_int64, I64, I]),
-                       ("xlua_to_values", [P, C.c_int, I, I64, I64, I64]), ("get_error_func_ref", [P]),
+                       ("xlua_to_values", [P, C.c_int, C.POINTER(P), I, I64, I64, I64]), ("xlua_toself", [P, C.c_int, C.POINTER(P)]),
+                       ("get_error_func_ref", [P]),
                        ("xlua_tocsobj_safe", [P, C.c_int]), ("xlua_tocsobj_fast", [P, C.c_int])]:
         getattr(lib, name).argtypes = args
         getattr(lib, name).restype = C.c_int
@@ -1324,6 +1348,9 @@ def check_call_values(state):
     lib.lua_tonumber.restype = C.c_double
     error_ref = lib.get_error_func_ref(state)
     value, valid, kind = C.c_int64(-7), C.c_int(-7), C.c_int(-7)
+    lib.xlua_gl.argtypes = [P]
+    lib.xlua_gl.restype = P
+    gl = P()
 
     def bits(d):
         return struct.unpack("<q", struct.pack("<d", d))[0]
@@ -1349,12 +1376,16 @@ def check_call_values(state):
                 first = 2 if mode else 1
                 for convs in [(1, 2, 3), (2, 3, 1), (3, 1, 2), (1, 1, 1), (2,), (1, 3), ()]:
                     code = mode | sum(conv << 4 * (n + 1) for n, conv in enumerate(convs))
-                    got = lib.xlua_to_values(state, code, C.byref(self_index), *refs)
+                    gl.value = None
+                    got = lib.xlua_to_values(state, code, C.byref(gl), C.byref(self_index), *refs)
                     want = [single(first + n, conv) for n, conv in enumerate(convs)]
                     assert got == sum(ok << n for n, (_, ok) in enumerate(want)), (picked, mode, convs, got)
                     assert [a.value for a in args] == [v for v, _ in want] + [0] * (3 - len(want)), (picked, mode, convs)
                     assert self_index.value == [-1, lib.xlua_tocsobj_fast(state, 1), lib.xlua_tocsobj_safe(state, 1)][mode]
-                    assert lib.lua_gettop(state) == 4
+                    assert lib.lua_gettop(state) == 4 and gl.value == lib.xlua_gl(state)
+                if mode:
+                    gl.value = None
+                    assert lib.xlua_toself(state, mode - 1, C.byref(gl)) == self_index.value and gl.value == lib.xlua_gl(state)
             lib.lua_settop(state, 0)
     # A C# object as self.
     lib.lua_createtable(state, 0, 0)
@@ -1364,8 +1395,10 @@ def check_call_values(state):
     lib.xlua_pushcsobj.argtypes = [P, C.c_int, C.c_int, C.c_bool, C.c_int]
     lib.xlua_pushcsobj(state, 42, meta, True, cache)
     lib.xlua_pushinteger(state, 9)
-    lib.xlua_to_values(state, 0x11, C.byref(self_index), *refs)
+    lib.xlua_to_values(state, 0x11, C.byref(gl), C.byref(self_index), *refs)
     assert (self_index.value, args[0].value) == (42, 9)
+    assert [lib.xlua_toself(state, safe, C.byref(gl)) for safe in (0, 1)] == [
+        lib.xlua_tocsobj_fast(state, 1), lib.xlua_tocsobj_safe(state, 1)]
     lib.lua_settop(state, 0)
 
     run(state, """seen = {}
@@ -1436,6 +1469,7 @@ def check_call_values(state):
         assert want != -1 or b"no bad" in lib.lua_tolstring(state, -1, None)
         lib.lua_settop(state, 1)
     lib.lua_settop(state, 0)
+    lib.luaL_unref.argtypes = [P, C.c_int, C.c_int]
     for ref in list(functions.values()) + [meta, cache]:
         lib.luaL_unref(state, REGISTRY, ref)
     run(state, "seen, record, fail, obj, result = nil")
@@ -2652,6 +2686,20 @@ assert(select("#", none()) == 0)
 assert(debug.setupvalue(none, 2, true) == "")
 raises("the error flag is set without an error object", none)
 assert(select("#", none()) == 0)  -- the error flag was reset
+-- The trampoline reads its upvalues without the API on PUC Lua: any other value that
+-- debug.setupvalue puts there counts as lua_toboolean and lua_tocfunction say.
+debug.setupvalue(none, 2, nil)
+assert(select("#", none()) == 0)
+debug.setupvalue(none, 2, 0)
+raises("the error flag is set without an error object", none)
+for _, value in ipairs({false, 7, "text", {}, raises}) do
+    debug.setupvalue(none, 1, value)
+    raises("upvalue 1 is not a C function", none)
+end
+debug.setupvalue(none, 1, nil)
+raises("upvalue 1 is not a C function", none)
+debug.setupvalue(none, 1, rawlen or rawequal)
+raises("bad argument #1", none)
 """)
     # The GEN_CODE_MINIMIZE dispatcher, as LuaEnv sets it: wrapper id 7 triples its argument.
     WrapperCaller = C.CFUNCTYPE(C.c_int, P, C.c_int, C.c_int)
@@ -2674,6 +2722,8 @@ assert(debug.setupvalue(wrapper, 2, true) == "")
 local ok, err = pcall(wrapper)
 assert(not ok and tostring(err):find("the error flag is set without an error object", 1, true), tostring(err))
 assert(select("#", wrapper()) == 0)
+debug.setupvalue(wrapper, 2, nil)
+assert(wrapper(5) == 15)
 local events = {}
 xlua.sethook(function(event, name, where) events[#events + 1] = {event, name, where} end)
 local chunk = load("return 1", "=main chunk")

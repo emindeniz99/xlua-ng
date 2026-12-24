@@ -98,7 +98,18 @@ namespace XLua
             // The main thread of the last environment needs no native call. While that
             // one closes, its address can already be a thread of another environment.
             if (found != null && found.Main == L && !found.Translator.closing) return found.Translator;
-            var ptr = LuaAPI.xlua_gl(L);
+            return FindByState(LuaAPI.xlua_gl(L));
+#endif
+        }
+
+        // Find for what xlua_gl gives for the thread, which a native call that
+        // reads the arguments brings along.
+        internal ObjectTranslator FindByState (RealStatePtr ptr)
+        {
+#if SINGLE_ENV
+            return lastTranslator;
+#else
+            var found = last;
             if (found != null && found.Ptr == ptr) return found.Translator;
             WeakReference weak;
             if (translators.TryGetValue(ptr, out weak))

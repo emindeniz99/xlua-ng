@@ -256,19 +256,23 @@ namespace XLua.LuaDLL
         // double as its bits, 3 lua_toboolean. Returns a bit for each: 0 for an
         // integer that xlua_tointeger64 calls invalid, and with
         // XLUA_STRICT_INT_RANGE for all, so that the typed functions below
-        // check each one.
-        internal static int xlua_to_values(IntPtr L, int convs, out int self, out long a, out long b, out long c)
+        // check each one. gl is xlua_gl's result, for ObjectTranslatorPool.Find.
+        internal static int xlua_to_values(IntPtr L, int convs, out IntPtr gl, out int self, out long a, out long b, out long c)
         {
 #if XLUA_STRICT_INT_RANGE
-            to_values(L, convs, out self, out a, out b, out c);
+            to_values(L, convs, out gl, out self, out a, out b, out c);
             return 0;
 #else
-            return to_values(L, convs, out self, out a, out b, out c);
+            return to_values(L, convs, out gl, out self, out a, out b, out c);
 #endif
         }
 
+        // self's pool index alone, and gl as above.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int xlua_toself(IntPtr L, int safe, out IntPtr gl);
+
         [DllImport(LUADLL, EntryPoint = "xlua_to_values", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int to_values(IntPtr L, int convs, out int self, out long a, out long b, out long c);
+        internal static extern int to_values(IntPtr L, int convs, out IntPtr gl, out int self, out long a, out long b, out long c);
 
         // What kind of number the value at index is, for overload selection
         // (OverloadScore): 0 not a number, 1 a float without an integer value,

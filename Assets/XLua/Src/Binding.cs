@@ -151,21 +151,43 @@ namespace XLua.Binding
             return translator.FastGetCSObj(L, index);
         }
 
-        // The self (argument 1) of an instance method, FastGetCSObj, and up to
-        // three arguments after it that are numbers or booleans, in one native
-        // call. convs and the values are xlua_to_values' (LuaDLLBridge.cs). An
-        // argument whose bit of valid is not set is read again by the caller
-        // with its xlua_check* function, which raises its error.
-        public static object GetSelfAndValues(ObjectTranslator translator, RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        // The start of an instance method: ObjectTranslatorPool.Find and
+        // FastGetCSObj for argument 1 in one native call.
+        public static object GetSelf(RealStatePtr L, out ObjectTranslator translator)
         {
-            return translator.GetSelfAndValues(L, convs, out a, out b, out c, out valid);
+            RealStatePtr gl;
+#if XLUA_BRIDGE_CHECKS
+            int self = LuaAPI.xlua_toself(L, 1, out gl);
+#else
+            int self = LuaAPI.xlua_toself(L, 0, out gl);
+#endif
+            translator = ObjectTranslatorPool.Instance.FindByState(gl);
+            return translator.getCsObj(L, 1, self);
         }
 
-        // The same for a static method.
+        // The same with up to three arguments after self that are numbers or
+        // booleans. convs and the values are xlua_to_values' (LuaDLLBridge.cs).
+        // An argument whose bit of valid is not set is read again by the caller
+        // with its xlua_check* function, which raises its error.
+        public static object GetSelfAndValues(RealStatePtr L, out ObjectTranslator translator, int convs, out long a, out long b, out long c, out int valid)
+        {
+            RealStatePtr gl;
+            int self;
+#if XLUA_BRIDGE_CHECKS
+            valid = LuaAPI.xlua_to_values(L, convs | 2, out gl, out self, out a, out b, out c);
+#else
+            valid = LuaAPI.xlua_to_values(L, convs | 1, out gl, out self, out a, out b, out c);
+#endif
+            translator = ObjectTranslatorPool.Instance.FindByState(gl);
+            return translator.getCsObj(L, 1, self);
+        }
+
+        // The arguments of a static method.
         public static void GetValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
         {
+            RealStatePtr gl;
             int self;
-            valid = LuaAPI.xlua_to_values(L, convs, out self, out a, out b, out c);
+            valid = LuaAPI.xlua_to_values(L, convs, out gl, out self, out a, out b, out c);
         }
 
         // The start of an interface bridge's call of the method name of its table:

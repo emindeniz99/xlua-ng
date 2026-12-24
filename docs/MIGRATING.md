@@ -539,11 +539,12 @@ alike:
   plugins with the C# update: an older plugin now fails the version check
   when the first `LuaEnv` starts, instead of failing at the first
   `LuaTable` access.
-- **Native bridge version 114 (2026-12-24):** the plugin adds
+- **Native bridge version 115 (2026-12-24):** the plugin adds `xlua_toself`,
   `xlua_to_values`, `xlua_method_prepare`, `xlua_pcall_value` and
   `xlua_call_values`, which do several steps of a call between C# and Lua in
   one native call
   ([research/2026-12-24-call-cost.md](research/2026-12-24-call-cost.md)).
+  Version 114 was in no release: its `xlua_to_values` had other parameters.
   Values, exceptions and the stack are as before. Rebuild the plugins with the
   C# update, and build again, so that the source generator's code uses them.
 - **Windows ARM64:** `build/make_win_arm64_*.bat` build `Plugins/arm64/xlua.dll`

@@ -1036,11 +1036,12 @@ namespace Game {
         Assert.Compiles(run);
         Func<string, string> source = name => run.Result.GeneratedSources.Select(s => s.SourceText.ToString()).Single(s => s.Contains("// Game." + name + "\n") && s.Contains("__Register"));
         string together = source("Together");
-        Assert.True(together.Contains("GetSelfAndValues(translator, L, 0x3120,"), "a float, a byte and a bool");
-        Assert.True(together.Contains("GetSelfAndValues(translator, L, 0x10,"), "an int property");
+        Assert.True(together.Contains("GetSelfAndValues(L, out translator, 0x3120,"), "a float, a byte and a bool");
+        Assert.True(together.Contains("GetSelfAndValues(L, out translator, 0x10,"), "an int property");
         Assert.True(together.Contains("GetValues(L, 0x210,"), "a long and a double of a static method");
         Assert.True(together.Contains("byte _y = (gen_valid & 2) != 0 ? unchecked((byte)gen_value1) : global::XLua.LuaDLL.Bridge.xlua_checkbyte(L, 3);"),
             "an integer that is refused goes to its check, which raises the error");
+        Assert.True(source("Apart").Contains("global::Game.Apart gen_to_be_invoked = (global::Game.Apart)global::XLua.Binding.BindingApi.GetSelf(L, out translator);"), "GetSelf");
         foreach (string name in new[] { "Apart", "Value" }) Assert.True(!source(name).Contains("GetSelfAndValues") && !source(name).Contains(".GetValues("), name);
     }
 

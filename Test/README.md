@@ -665,7 +665,7 @@ slots (36 with `XLUA_EXPORTS=managed`). `native_regression.py`'s
 `_getfieldvalue` against those reads followed by `xlua_tointeger64`,
 `lua_tonumber` or `lua_toboolean` and `lua_settop`: every value kind, raw and
 through `__index`, a failing `__index`, and the 64-bit integers.
-`call_values` (2026-12-24) checks `xlua_to_values`, `xlua_method_prepare`,
+`call_values` (2026-12-24) checks `xlua_toself`, `xlua_to_values`, `xlua_method_prepare`,
 `xlua_pcall_value` and `xlua_call_values` in the same way against the single
 calls they stand for.
 `native_regression.py` also calls exports that `LuaDLL.cs` does not import
@@ -4249,6 +4249,14 @@ Test/Native/benchmark.sh /absolute/path/bench-out
 python3 Test/Native/benchmark.py --plugin 5.5.1=/absolute/path/libxlua.so --output /absolute/path/bench-out
 python3 Test/Native/benchmark.py --compare old/benchmark.json new/benchmark.json
 ```
+
+Since 2026-12-24 the script sets `MONO_THREADS_SUSPEND=preemptive` unless the
+variable is set, prints the mode and records it. Mono 6.8 on Linux starts in
+hybrid mode, where each call between C# and native code costs several times as
+much (`static_call`: 204 ns against 58). `lua_cs` and `cs_lua` numbers recorded
+on Linux before that date, also those in `docs/research` and `docs/design`,
+overstate these calls; compare them only with each other. Which mode Mono starts
+in on macOS and Windows, and which Unity's Mono uses, was not checked.
 
 `Test/Native/Benchmark.cs` holds the cases. Each case runs a fixed number of
 iterations: one warm-up run, five timed runs (`--runs`, `--warmup`; `--scale`
