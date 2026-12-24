@@ -456,6 +456,15 @@ namespace XLua
             RemoveFields("package", null, "loadlib");
             RemoveFields("package", "loaded", "io");
             RemoveFields("package", "preload", "socket", "socket.core", "mime", "mime.core");
+            // The io library's default files (liolib.c), which debug.getregistry() shows. The
+            // metatable of files, "FILE*", stays: stdin, stdout and stderr need it for their
+            // __gc, and without a file it opens none.
+            foreach (string name in new[] { "_IO_input", "_IO_output" })
+            {
+                LuaAPI.xlua_pushasciistring(rawL, name);
+                LuaAPI.lua_pushnil(rawL);
+                LuaAPI.lua_rawset(rawL, LuaIndexes.LUA_REGISTRYINDEX);
+            }
             // The searchers are preload, Lua, C and C root (loadlib.c).
             int top = LuaAPI.lua_gettop(rawL);
             foreach (string name in new[] { "searchers", "loaders" }) // LuaJIT: loaders, or both names for one table
