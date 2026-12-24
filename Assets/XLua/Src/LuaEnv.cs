@@ -402,7 +402,6 @@ namespace XLua
 
                 translator.CreateArrayMetatable(rawL);
                 translator.CreateDelegateMetatable(rawL);
-                translator.CreateEnumerablePairs(rawL);
 
                 // The libraries scripts see (LuaOptions.Libraries), after the setup that uses them.
                 OpenLibraries(options == null ? LuaLibs.Default : options.Libraries);

@@ -2280,3 +2280,68 @@ function CMyTestCaseLuaCallCSCoverage.CaseCallOverloads(self)
     ASSERT_EQ(C.Nested(nested, 5), "3:5,in 5,5.5")
     ASSERT_EQ(table.concat(seen, " "), "3:0,in 0,0.5 3:1,in 1,1.5 3:2,in 2,2.5 3:3,in 3,3.5 3:4,in 4,4.5")
 end
+
+-- A [LuaCallCSharp] delegate called through generated code gives what one
+-- called by reflection gives, errors included.
+function CMyTestCaseLuaCallCSCoverage.CaseDelegateCalls(self)
+    local C = CS.Coverage.DelegateCalls
+    local function show(v)
+        if type(v) ~= "userdata" then return type(v) .. ":" .. tostring(v) end
+        local ok, x = pcall(function() return v.X .. ";" .. v.Y end)
+        return ok and x or "object"
+    end
+    local function call(name, ...)
+        local function pack(...) return {n = select("#", ...), ...} end
+        local results = pack(pcall(C.Make(name), ...))
+        local out = {}
+        for i = 1, results.n do out[i] = show(results[i]) end
+        local text = table.concat(out, " ")
+        return (text:gsub("\n.*", ""):gsub("Plain", "Bound")) -- without the stack trace
+    end
+    local function same(name, ...)
+        local bound, plain = call("Bound" .. name, ...), call("Plain" .. name, ...)
+        ASSERT_EQ(bound, plain)
+        return bound
+    end
+    local at, plainAt = CS.Coverage.PackedPoint(1, 2), CS.Coverage.BoxedPoint()
+    plainAt.X, plainAt.Y = 3, 4
+    local friday = 5
+
+    ASSERT_TRUE(same("Mix", 1, "abc", at, 1.5, 10, 20):find("2;4", 1, true) ~= nil)
+    same("Mix", 1, "abc", at, 1.5)
+    same("Mix", 1, nil, {X = 5, Y = 6}, 1)
+    same("Mix", 1, "abc")
+    same("Mix", "x", 5, at, 1.5)
+    same("Mix", 2.5, "abc", at, 1.5)
+    same("Mix", 1, "abc", "no struct", 1.5)
+    same("Mix")
+
+    ASSERT_EQ(same("Default", 1), "boolean:true string:1,5,c")
+    same("Default", 1, 2)
+    same("Default", 1, 2, "x")
+    ASSERT_EQ(call("BoundDefault", "x"):find("invalid arguments to Coverage.BoundDefault", 1, true) ~= nil, true)
+    ASSERT_EQ(call("PlainDefault", "x"):find("invalid arguments to Coverage.BoundDefault", 1, true) ~= nil, true)
+
+    ASSERT_EQ(same("Object", "o", plainAt, friday, 7), "boolean:true string:o,3,Friday,7")
+    same("Object", nil, plainAt, friday, nil)
+    same("Object", at, {X = 1}, 5)
+    same("Object", at, nil, friday, nil)
+    same("Object", at, plainAt, nil, nil)
+    same("Object")
+
+    -- Both listeners of a multicast delegate, a target that is gone, and no delegate.
+    C.Sum = 0
+    ASSERT_EQ(same("Twice", 4), "boolean:true")
+    ASSERT_EQ(C.Sum, 16)
+    ASSERT_TRUE(same("Throws", 9):find("c# exception:System.ObjectDisposedException", 1, true) ~= nil)
+    same("Number")
+    same("Number", nil)
+    same("Number", "x")
+    same("Number", 1, 2, 3)
+
+    if not CS.LuaTestCommon.NoReflection() and CS.XLua.DelegateBridge.Gen_Flag then
+        local number = C.Make("BoundNumber")
+        local bytes = CS.StaticPusherStructFlags.Allocated(function(n) for i = 1, n do number(i) end end, 2000)
+        ASSERT_EQ(bytes < 2000 or bytes, true)
+    end
+end

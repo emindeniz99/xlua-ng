@@ -2884,6 +2884,56 @@ function CMyTestCaseLuaCallCS.CaseNoReflectionPairs(self)
 	end
 end
 
+function CMyTestCaseLuaCallCS.CaseCollectionPairs(self)
+    self.count = 1 + self.count
+	if not debug.getmetatable then return end -- release players reduce debug (XLUA_REDUCED_DEBUG)
+	local api = CS.NoReflection.Api
+	local function walk(o) return debug.getmetatable(o).__pairs(o) end
+	local function each(kind)
+		local found = {}
+		for k, v in walk(api.MakeCollection(kind)) do found[#found + 1] = tostring(k) .. "=" .. tostring(v) end
+		return table.concat(found, ",")
+	end
+	ASSERT_EQ(each("int"), "0=7,1=-1")
+	ASSERT_EQ((each("float"):gsub("%.0", "")), "0=0.5,1=2")
+	ASSERT_EQ((each("double"):gsub("%.0", "")), "0=0.25,1=4")
+	ASSERT_EQ(each("long"), "0=9223372036854775807,1=2")
+	ASSERT_EQ(each("bool"), "0=true,1=false")
+	ASSERT_EQ(each("byte"), "0=255,1=0")
+	ASSERT_EQ(each("short"), "0=-3,1=4")
+	ASSERT_EQ(each("string"), "0=a,1=nil")
+	ASSERT_EQ(each("object"), "0=nil,1=1,2=b")
+	ASSERT_EQ(each("empty"), "")
+	ASSERT_EQ(each("pairs"), "x=1,y=2")
+	ASSERT_EQ(each("map"), "1=one,2=nil")
+	ASSERT_EQ(each("yield"), "0=5,1=6")
+	local ok, err = pcall(each, "throws")
+	ASSERT_EQ(ok, false)
+	ASSERT_TRUE(err:find("the second element", 1, true) ~= nil)
+
+	-- A list that changes in its loop raises, as in C#.
+	local list = api.MakeCollection("int")
+	ok, err = pcall(function() for _ in walk(list) do api.AddTo(list) end end)
+	ASSERT_EQ(ok, false)
+	ASSERT_TRUE(err:find("InvalidOperationException", 1, true) ~= nil)
+
+	-- Two loops over one list; and a loop that has ended stays ended.
+	local n = 0
+	list = api.MakeCollection("int")
+	for _, a in walk(list) do for _, b in walk(list) do n = n + a * b end end
+	ASSERT_EQ(n, 36)
+	local next, state, first = walk(list)
+	next(state, next(state, first))
+	ASSERT_EQ(next(state, 1), nil)
+	ASSERT_EQ(next(state, 1), nil)
+
+	-- No garbage for each element: one enumerator and one state for each loop.
+	local bytes = CS.StaticPusherStructFlags.Allocated(function(n)
+		for i = 1, n do for _ in walk(list) do end end
+	end, 1000)
+	ASSERT_EQ(bytes < 400 * 1000 or bytes, true)
+end
+
 -- A delegate or an interface without [CSharpCallLua] has no bridge: players
 -- never emit one, and the Editor's CodeEmit (XLUA_GENERAL here) emits only for
 -- [CSharpCallLua] types. XLUA_NO_REFLECTION leaves CodeEmit out, so the Editor
