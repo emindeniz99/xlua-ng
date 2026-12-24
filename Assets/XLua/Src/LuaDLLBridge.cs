@@ -570,7 +570,7 @@ namespace XLua.LuaDLL
         }
 #endif
 #else
-        public static void lua_pushstring(IntPtr L, string str) //For application code
+        public static unsafe void lua_pushstring(IntPtr L, string str) //For application code
         {
             if (str == null)
             {
@@ -579,10 +579,18 @@ namespace XLua.LuaDLL
             else
             {
                 int len;
-                byte[] bytes = utf8Bytes(str, out len);
-                xlua_pushlstring(L, bytes, len);
+                fixed (byte* bytes = utf8Bytes(str, out len))
+                {
+                    xlua_pushlstring_utf8(L, bytes, len);
+                }
             }
         }
+
+        // The imports with UTF-8 bytes take a pointer: Mono passes a byte[] through
+        // two calls into its runtime, 70 to 90 ns
+        // (docs/research/2026-12-24-call-cost.md).
+        [DllImport(LUADLL, EntryPoint = "xlua_pushlstring", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern unsafe void xlua_pushlstring_utf8(IntPtr L, byte* str, int size);
 
         // The UTF-8 bytes of a string that is not null, for a P/Invoke that takes
         // them with their length: in the shared buffer when they fit (this
@@ -629,42 +637,48 @@ namespace XLua.LuaDLL
         }
 
         [DllImport(LUADLL, EntryPoint = "xlua_getref_getfield", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_getref_getfield_utf8(IntPtr L, int reference, byte[] key, int len, out int top);
+        internal static extern unsafe int xlua_getref_getfield_utf8(IntPtr L, int reference, byte* key, int len, out int top);
 
         // xlua_getref_get with a string key that is not null, which it pushes
         // as lua_pushstring would (LuaTable.Get, ContainsKey).
-        public static int xlua_getref_getfield(IntPtr L, int reference, string key, out int top)
+        public static unsafe int xlua_getref_getfield(IntPtr L, int reference, string key, out int top)
         {
             int len;
-            byte[] bytes = utf8Bytes(key, out len);
-            return xlua_getref_getfield_utf8(L, reference, bytes, len, out top);
+            fixed (byte* bytes = utf8Bytes(key, out len))
+            {
+                return xlua_getref_getfield_utf8(L, reference, bytes, len, out top);
+            }
         }
 
         [DllImport(LUADLL, EntryPoint = "xlua_getref_getfieldvalue", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_getref_getfieldvalue_utf8(IntPtr L, int reference, byte[] key, int len, int conv,
+        internal static extern unsafe int xlua_getref_getfieldvalue_utf8(IntPtr L, int reference, byte* key, int len, int conv,
             out int top, out long value, out int valid);
 
         // xlua_getref_getvalue with a string key that is not null, which it
         // pushes as lua_pushstring would (LuaTable.Get of a number or a
         // boolean).
-        public static int xlua_getref_getfieldvalue(IntPtr L, int reference, string key, int conv, out int top, out long value,
+        public static unsafe int xlua_getref_getfieldvalue(IntPtr L, int reference, string key, int conv, out int top, out long value,
             out int valid)
         {
             int len;
-            byte[] bytes = utf8Bytes(key, out len);
-            return xlua_getref_getfieldvalue_utf8(L, reference, bytes, len, conv, out top, out value, out valid);
+            fixed (byte* bytes = utf8Bytes(key, out len))
+            {
+                return xlua_getref_getfieldvalue_utf8(L, reference, bytes, len, conv, out top, out value, out valid);
+            }
         }
 
         [DllImport(LUADLL, EntryPoint = "xlua_getref_setfield", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_getref_setfield_utf8(IntPtr L, int reference, byte[] key, int len, out int top);
+        internal static extern unsafe int xlua_getref_setfield_utf8(IntPtr L, int reference, byte* key, int len, out int top);
 
         // xlua_getref_set with the value on the top and a string key that is
         // not null, which it pushes as lua_pushstring would (LuaTable.Set).
-        public static int xlua_getref_setfield(IntPtr L, int reference, string key, out int top)
+        public static unsafe int xlua_getref_setfield(IntPtr L, int reference, string key, out int top)
         {
             int len;
-            byte[] bytes = utf8Bytes(key, out len);
-            return xlua_getref_setfield_utf8(L, reference, bytes, len, out top);
+            fixed (byte* bytes = utf8Bytes(key, out len))
+            {
+                return xlua_getref_setfield_utf8(L, reference, bytes, len, out top);
+            }
         }
 #endif
 
