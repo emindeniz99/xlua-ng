@@ -2692,7 +2692,7 @@ debug.setupvalue(none, 2, nil)
 assert(select("#", none()) == 0)
 debug.setupvalue(none, 2, 0)
 raises("the error flag is set without an error object", none)
-for _, value in ipairs({false, 7, "text", {}, raises}) do
+for _, value in ipairs({false, 7, "text", {}, raises, none, wrapper, string.gmatch("a", "a")}) do
     debug.setupvalue(none, 1, value)
     raises("upvalue 1 is not a C function", none)
 end
