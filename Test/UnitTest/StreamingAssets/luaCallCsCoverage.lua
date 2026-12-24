@@ -728,7 +728,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseScalarCalls(self)
     raises("bad argument #3 to 'Sum' " .. no, function() local r = T.Sum(1, 2, 0/0) return r end)
     raises("number has no integer representation", function() o.Tiny = 0.5 end)
     -- The error of self comes before the one of an argument.
-    ASSERT_EQ(pcall(o.Mix, CS.System.Object(), 1.5, 2, true), false)
+    ASSERT_EQ(pcall(o.Mix, CS.Coverage.Shapes(), 1.5, 2, true), false)
     ASSERT_EQ(pcall(o.Mix, nil, 1, 2, true), false)
     ASSERT_EQ(pcall(o.Mix, 5, 1, 2, true), false)
 end

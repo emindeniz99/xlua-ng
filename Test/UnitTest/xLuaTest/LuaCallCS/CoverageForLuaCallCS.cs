@@ -665,6 +665,8 @@ namespace Coverage
         public string One(byte a) { return a.ToString(); }
         public string Four(int a, int b, int c, int d) { return a + "|" + b + "|" + c + "|" + d; }
         public static string Sum(long a, float b, char c) { return a + "|" + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (int)c; }
+        public static float Larger(float a, float b) { return a > b ? a : b; }
+        public static string Glue(string a, string b, string c) { return a + b + c; }
     }
 
     // Lua results converted to the narrow integer types, and ref parameters
@@ -1296,7 +1298,7 @@ namespace Coverage
                 expectEqual(i, inner.GetInPath<int>("inner." + key), "a value by path");
                 expectEqual(text + "!", echo(text), "a delegate");
                 object[] r = env.DoString("local o = CS.Coverage.ScalarTarget() o.Rate = " + i + " return '" + text + "' .. o:One(" + i % 256
-                    + "), CS.System.Math.Max(o.Rate, 1), CS.System.String.Concat('" + own + "', '-', '" + text + "'), t." + key);
+                    + "), CS.Coverage.ScalarTarget.Larger(o.Rate, 1), CS.Coverage.ScalarTarget.Glue('" + own + "', '-', '" + text + "'), t." + key);
                 expectEqual(text + i % 256, r[0], "a chunk's string");
                 expectEqual((double)Math.Max(i, 1), Convert.ToDouble(r[1]), "a static method's number");
                 expectEqual(own + "-" + text, r[2], "a static method's string");
@@ -1311,9 +1313,9 @@ namespace Coverage
             fresh(env =>
             {
                 env.DoString(@"
-                    local String = CS.System.String
+                    local Target = CS.Coverage.ScalarTarget
                     runs = 0
-                    local function gc() runs = runs + 1 String.Concat('finalizer', 'zzzzzzzzzzzzzzzzzzzz', '!') end
+                    local function gc() runs = runs + 1 Target.Glue('finalizer', 'zzzzzzzzzzzzzzzzzzzz', '!') end
                     function garbage()
                         for i = 1, 20 do
                             if newproxy then getmetatable(newproxy(true)).__gc = gc else setmetatable({}, {__gc = gc}) end
