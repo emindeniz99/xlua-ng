@@ -1353,7 +1353,8 @@ failed and is left out. The plugin needs LuaScript (`-DXLUA_LUASCRIPT=ON`).
 real `UnityEngine*.dll` with the defines of iOS and Android players; both need
 `--netstandard DIR`. Then `Test/MobileSmoke/test_phone.py` runs `phone.py`
 against stand-ins for Unity, Xcode, `devicectl` and `adb`: both builds, a crash,
-and the message for each thing that can be missing. IL2CPP, stripping and the
+the message for each thing that can be missing, and `phone.py doctor` on a Mac
+that gets one thing after the other. IL2CPP, stripping and the
 real programs run only on the Mac with the phones.
 
 ## Lua's official test suites

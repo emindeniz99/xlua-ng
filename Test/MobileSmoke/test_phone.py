@@ -57,7 +57,13 @@ if name == "Unity":
             z.writestr("assets/build", build[0])
             z.writestr("lib/arm64-v8a/libxlua.so", bytes.fromhex(bad.get("elf", "")) or (fake / "elf").read_bytes())
     end("XLUA_NG_BUILD_PASS: " + value("-buildTarget"))
+if name in ("cmake", "dotnet"):
+    end(bad.get(name, name + " version 10.0.401"), 1 if name in bad else 0)
 if name == "xcodebuild":
+    if args == ["-checkFirstLaunchStatus"]:
+        end("", 69 if "first" in bad else 0)
+    if args == ["-showsdks"]:
+        end(bad.get("sdks", "iOS SDKs:\n\tiOS 27.1                      \t-sdk iphoneos27.1"))
     if args == ["-version"]:
         end(bad.get("xcode", "Xcode 27.1\nBuild version 27B1"), 1 if "xcode_code" in bad else 0)
     if "xcodebuild" in bad:
@@ -124,7 +130,7 @@ end("unknown program " + name, 64)
 
 IPHONE = {"identifier": "ID-1", "hardwareProperties": {"platform": "iOS", "reality": "physical", "udid": "UDID-1", "marketingName": "iPhone 17"},
           "connectionProperties": {"pairingState": "paired", "tunnelState": "connected"},
-          "deviceProperties": {"name": "Test phone", "developerModeStatus": "enabled"}}
+          "deviceProperties": {"name": "Test phone", "developerModeStatus": "enabled", "osVersionNumber": "26.1"}}
 
 
 def iphone(**changes):
@@ -181,7 +187,7 @@ class PhoneTests(unittest.TestCase):
         for key in ["ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"]:
             env.pop(key, None)
         r = subprocess.run([sys.executable, str(HERE / "phone.py"), "--work", str(self.work), *args, "--poll", "0.05", "--stall", "0.5",
-                            "--wait", "0.3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, timeout=600)
+                            "--wait", "0.3", "--applications", str(self.root / "Applications")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, timeout=600)
         self.assertEqual(code, r.returncode, r.stdout)
         self.assertNotIn("Traceback", r.stdout)
         return r.stdout
@@ -229,6 +235,7 @@ class PhoneTests(unittest.TestCase):
         self.problem("tap Trust", "ios", devices=[iphone(pairingState="unpaired")])
         self.problem("not connected", "ios", devices=[iphone(tunnelState="unavailable")])
         self.problem("Developer Mode off", "ios", devices=[iphone(developerModeStatus="disabled")])
+        self.problem("has iOS 16.7.10", "ios", devices=[iphone(osVersionNumber="16.7.10", tunnelState="unavailable")])
         self.problem("More than one iPhone", "ios", devices=[IPHONE, iphone(udid="UDID-2")])
         self.problem("3 of its apps", "ios", install="error: 0xe8008021 The maximum number of installed apps using a free developer profile has been reached")
 
@@ -246,6 +253,11 @@ class PhoneTests(unittest.TestCase):
     def test_xcode_problems(self):
         self.problem("too old", "ios", xcode="Xcode 14.3")
         self.problem("licence is not accepted", "ios", xcode="You have not agreed to the Xcode license agreements", xcode_code=1)
+        # The command line tools alone have an xcodebuild too, which cannot be selected away.
+        tools = "xcode-select: error: tool 'xcodebuild' requires Xcode, but active developer directory is a command line tools instance"
+        self.problem("Xcode is missing", "ios", xcode=tools, xcode_code=1)
+        (self.root / "Applications/Xcode-27.app").mkdir(parents=True)
+        self.problem("sudo xcode-select -s %s/Applications/Xcode-27.app" % self.root, "ios", xcode=tools, xcode_code=1)
         empty = self.root / "empty"
         empty.mkdir()
         self.problem("Xcode is missing", "ios", path=str(empty))
@@ -269,6 +281,8 @@ class PhoneTests(unittest.TestCase):
         shutil.rmtree(self.editor / "PlaybackEngines/AndroidPlayer")
         self.problem("no Android Build Support", "android")
         self.problem("Run first: phone.py prepare", "ios", "--work", str(self.root / "other"))
+        (self.work / "blocked").write_text("")
+        self.problem("Not a directory", "prepare", "--unity", str(self.editor), "--work", str(self.work / "blocked/x"), "--only", "ios", "--artifacts", str(self.fake))
         shutil.rmtree(self.editor / "Unity.app")
         self.problem("No Unity editor in", "ios")
 
@@ -278,6 +292,11 @@ class PhoneTests(unittest.TestCase):
         self.problem("No Plugins/iOS/libxlua.a below", "prepare", *hub, "--artifacts", str(self.fake))
         for tool, option in [("cmake", []), ("gh program", ["--run", "1"])]:
             self.problem(tool, "prepare", *hub, *option, path=str(self.bin))
+        # Before the first native build, not after it.
+        (self.editor / "PlaybackEngines/AndroidPlayer/NDK/build/cmake").mkdir(parents=True)
+        (self.editor / "PlaybackEngines/AndroidPlayer/NDK/build/cmake/android.toolchain.cmake").write_text("")
+        self.problem(".NET SDK is missing", "prepare", *hub, path=self.tools("cmake"))
+        self.assertFalse((self.work / "logs").exists())
         shutil.rmtree(self.editor / "PlaybackEngines/iOSSupport")
         self.problem("no iOS Build Support", "prepare", *hub)
         self.problem("--only ios (or android)", "prepare", *hub)
@@ -310,6 +329,102 @@ class PhoneTests(unittest.TestCase):
         # Prepared again, and never over a folder that is not its own.
         (self.work / "ios/phone.json").unlink()
         self.problem("is not a project of phone.py", "prepare", *self.artifacts(b"on"))
+
+    def doctor(self, *args, code=0, path=None, **bad):
+        """{name: (state, text)} of doctor's lines, in their order, and its last line."""
+        text = self.phone("doctor", *args, code=code, path=path, **bad)
+        self.assertNotIn("PROBLEM", text)
+        found = {}
+        for l in text.splitlines():
+            if l.startswith(("OK ", "LOOK ", "FIX ")):
+                name, _, rest = l[6:].partition(": ")
+                found[name] = (l[:6].strip(), rest)
+        return found, text.strip().splitlines()[-1]
+
+    def tools(self, *names):
+        """A PATH with these fake programs, and openssl, which every Mac has."""
+        folder = self.root / "tools"
+        folder.mkdir(exist_ok=True)
+        if not (folder / "openssl").exists():
+            (folder / "openssl").symlink_to(shutil.which("openssl"))
+        for name in names:
+            shutil.copy2(self.root / "program", folder / name)
+        return str(folder)
+
+    PROGRAMS = ["cmake", "dotnet"]
+
+    def test_doctor_on_a_new_mac(self):
+        """From nothing to ready: each step does what the first FIX line says, and that line goes away."""
+        editor, work = self.root / "Applications/Unity/Hub/Editor/6000.3.27f2", ["--work", str(self.root / "new/work")]
+        path = self.tools()
+
+        def step(name, expected, **bad):
+            found, last = self.doctor(*work, code=2, path=path, **bad)
+            first = next(n for n, (state, _) in found.items() if state == "FIX")
+            self.assertEqual(name, first, found)
+            self.assertIn(expected, found[name][1])
+            self.assertIn("%d to fix" % sum(state == "FIX" for state, _ in found.values()), last)
+            return found
+        step("Unity", "Install Unity Hub")
+        (editor / "Unity.app/Contents/MacOS").mkdir(parents=True)
+        step("Unity", "no iOS Build Support and no Android Build Support")
+        for module in ["iOSSupport", "AndroidPlayer"]:
+            (editor / "PlaybackEngines" / module).mkdir(parents=True)
+        step("cmake", "install Homebrew (https://brew.sh), then brew install cmake")
+        self.tools("brew")
+        step("cmake", "cmake is missing: brew install cmake")
+        self.tools("cmake")
+        step("Android NDK", "No Android NDK")
+        (editor / "PlaybackEngines/AndroidPlayer/NDK/build/cmake").mkdir(parents=True)
+        (editor / "PlaybackEngines/AndroidPlayer/NDK/build/cmake/android.toolchain.cmake").write_text("")
+        step(".NET SDK", "brew install mise, then in this folder: mise trust && mise install dotnet")
+        self.tools("dotnet")
+        step(".NET SDK", "only a runtime", dotnet="No .NET SDKs were found.")
+        step("Xcode", "Xcode is missing")
+        self.tools("xcodebuild", "xcrun", "security")
+        none = "xcode-select: error: tool 'xcodebuild' requires Xcode"
+        step("Xcode", "from the App Store", xcode=none, xcode_code=1)
+        step("Xcode", "too old", xcode="Xcode 14.3")
+        step("Xcode's iOS platform", "-downloadPlatform iOS", sdks="macOS SDKs:")
+        certificates = (self.fake / "certificates.pem").read_text()
+        (self.fake / "certificates.pem").write_text("")
+        step("Signing team", "Manage Certificates")
+        (self.fake / "certificates.pem").write_text(certificates)
+        step("iPhone", "No iPhone found", devices=[])
+        step("iPhone", "tap Trust", devices=[iphone(pairingState="unpaired")])
+        step("Unity's Android tools", "no SDK and no NDK and no OpenJDK" if not (editor / "PlaybackEngines/AndroidPlayer/NDK").exists() else "no SDK and no OpenJDK")
+        for name in ["SDK/platform-tools", "NDK", "OpenJDK"]:
+            (editor / "PlaybackEngines/AndroidPlayer" / name).mkdir(parents=True, exist_ok=True)
+        step("adb", "No adb")
+        shutil.copy2(self.root / "program", editor / "PlaybackEngines/AndroidPlayer/SDK/platform-tools/adb")
+        step("Android phone", "USB debugging, on", adb="")
+        found, last = self.doctor(*work, path=path)
+        self.assertEqual({"Unity licence"}, {n for n, (state, _) in found.items() if state == "LOOK"} - {"Disk"}, found)
+        self.assertIn("Next: phone.py prepare", last)
+        licence = self.root / "Library/Unity/licenses/UnityEntitlementLicense.xml"
+        licence.parent.mkdir(parents=True)
+        licence.write_text("")
+        self.assertEqual("OK", self.doctor(*work, path=path)[0]["Unity licence"][0])
+        self.assertEqual("LOOK", self.doctor(*work, path=path, first=True)[0]["Xcode's first start"][0])
+        self.assertFalse((self.root / "new").exists())
+
+    def test_doctor_starts_no_build(self):
+        path = self.tools("xcodebuild", "xcrun", "security", *self.PROGRAMS)
+        for name in ["NDK/build/cmake", "OpenJDK"]:
+            (self.editor / "PlaybackEngines/AndroidPlayer" / name).mkdir(parents=True)
+        (self.editor / "PlaybackEngines/AndroidPlayer/NDK/build/cmake/android.toolchain.cmake").write_text("")
+        before = sorted(self.work.rglob("*"))
+        found, last = self.doctor("--unity", str(self.editor), path=path)
+        self.assertEqual(("OK", "Test phone"), found["iPhone"])
+        self.assertEqual(("OK", "Pixel_9, API 36"), found["Android phone"])
+        self.assertIn("Next: phone.py ios and phone.py android", last)
+        self.assertEqual(before, sorted(self.work.rglob("*")))
+        calls = {" ".join(json.loads(l)[:4]).split(" --json-output")[0] for l in (self.fake / "calls.txt").read_text().splitlines()}
+        self.assertEqual({"xcodebuild -version", "xcodebuild -checkFirstLaunchStatus", "xcodebuild -showsdks", "xcrun devicectl list devices",
+                          "security find-certificate -a -c", "adb devices -l", "adb -s SERIAL1 shell"} | {"cmake --version", "dotnet --version"}, calls)
+        found, last = self.doctor("--unity", str(self.editor), "--only", "android", path=path)
+        self.assertNotIn("Xcode", found)
+        self.assertIn("Next: phone.py android", last)
 
     def test_dry_run_needs_nothing(self):
         for command, line in [("prepare", "make_ios_lua55.sh"), ("ios", "devicectl device install app"), ("android", "monkey -p org.xluang.phone.high")]:
