@@ -264,6 +264,16 @@ public class LuaTestCommon
 #endif
     }
 
+    // True in IL2CPP players before Unity 6, where reflection has a random number for the default of a Nullable enum.
+    public static bool Il2CppHidesNullableEnumDefaults()
+    {
+#if ENABLE_IL2CPP && !UNITY_6000_0_OR_NEWER
+        return true;
+#else
+        return false;
+#endif
+    }
+
     public static bool InEditor()
     {
 #if UNITY_EDITOR

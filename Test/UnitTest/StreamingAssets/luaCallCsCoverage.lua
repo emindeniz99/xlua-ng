@@ -1910,7 +1910,13 @@ end
 -- A Nullable enum parameter with a default value; the type failed to import.
 function CMyTestCaseLuaCallCSCoverage.CaseReflectedNullableEnumDefault(self)
     local C = CS.Coverage.ReflectedNullableEnumDefault
-    ASSERT_EQ(C.Kind(), "Two")
+    if CS.LuaTestCommon.Il2CppHidesNullableEnumDefaults() then
+        local ok, message = pcall(C.Kind)
+        ASSERT_EQ(ok, false)
+        ASSERT_TRUE(message:find("invalid arguments", 1, true) ~= nil)
+    else
+        ASSERT_EQ(C.Kind(), "Two")
+    end
     ASSERT_EQ(C.Kind(nil), "null")
     ASSERT_EQ(C.Kind(CS.Coverage.ReflectedCallKind.One), "One")
 end

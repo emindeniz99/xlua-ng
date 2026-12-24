@@ -105,9 +105,16 @@ namespace XLua
                     var paramType = paramInfos[i].IsDefined(typeof(ParamArrayAttribute), false) || (!paramInfos[i].ParameterType.IsArray && paramInfos[i].ParameterType.IsByRef ) ?
                         paramInfos[i].ParameterType.GetElementType() : paramInfos[i].ParameterType;
                     argTypeList.Add(paramType);
-                    isOptionalList.Add(paramInfos[i].IsOptional);
                     var defalutValue = paramInfos[i].DefaultValue;
-                    if (paramInfos[i].IsOptional)
+                    bool optional = paramInfos[i].IsOptional;
+#if ENABLE_IL2CPP && !UNITY_6000_0_OR_NEWER
+                    // IL2CPP before Unity 6 gives what happens to be on the stack for the default of a Nullable enum
+                    // (Parameter::GetDefaultParameterValueObject in libil2cpp), so Lua has to pass the argument.
+                    optional = optional && !(defalutValue is Enum && Nullable.GetUnderlyingType(paramInfos[i].ParameterType) != null);
+#endif
+                    isOptionalList.Add(optional);
+                    if (paramInfos[i].IsOptional) s.hasDefaultValue = true; // so a call is checked
+                    if (optional)
                     {
                         // The default of a Nullable<T> parameter is a boxed T, and of
                         // an `in` parameter a T, not a T& (Tencent/xLua#991, #1105).
@@ -119,9 +126,8 @@ namespace XLua
                                     : paramInfos[i].ParameterType == typeof(object) ? Missing.Value : null)
                                 : defaultType.IsEnum() ? Enum.ToObject(defaultType, defalutValue) : Convert.ChangeType(defalutValue, defaultType);
                         }
-                        s.hasDefaultValue = true;
                     }
-                    defaultValueList.Add(paramInfos[i].IsOptional ? defalutValue : null);
+                    defaultValueList.Add(optional ? defalutValue : null);
                 }
             }
             s.argTypes = argTypeList.ToArray();
