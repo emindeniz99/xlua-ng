@@ -307,12 +307,11 @@ namespace XLua
                 {
                     var assemblyName = new AssemblyName();
                     assemblyName.Name = "XLuaCodeEmit";
-// .NET Standard 2.1 and .NET 5+ have no AppDomain.DefineDynamicAssembly.
-#if NET5_0_OR_GREATER || NETSTANDARD2_1
+                    // Not AppDomain.DefineDynamicAssembly, which .NET Standard 2.1 and .NET 5+
+                    // do not have: the static method exists on every runtime since .NET
+                    // Framework 4.5, so no framework define decides, whatever a Unity
+                    // version sets (Unity 7 compiles against .NET 10).
                     codeEmitModule = AssemblyBuilder.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run)
-#else
-                    codeEmitModule = AppDomain.CurrentDomain.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run)
-#endif
                         .DefineDynamicModule("XLuaCodeEmit");
                 }
                 return codeEmitModule;
