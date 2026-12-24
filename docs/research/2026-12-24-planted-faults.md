@@ -58,6 +58,23 @@ missing [C].
 | **LuaScript.** Any key equals any other of its script; an unregistered function stays in memory; `ToString` of no pair throws; -2^63 has no `AsLong`; `Register` with three arguments and a result refuses every function | `TestKeys`, `TestRegisterUnregister`, `TestTablePairs`, `TestLuaValueConversions`, `TestRegisterTypedShorthands` |
 | **LuaJIT's int64.** 2^63 from `^` wraps, an unsigned value is less than itself, the push functions with checks lose the unsigned kind | `luajit_int64`, `luajit_int64_header` |
 
+## The code that came after
+
+The same day, on `batch/2026-12-24-c` at 4271c7c0: 47 hand-made faults in what was new since the survey, mostly the
+native calls that take or give several values at once and the bindings of assemblies that load late. The judges were
+`core_smoke`, `native_regression.py` on both libraries, `run_managed.py` with the source generator and its fallback,
+`run_core.py --bridge` and `bridge_regression.py`; they noticed 33. AddressSanitizer notices one more, a read past a
+short userdata, and `source_gen_edges.py` one, late assemblies that nobody looks at. 3 were holes, with tests now:
+
+| What could break unseen | Test |
+|---|---|
+| C# copies the floats of a struct without a native call: past the end of a smaller struct, or into a userdata that is none | `CaseCheckStructAccessorsForeign` |
+| With the bridge checks on, a method that takes a number accepts a forged userdata as self | `CaseCheckObjectsForeignSelf` |
+
+The other 9 make no difference here: a registration that runs twice, an odd offset on a CPU that allows it. Two of them
+are races that no test makes: an assembly that loads while the assemblies are looked at, and a thread at the address of
+an environment that is just closing.
+
 ## Survivors that are no holes
 
 - **Same result by construction** [C]: the budget and the deadline off by one in a comparison (one instruction or one

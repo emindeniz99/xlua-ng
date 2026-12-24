@@ -229,6 +229,11 @@ list above):
   a Lua instruction, and no instruction or time limit stops it.
 - **Side channels.** `tostring` of tables and functions shows addresses;
   timing is observable.
+- **One hash seed for several states.** On Lua 5.5, states that one process
+  makes in the same second can share the seed of the string hash: Lua mixes
+  the time in seconds with two addresses. The seed differs between processes
+  and is not known from outside. A host that wants one for each state sets
+  `LuaOptions.HashSeed` to a random number.
 - **Other builds.** LuaJIT, Lua 5.3, modified builds, builds without the
   `lstrlib.c` and `ltablib.c` budget patch ([build/LUA_PATCHES.md](../../../build/LUA_PATCHES.md)),
   and `LuaEnv` in any preset.
