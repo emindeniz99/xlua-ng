@@ -106,7 +106,8 @@ so the same numbers give other sequences now; the unit tests keep the cases.
 - **IntKey hotfix without generated `HotfixBridges`** [U]: the injected code asks
   for the flag and then reads the bridge. Another thread that removes the patch
   in between gives a `NullReferenceException`. The other modes read once. Fixed
-  on 2026-12-24: the injected code checks the bridge it has read.
+  on 2026-12-24: the injected code checks the bridge it has read. The injector
+  skips an assembly it has already injected, so start from newly built ones.
 - **`THREAD_SAFE`: `Dispose` of one environment from two threads** [U]: the
   second waits and then throws `ObjectDisposedException`. `MemoryUsed`,
   `MemoryPeak` and the getters of the limits take no lock, so that a thread can
