@@ -2080,11 +2080,29 @@ static void push_result(lua_State *L, const float *values, int size, int idx, in
 #define maths_code_size(code) ((((code) >> 4) & 3) + 1) /* 1 to 4 */
 _Static_assert(MATHS_OPS <= 16, "an operation has four bits in MATHS_CODE");
 
+/* The id of the type whose metatable is at idx, when the registry has this metatable
+ * under it; 0, where it never has a table, when it has none there; -1 when it has
+ * another table: xlua.setmetatable replaced the metatable of the type, or a script wrote
+ * another number into the metatable, and results would get that table as theirs. */
+static int maths_type_id(lua_State *L, int idx) {
+	int id = 0;
+	if (lua_istable(L, idx)) {
+		lua_rawgeti(L, idx, 1); /* a float from C# */
+		id = (int)lua_tointeger(L, -1);
+		lua_rawgeti(L, LUA_REGISTRYINDEX, id);
+		if (!lua_rawequal(L, -1, idx)) {
+			id = lua_istable(L, -1) ? -1 : 0;
+		}
+		lua_pop(L, 2);
+	}
+	return id;
+}
+
 /* Tries the samples with the metatables of the operands at a and b. */
 XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, int b) {
 	const int state = 3 + 2 * s->second, base = lua_gettop(L);
 	size_t k;
-	int i;
+	int i, id;
 	luaL_checkstack(L, 12, NULL);
 	/* base + 1 and base + 2: the metatables */
 	if (s->structs == 0 || !lua_getmetatable(L, a)) {
@@ -2092,6 +2110,11 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 	}
 	if (s->structs < 2 || !lua_getmetatable(L, b)) {
 		lua_pushvalue(L, base + 1);
+	}
+	id = maths_type_id(L, base + 2);
+	if (id < 0) {
+		lua_settop(L, base); /* C# knows the present metatable; tried again with a new struct */
+		return;
 	}
 	for (k = 0; k < sizeof(maths_samples) / sizeof(maths_samples[0]); k++) {
 		const float *sample = maths_samples[k];
@@ -2141,6 +2164,11 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 					lua_replace(L, base + 1);
 					lua_pushvalue(L, base + 1);
 					lua_replace(L, base + 2);
+					id = maths_type_id(L, base + 2);
+					if (id < 0) {
+						lua_settop(L, base);
+						return;
+					}
 				}
 			}
 		}
@@ -2152,12 +2180,8 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 		}
 		lua_pop(L, 1);
 	}
-	if (lua_istable(L, -1)) {
-		lua_rawgeti(L, -1, 1); /* a float from C# */
-		lua_pushinteger(L, lua_tointeger(L, -1));
-		lua_replace(L, lua_upvalueindex(7 + s->second));
-		lua_pop(L, 1);
-	}
+	lua_pushinteger(L, id);
+	lua_replace(L, lua_upvalueindex(7 + s->second));
 	lua_replace(L, lua_upvalueindex(state + 1));
 	lua_replace(L, lua_upvalueindex(state));
 }
