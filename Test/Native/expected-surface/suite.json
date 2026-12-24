@@ -3690,6 +3690,13 @@
      ]
     },
     {
+     "name": "StrippingGaps",
+     "static": true,
+     "overloads": [
+      "LuaTestCommon::StrippingGaps()"
+     ]
+    },
+    {
      "name": "UtilOptIn",
      "static": true,
      "overloads": [
