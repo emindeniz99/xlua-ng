@@ -114,11 +114,15 @@ namespace XLua.SourceGenerator
             public readonly HashSet<string> Own = new HashSet<string>();
             public readonly Dictionary<string, HashSet<string>> Additional = new Dictionary<string, HashSet<string>>();
             public readonly Dictionary<string, int> Sizes = new Dictionary<string, int>();
+            public readonly HashSet<string> AsTables = new HashSet<string>();   // OptimizeFlag.PackAsTable
             public readonly Compilation Compilation;
+            public readonly bool Hotfix;   // HOTFIX_ENABLE
 
             public GcConfig(Compilation compilation)
             {
                 Compilation = compilation;
+                Hotfix = compilation.SyntaxTrees.FirstOrDefault()?.Options is Microsoft.CodeAnalysis.CSharp.CSharpParseOptions o
+                    && o.PreprocessorSymbolNames.Contains("HOTFIX_ENABLE");
             }
 
             public void Add(ITypeSymbol t, int flag)
@@ -126,6 +130,7 @@ namespace XLua.SourceGenerator
                 var named = t as INamedTypeSymbol;
                 if (named == null || Names.IsOpen(named) || !Names.IsPublic(named) || IsLongEnum(named) || !Seen.Add(Names.Clr(named))) return;
                 Types.Add(new KeyValuePair<INamedTypeSymbol, int>(named, flag));
+                if (flag == 1) AsTables.Add(Names.Clr(named));
             }
 
             public void AddProperties(ITypeSymbol t, IEnumerable<string> names)
@@ -292,6 +297,22 @@ namespace XLua.SourceGenerator
             }
         }
 
+        // A hotfix can replace the accessors of a game's struct. To call the patch C#
+        // passes it the struct, and packing that calls the accessor again, without
+        // end. Such a struct goes to Lua as bytes, which calls no accessor. (A
+        // PackAsTable one stays a table, which Lua sees: its packed properties
+        // cannot be patched.)
+        static bool PropertiesCanBePatched(ITypeSymbol t, GcConfig cfg)
+        {
+            return cfg.Hotfix && !IsUnitys(t) && !cfg.AsTables.Contains(Names.Clr(t)) && AdditionalProperties(t, cfg).Any();
+        }
+
+        static bool IsUnitys(ITypeSymbol t)
+        {
+            string space = t.ContainingNamespace == null ? "" : t.ContainingNamespace.ToDisplayString();
+            return space == "UnityEngine" || space.StartsWith("UnityEngine.");
+        }
+
         // Generator.cs SizeOf: the packed size, or -1 when a field is not a
         // primitive, decimal or packable struct, or a field that is not public
         // would be lost (HiddenState).
@@ -303,7 +324,7 @@ namespace XLua.SourceGenerator
             string key = Names.Clr(t);
             if (cfg.Sizes.TryGetValue(key, out size)) return size;
             cfg.Sizes[key] = -1; // a struct cannot contain itself; this also ends cycles
-            if (HiddenState(t, cfg) != null) return -1;
+            if (HiddenState(t, cfg) != null || PropertiesCanBePatched(t, cfg)) return -1;
             size = 0;
             foreach (var f in PublicFields(t))
             {
@@ -1065,8 +1086,7 @@ namespace XLua.SourceGenerator
         {
             var s = StructsOf(c).PushedType(type);
             if (s == null || s.IsEnum || s.Bytes || s.Flag == 1 || s.Size <= 0) return;
-            string space = type.ContainingNamespace == null ? "" : type.ContainingNamespace.ToDisplayString();
-            bool unity = space == "UnityEngine" || space.StartsWith("UnityEngine.");
+            bool unity = IsUnitys(type);
             bool written = s.Fields.All(f => f.IsField);
             // The probe cannot tell two bools apart.
             bool bools = s.Fields.Count(f => f.Type.SpecialType == SpecialType.System_Boolean) == 1;
