@@ -5,10 +5,10 @@ that ran on Tencent's last version (November 2025, Lua 5.3.5) and then on this o
 ([how](research/2026-12-24-upgrade-from-tencent.md)). Every change, with its reason,
 is in [MIGRATING.md](MIGRATING.md).
 
-**Do it in two steps.** First change xLua and keep Lua 5.3: take the libraries
-`xlua-lua-5.3.6-<platform>` of a CI run, or build them, and use the
-[layout in Assets](../README.md#in-assets-instead-of-a-package). When the game runs,
-change the library to Lua 5.5.1. The scripts then meet the second table only.
+**Do it in two steps.** First change xLua and keep Lua 5.3, with the
+[layout in Assets](../README.md#in-assets-instead-of-a-package): the README has the
+commands for the files and for the 5.3.6 libraries. When the game runs, copy
+the 5.5.1 libraries over them. The scripts then meet the second table only.
 
 Leave `XLUA_STRICT_ARGUMENTS` out at first: without it a wrong or missing argument is
 still 0, false or null, as before.
@@ -19,22 +19,25 @@ still 0, false or null, as before.
    do not copy over the old folder, or its removed files stay: an old
    `Assets/XLua/Resources`, for example, is used before the new built-in modules.
 2. **Delete the output of Generate Code**, `Assets/XLua/Gen` (keep
-   `Gen/Resources` if it has hotfix id maps). There is no such menu any more:
-   the [source generator](../README.md#install-the-source-generator) writes the code
-   at each compilation. Unity 2021.3 can run it only on a Mac; on Windows and Linux
-   use 2022.3 or later.
-3. **XLua > Migrate Configuration to Attributes** once, then delete the
-   old lists.
-4. **XLua > Validate Setup**, and then test in a player, not only in the Editor.
+   `Gen/Resources` if it has hotfix id maps). There is no such menu any more.
+3. **[Install the source generator](../README.md#install-the-source-generator)**,
+   one command with the .NET SDK. It writes the code at each compilation.
+   Unity 2021.3 can run it only on a Mac; on Windows and Linux use 2022.3 or later.
+4. **XLua > Migrate Configuration to Attributes** once, then delete the
+   old lists ([more](../Assets/XLua/Doc/Migrating_Configuration.md)).
+5. **Hotfix only:** build the injector again,
+   [step 0 of the hotfix guide](../Assets/XLua/Doc/Hotfix_EN.md#usage). Tencent's does not fit.
+6. **[XLua > Validate Setup](../Assets/XLua/Doc/Configure_EN.md#validate-setup)**, and then
+   test in a player, not only in the Editor.
 
 ## xLua itself
 
 | What you see | Who meets it | What to do |
 |---|---|---|
 | Hundreds of compile errors in `Assets/XLua/Gen`, such as `'ObjectTranslator' does not contain a definition for 'DelayWrapLoader'` | Everybody who used Generate Code | Delete the folder (step 2) |
-| `these configuration lists are not converted`: a warning in the Editor, and an error that stops an IL2CPP build. In a player that got through: `This type must add to CSharpCallLua: T` | Configuration in lists: `[CSharpCallLua] static List<Type>`. They are no longer read, and the Editor hides it | Step 3 |
+| `these configuration lists are not converted`: a warning in the Editor, and an error that stops an IL2CPP build. In a player that got through: `This type must add to CSharpCallLua: T` | Configuration in lists: `[CSharpCallLua] static List<Type>`. The source generator does not read them, and the Editor hides it: there xLua still reads the list and makes the delegates itself | Step 4 |
 | No error, but a label shows `110.00000000000001` in place of `110.0` | Every script that shows a computed float, as soon as you use Lua 5.5 | [Second table](#lua-55-in-place-of-53) |
-| `can not find delegate for Game.Shop.Buy`, or `xlua.access, no field __Hotfix0_Buy` | Hotfix types in a list, for the same reason | Step 3, then inject again |
+| `can not find delegate for Game.Shop.Buy`, or `xlua.access, no field __Hotfix0_Buy` | Hotfix types in a list, for the same reason | Step 4, then inject again |
 | `module 'rapidjson' not found`, `EntryPointNotFoundException: luaopen_rapidjson` (also `pb`, `lpeg`) | Your old library had extra C modules in it; this one does not | [Build them in](../Assets/XLua/Doc/Add_Remove_Lua_Lib.md) |
 | `bad argument #1 to 'Hit' (number has no integer representation)`; for a property `#2 to '?'`; in C# `Get<int>` says it | Scripts that give a fraction to an `int`: `hero.Hp = hero.Hp / 2`. It silently became **0** with Lua 5.3, or was cut off with LuaJIT | `hero.Hp // 2`, or `math.floor(x)`. A whole number such as `10 / 2` is fine |
 | No error, another method runs | Overloads with `int` and `float` or `double`: `Over(1.5)` called `Over(int)`, now it calls `Over(double)`. So does `4 / 2` in Lua 5.3 and later, a float | Usually what was meant; for the `int` one pass `4 // 2` |
