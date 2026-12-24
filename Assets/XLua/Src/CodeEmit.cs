@@ -307,16 +307,66 @@ namespace XLua
                 {
                     var assemblyName = new AssemblyName();
                     assemblyName.Name = "XLuaCodeEmit";
-// .NET Standard 2.1 and .NET 5+ have no AppDomain.DefineDynamicAssembly.
-#if NET5_0_OR_GREATER || NETSTANDARD2_1
+                    // Not AppDomain.DefineDynamicAssembly, which .NET Standard 2.1 and .NET 5+
+                    // do not have: the static method exists on every runtime since .NET
+                    // Framework 4.5, so no framework define decides, whatever a Unity
+                    // version sets (Unity 7 compiles against .NET 10).
                     codeEmitModule = AssemblyBuilder.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run)
-#else
-                    codeEmitModule = AppDomain.CurrentDomain.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run)
-#endif
                         .DefineDynamicModule("XLuaCodeEmit");
                 }
                 return codeEmitModule;
             }
+        }
+
+        // CoreCLR checks that emitted code may use each type and member it names:
+        // a bridge for an interface or a delegate type that is not public fails to
+        // load there ("is attempting to implement an inaccessible interface"). Mono
+        // does not check. System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute
+        // on the emitting assembly, defined in that assembly, turns the check off for
+        // one target assembly, as .NET's own DispatchProxy does. Mono is left as it was.
+        static readonly bool checksAccess = Type.GetType("Mono.Runtime") == null;
+        static readonly HashSet<string> accessAllowed = new HashSet<string>();
+        static ConstructorInfo ignoresAccessChecksTo;
+
+        private void AllowAccessTo(Type type)
+        {
+            if (!checksAccess)
+            {
+                return;
+            }
+            for (; type != null && type.HasElementType; type = type.GetElementType()) { }
+            if (type == null)
+            {
+                return;
+            }
+            if (type.IsGenericType)
+            {
+                foreach (Type argument in type.GetGenericArguments())
+                {
+                    AllowAccessTo(argument);
+                }
+            }
+            string name = type.Assembly.GetName().Name;
+            if (!accessAllowed.Add(name))
+            {
+                return;
+            }
+            ModuleBuilder module = CodeEmitModule;
+            if (ignoresAccessChecksTo == null)
+            {
+                TypeBuilder attribute = module.DefineType("System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute",
+                    TypeAttributes.Public | TypeAttributes.Class | TypeAttributes.Sealed, typeof(Attribute));
+                ConstructorBuilder ctor = attribute.DefineConstructor(MethodAttributes.Public, CallingConventions.HasThis, new Type[] { typeof(string) });
+                ILGenerator il = ctor.GetILGenerator();
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, Type.EmptyTypes, null));
+                il.Emit(OpCodes.Ret);
+                attribute.SetCustomAttribute(new CustomAttributeBuilder(
+                    typeof(AttributeUsageAttribute).GetConstructor(new Type[] { typeof(AttributeTargets) }), new object[] { AttributeTargets.Assembly },
+                    new PropertyInfo[] { typeof(AttributeUsageAttribute).GetProperty("AllowMultiple") }, new object[] { true }));
+                ignoresAccessChecksTo = attribute.CreateType().GetConstructor(new Type[] { typeof(string) });
+            }
+            ((AssemblyBuilder)module.Assembly).SetCustomAttribute(new CustomAttributeBuilder(ignoresAccessChecksTo, new object[] { name }));
         }
 
         public Type EmitDelegateImpl(IEnumerable<IGrouping<MethodInfo, Type>> groups)
@@ -340,6 +390,18 @@ namespace XLua
 
         private Type emitDelegateImpl(IEnumerable<IGrouping<MethodInfo, Type>> groups)
         {
+            foreach (var group in groups)
+            {
+                foreach (Type delegateType in group)
+                {
+                    AllowAccessTo(delegateType);
+                }
+                foreach (ParameterInfo parameter in group.Key.GetParameters())
+                {
+                    AllowAccessTo(parameter.ParameterType);
+                }
+                AllowAccessTo(group.Key.ReturnType);
+            }
             TypeBuilder impl_type_builder = CodeEmitModule.DefineType("XLuaGenDelegateImpl" + (genID++), TypeAttributes.Public, typeof(DelegateBridge));
 
             MethodBuilder get_deleate_by_type = impl_type_builder.DefineMethod("GetDelegateByType", MethodAttributes.Public
@@ -511,6 +573,10 @@ namespace XLua
             {
                 throw new InvalidOperationException("interface expected, but got " + to_be_impl);
             }
+            lock (emitLock)
+            {
+                AllowAccessTo(to_be_impl);
+            }
 
             // A bridge cannot implement a generic method: Lua has no type
             // arguments to call it with. The source generator gives such an
@@ -533,7 +599,8 @@ namespace XLua
 
             if (!gen_interfaces.Contains(to_be_impl))
             {
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + to_be_impl.GetFriendlyName());
+                throw new InvalidCastException("This type must add to CSharpCallLua: " + to_be_impl.GetFriendlyName()
+                    + Utils.NoBridgeHint(to_be_impl));
             }
 
             lock (emitLock)
@@ -1266,6 +1333,9 @@ namespace XLua
         private static readonly MethodInfo BindingApi_NumberScore = typeof(XLua.Binding.BindingApi).GetMethod("NumberScore");
         private static readonly MethodInfo BindingApi_FastGetCSObj = typeof(XLua.Binding.BindingApi).GetMethod("FastGetCSObj");
         private static readonly MethodInfo BindingApi_InvalidOperatorArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidOperatorArguments");
+        private static readonly MethodInfo BindingApi_InvalidArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidArguments");
+        private static readonly MethodInfo BindingApi_InstanceException = typeof(XLua.Binding.BindingApi).GetMethod("InstanceException");
+        private static readonly MethodInfo BindingApi_HandlerExpected = typeof(XLua.Binding.BindingApi).GetMethod("HandlerExpected");
         private static readonly MethodInfo BindingApi_NumberCheck = typeof(XLua.Binding.BindingApi).GetMethod("NumberCheck");
         private static readonly MethodInfo BindingApi_CheckedArgScore = typeof(XLua.Binding.BindingApi).GetMethod("CheckedArgScore",
             new Type[] { typeof(ObjectTranslator), typeof(RealStatePtr), typeof(int), typeof(Type), typeof(int).MakeByRefType() });
@@ -1318,15 +1388,24 @@ namespace XLua
             il.Emit(OpCodes.Call, Utils_RegisterFunc);
         }
 
-        void emitCatchBlock(ILGenerator il, LocalBuilder ex, LocalBuilder wrapRet, Label retPoint, Label exceptionBlock)
+        // instance: the wrapper of an instance method (BindingApi.InstanceException).
+        void emitCatchBlock(ILGenerator il, LocalBuilder ex, LocalBuilder wrapRet, Label retPoint, Label exceptionBlock, bool instance = false)
         {
             il.BeginCatchBlock(typeof(Exception));
             il.Emit(OpCodes.Stloc, ex);
             il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldstr, "c# exception:");
-            il.Emit(OpCodes.Ldloc, ex);
-            il.Emit(OpCodes.Call, String_Concat);
-            il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+            if (instance)
+            {
+                il.Emit(OpCodes.Ldloc, ex);
+                il.Emit(OpCodes.Call, BindingApi_InstanceException);
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldstr, "c# exception:");
+                il.Emit(OpCodes.Ldloc, ex);
+                il.Emit(OpCodes.Call, String_Concat);
+                il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+            }
             il.Emit(OpCodes.Stloc, wrapRet);
             il.Emit(OpCodes.Leave, retPoint);
             il.Emit(OpCodes.Leave, exceptionBlock);
@@ -1833,7 +1912,9 @@ namespace XLua
             il.Emit(OpCodes.Ldarg_0);
             // The text of generated code.
             il.Emit(OpCodes.Ldstr, string.Format("#{0} need {1}!", isStatic ? 2 : 3, ev.EventHandlerType));
-            il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+            il.Emit(OpCodes.Ldstr, ev.Name);
+            il.Emit(isStatic ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Call, BindingApi_HandlerExpected);
             il.Emit(OpCodes.Stloc, wrapRet);
             il.Emit(OpCodes.Leave, retPoint);
             il.MarkLabel(ifBlock);
@@ -2509,7 +2590,12 @@ namespace XLua
             }
 
             il.Emit(OpCodes.Leave, exceptionBlock);
-            emitCatchBlock(il, ex, wrapRet, retPoint, exceptionBlock);
+            // An extension method has its object as argument 1 too.
+            int call = methodsToCall.Count == 0 || methodsToCall[0].IsConstructor ? Binding.BindingApi.ConstructorCall
+                : methodsToCall[0].IsStatic && !(methodsToCall[0].DeclaringType != declaringType
+                    && methodsToCall[0].IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), false))
+                ? Binding.BindingApi.StaticCall : Binding.BindingApi.InstanceCall;
+            emitCatchBlock(il, ex, wrapRet, retPoint, exceptionBlock, call == Binding.BindingApi.InstanceCall);
 
             if (needCheckParameterType)
             {
@@ -2546,7 +2632,8 @@ namespace XLua
                         }
                     }
                     il.Emit(OpCodes.Ldstr, "invalid arguments to " + methodDesciption + "!");
-                    il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+                    il.Emit(OpCodes.Ldc_I4, call);
+                    il.Emit(OpCodes.Call, BindingApi_InvalidArguments);
                     il.Emit(OpCodes.Ret);
                 }
             }

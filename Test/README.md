@@ -825,6 +825,26 @@ an `XLUA_GENERAL` tool and keeps the whole library, so the reduced default
 itself is only compiled here (`editor_compile_check.py`'s `*-minimal*` player
 configurations), not run.
 
+### Beginner mistakes
+
+```sh
+python3 Test/Native/beginner_errors.py --plugin /absolute/path/libxlua.so --output /absolute/path/output --runtime both
+```
+
+The messages a user gets for typical mistakes must say what is wrong and what
+to do. The managed suite checks them where a library is loaded
+(`CaseBeginnerErrorTexts`, `CaseBeginnerErrorHints` and
+`CaseBeginnerErrorsInCSharp` in
+`luaCallCsCoverage.lua`). `beginner_errors.py` checks the first call of
+`LuaEnv` and, on .NET, `LuaScript` with a library that is missing, damaged,
+built for another CPU (Linux), not xLua's, or of another version: the
+exception type stays the runtime's, which is the `InnerException`, and the
+message names the fix. It runs one process per library, with a timeout
+(`--timeout`, 300 s) that kills the process group. It needs `cc`, Mono with
+`mcs`, and for `--runtime dotnet` the .NET SDK. A library cut off in the middle
+is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
+before any C# code can report it.
+
 ### The core preset
 
 A library built with `XLUA_PRESET=core` (LuaScript's sandbox without the
@@ -1213,6 +1233,55 @@ The tests do not run in the Linux container: its Mono declares
 `ReadOnlySpan<T>`'s `ref readonly` members without the `modreq` that the
 macOS build has, which Roslyn refuses.
 
+## Code samples in the guides
+
+`Test/Native/doc_samples.py` compiles every C# and Lua block of the README, the
+guides (`Assets/XLua/Doc`, `docs/*.md`), `General/README.md` and
+`build/README.md`, and runs those that can run:
+
+```sh
+cmake -S build -B BUILD -DCMAKE_BUILD_TYPE=Release -DLUA_VERSION=5.5.1 -DXLUA_LUASCRIPT=ON
+cmake --build BUILD
+python3 Test/Native/doc_samples.py --plugin BUILD/libxlua.so --output DIR
+```
+
+It needs the .NET SDK and no Mono. xLua is compiled as in a Unity player (no
+`XLUA_GENERAL`, no `UNITY_EDITOR`) against the UnityEngine stubs of
+`Test/Native/DocSamples`, and the samples in an assembly of their own with the
+source generator, as a project's `Assembly-CSharp`. So the run also covers the
+code that `XLUA_GENERAL` leaves out, on CoreCLR. A shell block's scripts must exist and must know the
+options the block gives them.
+
+A fragment, a block that runs and a Lua block that only compiles each have an
+entry in the script's tables; a new block without one, or an entry without its
+block, fails the run. `--unity-engine DIR --netstandard DIR` also compiles the
+C# against real UnityEngine assemblies, which checks the stubs.
+
+2026-12-24, Linux x64, .NET SDK 10.0.401: 56 C# samples (21 run), 53 Lua
+samples (41 run) and 24 shell blocks pass, and the C# compiles against the
+UnityEngine assemblies of Unity 2021.3.33 too. Not covered: the `#if
+UNITY_2023_1_OR_NEWER` lines, and the Lua blocks that need an injected
+assembly (hotfix).
+
+## xLua compiled as Unity compiles it, without Unity
+
+The managed suite defines `XLUA_GENERAL`, which leaves Unity's code out, and
+the editor suite needs an editor. `Test/Native/unity_path_check.py` compiles
+xLua without that define against the UnityEngine stubs of
+`Test/Native/DocSamples`, as a player, as the Editor and as the Editor without
+the source generator, and runs `UnityPath.cs` on .NET and on Mono:
+
+```sh
+python3 Test/Native/unity_path_check.py --plugin BUILD/libxlua.so --output DIR
+```
+
+It covers Type objects, overloads, events, delegates, interfaces and a second
+`LuaEnv`. Before the fixes of 2026-12-24 the .NET builds threw in the first
+`LuaEnv` ("Can not find System.MonoType") and the Mono builds failed on
+`typeof(T):GetField(name)`. All eight builds (with a minimal player since then) pass on Linux x64 with .NET 10.0.401
+and Mono 6.8. It is no replacement for a Unity editor: no engine, no IL2CPP,
+and .NET instead of Unity's own CoreCLR.
+
 ## Lua's official test suites
 
 `Test/Native/lua_tests.py` runs the test suites from <https://www.lua.org/tests/>
@@ -1518,6 +1587,46 @@ What it does not measure:
   profiled. `signature_check.py` (`SignatureLoader.cs`), `hotfix_check.py`
   (the hotfix runtime) and `luacats_check.py --validate` (`SetupValidator.cs`)
   test those files, but they show 0% here.
+
+### Code reloads on CoreCLR
+
+`Test/Native/coreclr_reload.py --plugin <libxlua> --output <dir>` runs xLua on
+plain .NET the way a CoreCLR editor (Unity 7) treats it across code reloads.
+A host (`Test/Native/CoreClrReload/Host.cs`) loads `XLua.Mini.dll` and a
+payload (`Payload.cs`) from bytes into a collectible `AssemblyLoadContext`,
+runs one mode of the payload, unloads the context, fails unless the garbage
+collector frees it, and loads both again: three rounds per mode in one
+process. `libxlua` stays loaded for the whole process, as a native plugin
+does in Unity. The modes:
+
+| Mode | What it runs |
+|---|---|
+| `idle`, `state` | The harness itself: no xLua code, then one empty `LuaEnv` |
+| `bridge` | Scripts, reflection calls, emitted delegate and interface bridges, delegates both ways, objects, three collections with calls between them (a callback that only Lua points at must survive) |
+| `access` | Emitted bridges for an internal interface and internal and private delegate types |
+| `throw` | An exception from each kind of C# callback (method, static method, constructor, getter, setter, indexer, operator, event, `ToString`, enumerator, delegate, generic method, static constructor, loader, `template`, `xlua.load_assembly`, `xlua.cast`), under `pcall` and without: each must become a Lua error or a C# exception, and the env must go on working |
+| `twice` | Two runs in one context without a reload: static state that is not reset |
+| `threads` | An env on each of four threads, the first use of xLua on a background thread; at the same time only with `--define THREAD_SAFE` |
+| `forgotten` | An env that is never disposed and stays in a static field |
+| `linger` | The first context stays loaded while later ones run: names must find the new code's types |
+| `luascript` (`--luascript`, a plugin with `XLUA_LUASCRIPT=ON`) | The process-wide dispatcher and resolver, a host function and a resolver that throw, the time limit and its watchdog thread |
+
+The three assemblies are compiled at `--langversion` (default 14) and without
+the .NET SDK's own defines (`DisableImplicitFrameworkDefines`), because Unity
+passes its own set. `--source-gen <XLua.SourceGenerator.dll>` compiles the
+payload with the source generator, so that the bridges are generated code;
+`access` is left out then. `--keep` uses a context that cannot unload, the
+control for a failure that is not about unloading. Each process runs in its
+own process group under `--timeout` seconds. The script is not in a workflow
+yet.
+
+Recorded on 2026-12-24 (Linux x64, .NET SDK 10.0.401, Lua 5.5.1 with
+`XLUA_LUASCRIPT=ON`): all ten modes pass with emitted bridges and nine with
+`--source-gen`. Before the fixes of that day no context that had made a
+`LuaEnv` was ever collected, the runtime did not compile without the SDK's
+defines, `access` failed with `TypeLoadException`, and `linger` with
+`--source-gen` bound a name to the old code's class. What the script cannot
+show is in [ROADMAP.md](../ROADMAP.md#unity-7-coreclr-checked-on-plain-net-2026-12-24).
 
 ### Branch coverage on .NET
 

@@ -93,6 +93,10 @@ namespace XLua
 	{
         // Per-translator values of the generated bindings' struct and enum slots
         // (XLua.Binding.BindingApi.TypeId and EnumCacheRef); -1 when not set yet.
+        // The closures this env pushed as Lua functions, on runtimes where C# must
+        // keep them alive (LuaDLL.Bridge.keepCallbacks).
+        internal readonly Dictionary<LuaCSFunction, LuaCSFunction> callbacks = new Dictionary<LuaCSFunction, LuaCSFunction>();
+
         internal int[] bindingTypeIds = new int[0];
         internal int[] bindingEnumRefs = new int[0];
 
@@ -251,6 +255,11 @@ namespace XLua
             {
                 throw new ArgumentException("Can not find " + alias);
             }
+            Alias(type, alias_type);
+        }
+
+        internal void Alias(Type type, Type alias_type)
+        {
             aliasCfg[alias_type] = type;
         }
 
@@ -268,6 +277,39 @@ namespace XLua
             }
         }
 
+        // On CoreCLR a code reload loads the new assemblies into a new
+        // AssemblyLoadContext, and the old ones can still be loaded: their unload
+        // waits for the collector, or something keeps them. AppDomain.GetAssemblies
+        // lists both, in no promised order, and FindType takes the first type with
+        // the name: `CS.Game.Player` could be the class of the old code. The
+        // assemblies of xLua's own context go first. By reflection: the API is not
+        // in every profile that Unity compiles against. Mono has one context.
+        static Assembly[] OwnContextFirst(Assembly[] all)
+        {
+            try
+            {
+                Type contextType = Type.GetType("Mono.Runtime") != null ? null : Type.GetType("System.Runtime.Loader.AssemblyLoadContext");
+                MethodInfo getLoadContext = contextType == null ? null : contextType.GetMethod("GetLoadContext", new Type[] { typeof(Assembly) });
+                if (getLoadContext == null)
+                {
+                    return all;
+                }
+                object own = getLoadContext.Invoke(null, new object[] { typeof(ObjectTranslator).Assembly });
+                var sorted = new List<Assembly>(all.Length);
+                var others = new List<Assembly>();
+                foreach (Assembly assembly in all)
+                {
+                    (ReferenceEquals(getLoadContext.Invoke(null, new object[] { assembly }), own) ? sorted : others).Add(assembly);
+                }
+                sorted.AddRange(others);
+                return sorted.ToArray();
+            }
+            catch (Exception)
+            {
+                return all;
+            }
+        }
+
         public ObjectTranslator(LuaEnv luaenv,RealStatePtr L)
 		{
             assemblies = new List<Assembly>();
@@ -276,7 +318,7 @@ namespace XLua
             var assemblies_usorted = Utils.GetAssemblies();
 #else
             assemblies.Add(Assembly.GetExecutingAssembly());
-            var assemblies_usorted = AppDomain.CurrentDomain.GetAssemblies();
+            var assemblies_usorted = OwnContextFirst(AppDomain.CurrentDomain.GetAssemblies());
 #endif
             addAssemblieByName(assemblies_usorted, "mscorlib,");
             addAssemblieByName(assemblies_usorted, "System,");
@@ -733,12 +775,8 @@ namespace XLua
                 return ret;
             }
 
-#if XLUA_NO_REFLECTION
             throw new InvalidCastException("This type must add to CSharpCallLua: " + delegateType.GetFriendlyName()
                 + Utils.NoBridgeHint(delegateType));
-#else
-            throw new InvalidCastException("This type must add to CSharpCallLua: " + delegateType.GetFriendlyName());
-#endif
         }
         Dictionary<int, WeakReference> delegate_bridges = new Dictionary<int, WeakReference>();
         public object CreateDelegateBridge(RealStatePtr L, Type delegateType, int idx)
@@ -824,14 +862,21 @@ namespace XLua
 
         public bool AllDelegateBridgeReleased()
         {
+            return LiveDelegateBridges() == 0;
+        }
+
+        // The Lua functions that C# still holds as delegates.
+        internal int LiveDelegateBridges()
+        {
+            int count = 0;
             foreach (var kv in delegate_bridges)
             {
                 if (kv.Value.IsAlive)
                 {
-                    return false;
+                    count++;
                 }
             }
-            return true;
+            return count;
         }
 
         public void ReleaseLuaBase(RealStatePtr L, int reference, bool is_delegate)
@@ -883,10 +928,8 @@ namespace XLua
                     return Activator.CreateInstance(bridgeType, new object[] { reference, luaEnv }) as LuaBase;
                 };
                 interfaceBridgeCreators.Add(interfaceType, creator);
-#elif XLUA_NO_REFLECTION
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + interfaceType + Utils.NoBridgeHint(interfaceType));
 #else
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + interfaceType);
+                throw new InvalidCastException("This type must add to CSharpCallLua: " + interfaceType + Utils.NoBridgeHint(interfaceType));
 #endif
             }
             LuaAPI.lua_pushvalue(L, idx);
