@@ -527,6 +527,19 @@ n = 5
             Equal(3L, lua.Call<long>("add", 1, 2), "usable afterwards");
             lua.TimeLimit = TimeSpan.Zero;
             Equal(TimeSpan.Zero, lua.TimeLimit, "no time limit");
+            // Each limit is set on its own: changing one leaves the other.
+            lua.InstructionLimit = 1000;
+            lua.TimeLimit = TimeSpan.FromHours(1);
+            Equal(1000L, lua.InstructionLimit, "the instruction limit stays");
+            Throws<LuaInstructionLimitException>(() => lua.Call("forever"), "the instruction limit still applies");
+            lua.InstructionLimit = 0;
+            Equal(TimeSpan.FromHours(1), lua.TimeLimit, "the time limit stays");
+            // 584 years are 84 nanoseconds more than 2^64.
+            foreach (var huge in new[] { TimeSpan.MaxValue, TimeSpan.FromTicks(184467440737095517) })
+            {
+                lua.TimeLimit = huge;
+                Equal(200000010000000L, lua.Call<long>("spin", 20000000), "a call under a huge limit");  // longer than the watchdog sleeps
+            }
             for (int i = 0; i < 200; i++)
             {
                 lua.TimeLimit = TimeSpan.FromMilliseconds(2);

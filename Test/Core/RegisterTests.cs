@@ -68,6 +68,19 @@ public static partial class CoreTests
                 catch (ArgumentOutOfRangeException) { }
                 c.Return(true);
             });
+            // A frame holds a few arguments itself; more of them go into a block of their own, apart from the results.
+            lua.Register("reverse", (ref LuaCall c) =>
+            {
+                for (int i = c.ArgCount - 1; i >= 0; i--)
+                {
+                    c.Return(c.GetLong(i));
+                }
+            });
+            for (int n = 1; n <= 40; n++)
+            {
+                Equal(true, lua.Load<bool>("local t = {} for i = 1, " + n + " do t[i] = i end local r = {reverse(table.unpack(t))} "
+                    + "for i = 1, #t do if r[i] ~= #t + 1 - i then return false end end return #r == #t", "reverse"), n + " arguments");
+            }
             Equal(true, lua.Load<bool>("return values(nil, true, false, -5, 4.0, math.mininteger, 'h\\u{e9}llo\\0!', 'gold')", "values"),
                 "the getters ran");
         }
@@ -457,6 +470,8 @@ function step(...) return coroutine.resume(co, ...) end", "co");
             {
                 clock.Register("sleep", (ref LuaCall c) => { Thread.Sleep((int)c.GetLong(0)); });
                 Throws<LuaTimeLimitException>(() => clock.Call("sleep", 100), "the clock check after a host function");
+                Throws<LuaTimeLimitException>(() => clock.Load("sleep(100) reached = true", "after"), "the clock check inside a script");
+                Equal(true, clock.Load<bool>("return reached == nil", "reached"), "nothing ran after the limit");
             }
             // The instruction count of a script with host functions is exact.
             lua.InstructionLimit = 1000000;
