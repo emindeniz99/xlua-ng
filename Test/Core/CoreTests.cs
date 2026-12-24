@@ -254,6 +254,7 @@ n = 5
         Throws<LuaTypeException>(() => v.AsLong(), "2.5 has no integer value");
         LuaValue whole = 3.0;
         Equal(3L, whole.AsLong(), "an integral float AsLong");
+        Equal(long.MinValue, ((LuaValue)(-9223372036854775808.0)).AsLong(), "-2^63 is the first long");
         LuaValue big = 1e19;
         long l;
         Check(!big.TryGetLong(out l), "1e19 is out of the long range");
@@ -534,6 +535,10 @@ n = 5
             Throws<LuaInstructionLimitException>(() => lua.Call("forever"), "the instruction limit still applies");
             lua.InstructionLimit = 0;
             Equal(TimeSpan.FromHours(1), lua.TimeLimit, "the time limit stays");
+            var watched = typeof(LuaWatchdog).GetField("count", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            int others = (int)watched.GetValue(null) - 1;
+            lua.TimeLimit = TimeSpan.Zero;
+            Equal(others, (int)watched.GetValue(null), "the watchdog thread can sleep again");
             // 584 years are 84 nanoseconds more than 2^64.
             foreach (var huge in new[] { TimeSpan.MaxValue, TimeSpan.FromTicks(184467440737095517) })
             {
@@ -585,6 +590,13 @@ n = 5
             Equal("caught", lua.Load<string>("local ok, err = pcall(string.rep, 'x', 1 << 30) return ok and 'no' or 'caught'", "pcall"),
                 "a script can catch the memory error");
             Check(lua.MemoryPeak <= (4 << 20) + 16 * 1024, "the peak stays within the limit: " + lua.MemoryPeak);
+            // The host's own memory ran out once (no host has 2^61 bytes): the next error is the limit's again.
+            lua.MemoryLimit = 0;
+            e = Throws<LuaMemoryLimitException>(() => lua.Load("return ('x'):rep(1 << 61)", "host"), "more than the host has");
+            Check(e == null || e.HostOutOfMemory, "the host's memory, not the limit");
+            lua.MemoryLimit = 4 << 20;
+            e = Throws<LuaMemoryLimitException>(() => lua.Load("return ('x'):rep(1 << 30)", "rep"), "a 1 GB string again");
+            Check(e == null || !e.HostOutOfMemory, "the memory limit again");
             lua.CollectGarbage();
             long before = lua.MemoryUsed;
             lua.Load("junk = {} for i = 1, 1000 do junk[i] = {i} end junk = nil", "junk");
@@ -798,6 +810,11 @@ n = 5
             using (var lua = new LuaScript(new LuaOptions { HashSeed = seed })) differs = lua.Load<string>(order, "o") != x;
         }
         Check(differs, "other seeds give another order");
+        // Without HashSeed the seed cannot be known: with a fixed one, 0 for example, a script or a save file could fill
+        // a table with keys that all collide.
+        using (var lua = new LuaScript(new LuaOptions())) x = lua.Load<string>(order, "o");
+        using (var lua = new LuaScript(new LuaOptions { HashSeed = 0 })) y = lua.Load<string>(order, "o");
+        Check(x != y, "no fixed seed without HashSeed");
     }
 
     public static void TestRequire()

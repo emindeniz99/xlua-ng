@@ -273,6 +273,14 @@ return table.concat({r.n, tostring(r[1]), r[2], math.type(r[2]), r[3], math.type
 
     // ---- Unregister, replacing, ids ----
 
+    static void RegisterAndUnregister(LuaScript lua, List<WeakReference> held)
+    {
+        var state = new byte[64];
+        lua.Register("temp", (ref LuaCall c) => c.Return((long)state.Length));
+        lua.Unregister("temp");
+        held.Add(new WeakReference(state));
+    }
+
     public static void TestRegisterUnregister()
     {
         using (var lua = Open())
@@ -288,6 +296,14 @@ return table.concat({r.n, tostring(r[1]), r[2], math.type(r[2]), r[3], math.type
             Equal("b", lua.Load<string>("return b()", "b"), "b is b");
             lua.Register("b", (ref LuaCall c) => c.Return("b2"));
             Equal("b2", lua.Load<string>("return b()", "b2"), "registered again: replaced");
+            // What an unregistered function held can be collected, and its id is free again.
+            var held = new List<WeakReference>();
+            for (int i = 0; i < 100; i++) RegisterAndUnregister(lua, held);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            int alive = held.FindAll(w => w.IsAlive).Count;
+            Check(alive < 50, "unregistered functions are released: " + alive + " of 100 alive");  // Mono's stack scan keeps some
             lua.Unregister("never");  // nothing happens
             lua.Unregister("lib.never");
             Throws<ArgumentException>(() => lua.Register("", (ref LuaCall c) => { }), "an empty name");
@@ -367,6 +383,8 @@ return table.concat({r.n, tostring(r[1]), r[2], math.type(r[2]), r[3], math.type
             lua.Register("noop", () => { said = "noop"; });
             lua.Register<long>("seven", () => 7);
             lua.Register<long, long, long, long, long>("sum4", (a, b, c, d) => a + b + c + d);
+            lua.Register<long, long, long, long>("mul3", (a, b, c) => a * b * c);
+            Equal(24L, lua.Load<long>("return mul3(2, 3, 4)", "t"), "three arguments and a result");
             lua.Register<long, long, long>("sum3", (a, b, c) => { said = (a + b + c).ToString(); });
             Equal(5L, lua.Load<long>("return add2(2, 3)", "t"), "Func<long, long, long>");
             Equal(42L, lua.Load<long>("return inc(41)", "t"), "Func<int, int>");
