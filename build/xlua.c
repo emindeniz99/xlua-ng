@@ -1457,8 +1457,14 @@ static struct_field *top_struct_field(lua_State *L) {
 	return field != NULL && userdata_size(L, -1) >= sizeof(struct_field) && field->tag == STRUCT_FIELD_TAG ? field : NULL;
 }
 
-/* Pushes the C# function that the descriptor stands for. */
+/* Pushes the C# function that the descriptor stands for, or nil, which the caller
+ * then fails to call: debug.setupvalue can put any value in the place of the members,
+ * and one with an __index can give a descriptor without being a table. */
 static void struct_field_function(lua_State *L, struct_field *field, int members) {
+	if (!lua_istable(L, members)) {
+		lua_pushnil(L);
+		return;
+	}
 	lua_pushlightuserdata(L, field);
 	lua_rawget(L, members);
 }
@@ -2316,7 +2322,7 @@ static const char *maths_operand(lua_State *L, int idx, int size, int upvalue) {
 	return css->fake_id == -1 && css->len == (size_t)size * sizeof(float) ? css->data : NULL;
 }
 
-/* Pushes a struct with the metatable at idx. */
+/* Pushes a struct with the metatable at idx, a table or nil. */
 static void push_floats(lua_State *L, const float *values, int size, int idx) {
 	const unsigned int length = (unsigned int)size * (unsigned int)sizeof(float);
 	CSharpStruct *css = (CSharpStruct *)new_struct(L, length + sizeof(int) + sizeof(unsigned int));
@@ -2329,17 +2335,32 @@ static void push_floats(lua_State *L, const float *values, int size, int idx) {
 
 /* The same for the result of an operation. xlua.setmetatable may have given the type
  * another metatable since the operation's first use, whose one is at idx: the registry
- * has the present one under the type's id, at idx_id. Leaves it below the struct. */
+ * has the present one under the type's id, at idx_id. Leaves it below the struct.
+ * debug.setupvalue can put any value at both: lua_setmetatable would take it for a
+ * table, so the struct then has none. */
 static void push_result(lua_State *L, const float *values, int size, int idx, int idx_id) {
 	lua_rawgeti(L, LUA_REGISTRYINDEX, (int)lua_tointeger(L, idx_id));
-	push_floats(L, values, size, lua_istable(L, -1) ? lua_gettop(L) : idx);
+	if (!lua_istable(L, -1)) {
+		lua_pop(L, 1);
+		if (lua_istable(L, idx)) {
+			lua_pushvalue(L, idx);
+		} else {
+			lua_pushnil(L);
+		}
+	}
+	push_floats(L, values, size, lua_gettop(L));
 }
 
-/* Upvalue 1 is the C# function, 2 the operation. 3 and 4 belong to the first form
+/* Upvalue 1 is the C# function, 2 the operation: MATHS_CODE, whose parts cannot be
+ * larger than what the arrays here hold, whatever debug.setupvalue puts there. 3 and 4 belong to the first form
  * of the operation, 5 and 6 to the second: the metatables of the two operands
  * (without operands, the one of the result), nil before the samples were tried, or
  * false when C# calculates otherwise. 7 and 8 are the ids of the types of 4 and 6. */
 #define MATHS_UPVALUES 8
+#define MATHS_CODE(op, size) ((op) | ((size) - 1) << 4)
+#define maths_code_op(code) ((code) & 15)
+#define maths_code_size(code) ((((code) >> 4) & 3) + 1) /* 1 to 4 */
+_Static_assert(MATHS_OPS <= 16, "an operation has four bits in MATHS_CODE");
 
 /* Tries the samples with the metatables of the operands at a and b. */
 XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, int b) {
@@ -2357,7 +2378,7 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 	for (k = 0; k < sizeof(maths_samples) / sizeof(maths_samples[0]); k++) {
 		const float *sample = maths_samples[k];
 		const double number = (double)sample[8] * 1.00000001; /* no float: C# rounds it */
-		float numbers[4], expected[4], given[4];
+		float numbers[4], expected[4] = { 0.0f }, given[4];
 		const char *data;
 		int same;
 		lua_pushvalue(L, lua_upvalueindex(1));
@@ -2423,6 +2444,14 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 	lua_replace(L, lua_upvalueindex(state));
 }
 
+/* Whether the operands are structs that xLua pushed. The samples get their metatables, so
+ * an operand of another kind must not reach maths_try: `file + vector` gave the samples
+ * the metatable of io's files, and its __gc took their floats for a function to call. */
+static int maths_structs(lua_State *L, const maths_shape *s, int first) {
+	return (s->structs < 1 || (maths_operand(L, first, s->size, 0) != NULL && is_cs_data(L, first)))
+		&& (s->structs < 2 || (maths_operand(L, 2, s->size_b, 0) != NULL && is_cs_data(L, 2)));
+}
+
 static int maths_in_csharp(lua_State *L) {
 	lua_pushvalue(L, lua_upvalueindex(1));
 	lua_insert(L, 1);
@@ -2433,8 +2462,8 @@ static int maths_in_csharp(lua_State *L) {
 static int struct_maths(lua_State *L) {
 	const int code = (int)lua_tointeger(L, lua_upvalueindex(2));
 	const int top = lua_gettop(L);
-	maths_shape s = shape_of(code & 0xff, code >> 8, 0);
-	float a[4], b[4], out[4], number = 0.0f;
+	maths_shape s = shape_of(maths_code_op(code), maths_code_size(code), 0);
+	float a[4] = { 0.0f }, b[4] = { 0.0f }, out[4] = { 0.0f }, number = 0.0f;
 	const char *data;
 	int first = 1, state, i;
 	if (s.op == MATHS_MUL && lua_type(L, 1) == LUA_TNUMBER) {
@@ -2448,7 +2477,7 @@ static int struct_maths(lua_State *L) {
 	if (top != (s.op == MATHS_UNM ? 2 : s.op == MATHS_NEW ? 1 + s.numbers : s.structs + s.numbers)) {
 		return maths_in_csharp(L);
 	}
-	if (lua_isnil(L, lua_upvalueindex(state))) {
+	if (lua_isnil(L, lua_upvalueindex(state)) && maths_structs(L, &s, first)) {
 		maths_try(L, &s, first, 2);
 	}
 	if (!lua_istable(L, lua_upvalueindex(state))) {
@@ -2503,11 +2532,11 @@ LUA_API void xlua_struct_maths(lua_State *L, int idx, const char *list) {
 		lua_pushlstring(L, list, (size_t)(space - list));
 		lua_pushvalue(L, -1);
 		lua_rawget(L, table);
-		if (letter == NULL || !lua_iscfunction(L, -1)) {
+		if (letter == NULL || space[2] < '1' || space[2] > '4' || !lua_iscfunction(L, -1)) {
 			lua_pop(L, 2);
 			continue;
 		}
-		lua_pushinteger(L, (lua_Integer)((letter - maths_letters) | ((space[2] - '0') << 8)));
+		lua_pushinteger(L, (lua_Integer)MATHS_CODE(letter - maths_letters, space[2] - '0'));
 		for (i = 2; i < MATHS_UPVALUES; i++) {
 			lua_pushnil(L);
 		}
