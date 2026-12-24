@@ -1058,7 +1058,10 @@ namespace Upstream
         {
             var thread = System.Threading.Thread.CurrentThread;
             var before = thread.CurrentCulture;
-            thread.CurrentCulture = new System.Globalization.CultureInfo(culture);
+            // .NET without culture data (its invariant mode) knows no other culture;
+            // the names are then compared in the one that it has.
+            try { thread.CurrentCulture = new System.Globalization.CultureInfo(culture); }
+            catch (System.Globalization.CultureNotFoundException) { }
             try
             {
                 using (var env = new LuaEnv())
