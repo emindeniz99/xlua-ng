@@ -335,6 +335,7 @@ void xlua_core_begin(lua_State *L, xlua_core_t *xc) {
 	xc->entry_active = 1;
 	xc->stop = 0;
 	xc->stop_pending = 0;
+	xc->stop_described = 0;
 	xc->entry_L = L;
 	xc->running = L;
 	xc->remaining = xc->instruction_limit;
@@ -599,6 +600,35 @@ int xlua_core_fail_stopped(lua_State *L, int stop, int base) {
 	lua_rawgetp(L, LUA_REGISTRYINDEX, &stop_keys[stop - XLUA_LIMIT_INSTR]);
 	return LUA_ERRRUN;
 }
+
+#if defined(XLUA_SANDBOX)
+/* For the message handler (describe_error): whether the error at 'err' is
+ * the stop's message and already has its traceback. The stop hook raises the
+ * message again in every pending __close handler and message handler on the
+ * way out; only the first raise is where the script was stopped, and a
+ * traceback for each of 190,000 pending close variables kept a stopped call
+ * running for 0.9 s (docs/research/core-stop-latency.md). */
+int xlua_core_stop_described(lua_State *L, xlua_core_t *xc, int err) {
+	int stop, same;
+	if (!xc->entry_active) {
+		return 0;
+	}
+	core_lock(xc);
+	stop = xc->stop;
+	core_unlock(xc);
+	if (stop == 0) {
+		return 0;
+	}
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &stop_keys[stop - XLUA_LIMIT_INSTR]);
+	same = lua_rawequal(L, err, -1);
+	lua_pop(L, 1);
+	if (same && !xc->stop_described) {
+		xc->stop_described = 1;
+		return 0;
+	}
+	return same;
+}
+#endif
 #else
 int xlua_core_fail_stopped(lua_State *L, int stop, int base) {
 	(void)L;
@@ -606,6 +636,14 @@ int xlua_core_fail_stopped(lua_State *L, int stop, int base) {
 	(void)base;
 	return LUA_OK;
 }
+#if defined(XLUA_SANDBOX)
+int xlua_core_stop_described(lua_State *L, xlua_core_t *xc, int err) {
+	(void)L;
+	(void)xc;
+	(void)err;
+	return 0;
+}
+#endif
 void xlua_core_begin(lua_State *L, xlua_core_t *xc) {
 	(void)L;
 	(void)xc;
