@@ -825,6 +825,20 @@ an `XLUA_GENERAL` tool and keeps the whole library, so the reduced default
 itself is only compiled here (`editor_compile_check.py`'s `*-minimal*` player
 configurations), not run.
 
+### Vendored Lua against its releases
+
+```sh
+python3 Tools/check_lua_patches.py                    # downloads four archives, 2 MB
+python3 Tools/check_lua_patches.py --upstream DIR     # keeps them in DIR for the next run
+```
+
+It checks the SHA-256 of the Lua 5.3.6, 5.4.9 and 5.5.1 archives of lua.org and
+of LuaJIT's commit, compares `build/lua-*` and `build/luajit-2.1` with them, and
+fails on a change that no row of [LUA_PATCHES.md](../build/LUA_PATCHES.md)
+explains or on a row whose patch is not there. `build/lua_patches.json` holds
+the hash of every change for its row. Run it after every change to a vendored
+tree. With the archives there it takes a few seconds.
+
 ### The core preset
 
 A library built with `XLUA_PRESET=core` (LuaScript's sandbox without the
@@ -1476,8 +1490,9 @@ Known failures (`KNOWN_FAILURES`), neither caused by our build:
   integer 0 and prints `+0`, not `-0`. It passes on x86_64.
 
 `build/luajit-2.1` carried no source patch until 2026-10-28; since then it
-has one, the stack level clamp in `lj_debug.c` (see build/LUA_PATCHES.md),
-so the run tests upstream LuaJIT with that patch and our build options.
+has the stack level clamp in `lj_debug.c`, and since 2026-12-24 the check of
+the C stack (see build/LUA_PATCHES.md), so the run tests upstream LuaJIT with
+the patches of its day and our build options.
 
 Results (2026-10-18), runner tests passed / standalone files passed, plus
 known failures:

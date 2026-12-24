@@ -1,0 +1,696 @@
+{
+ "trees": {
+  "lua-5.3.6": {
+   "archive": "lua-5.3.6.tar.gz",
+   "url": "https://www.lua.org/ftp/lua-5.3.6.tar.gz",
+   "sha256": "fc5fd69bb8736323f026672b1b7235da613d7177e72558893a0bdcd320466d60",
+   "renamed": {
+    "src/luaconf.h": "src/luaconf.h.in"
+   }
+  },
+  "lua-5.4.9": {
+   "archive": "lua-5.4.9.tar.gz",
+   "url": "https://www.lua.org/ftp/lua-5.4.9.tar.gz",
+   "sha256": "2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6",
+   "renamed": {
+    "src/luaconf.h": "src/luaconf.h.in"
+   }
+  },
+  "lua-5.5.1": {
+   "archive": "lua-5.5.1.tar.gz",
+   "url": "https://www.lua.org/ftp/lua-5.5.1.tar.gz",
+   "sha256": "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce"
+  },
+  "luajit-2.1": {
+   "archive": "LuaJIT-b82d612f.tar.gz",
+   "url": "https://codeload.github.com/LuaJIT/LuaJIT/tar.gz/b82d612fe6d4d9901e63cb9fb9d7ddd201b03180",
+   "sha256": "f3d3ac2702e8fac5e7db30d8ac8092e5180113f769d6f5ae0ac88d1f79c2ae9e"
+  }
+ },
+ "patches": {
+  "UWP process/environment guards": {
+   "lua-5.3.6/src/liolib.c": [
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif",
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.3.6/src/loadlib.c": [
+    "e99cf44c1070 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.3.6/src/loslib.c": [
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.3.6/src/luaconf.h.in": [
+    "7443d68cea6f +#if !defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/liolib.c": [
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif",
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/loadlib.c": [
+    "e99cf44c1070 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/loslib.c": [
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/luaconf.h.in": [
+    "7443d68cea6f +#if !defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/liolib.c": [
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif",
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/loadlib.c": [
+    "e99cf44c1070 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/loslib.c": [
+    "bf6904636aa3 +#if defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/luaconf.h": [
+    "7443d68cea6f +#if !defined(WINAPI_FAMILY_PARTITION)",
+    "538477e4f22c +#endif"
+   ]
+  },
+  "Android decimal point": {
+   "lua-5.3.6/src/luaconf.h.in": [
+    "1765686a6dce +#ifdef __ANDROID__"
+   ],
+   "lua-5.4.9/src/luaconf.h.in": [
+    "1765686a6dce +#ifdef __ANDROID__"
+   ],
+   "lua-5.5.1/src/luaconf.h": [
+    "1765686a6dce +#ifdef __ANDROID__"
+   ]
+  },
+  "`os.execute` removal": {
+   "lua-5.3.6/src/loslib.c": [
+    "62174021fa3c +//static int os_execute (lua_State *L) {",
+    "ce4b57597148 +  //{\"execute\",   os_execute},",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/loslib.c": [
+    "d017b83103ba +//static int os_execute (lua_State *L) {",
+    "ce4b57597148 +  //{\"execute\",   os_execute},",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/loslib.c": [
+    "d017b83103ba +//static int os_execute (lua_State *L) {",
+    "ce4b57597148 +  //{\"execute\",   os_execute},",
+    "538477e4f22c +#endif"
+   ]
+  },
+  "Configuration template": {
+   "lua-5.3.6/src/luaconf.h.in": [
+    "393da7b6ddea +#cmakedefine LUA_IDSIZE\t@LUA_IDSIZE@"
+   ],
+   "lua-5.4.9/src/luaconf.h.in": [
+    "393da7b6ddea +#cmakedefine LUA_IDSIZE\t@LUA_IDSIZE@"
+   ]
+  },
+  "Plain `luaconf.h` in Lua 5.5.1": {
+   "lua-5.5.1/src/luaconf.h": [
+    "5162884bdbe5 +/*"
+   ]
+  },
+  "Optional Lua 5.3 bytecode format": {
+   "lua-5.3.6/src/ldump.c": [
+    "18c419a5c659 +#if LUAC_COMPATIBLE_FORMAT",
+    "0401f261fad5 +#if LUAC_COMPATIBLE_FORMAT",
+    "538477e4f22c +#endif",
+    "d5223b58a8bf +#if !LUAC_COMPATIBLE_FORMAT",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.3.6/src/lundump.c": [
+    "18c419a5c659 +#if LUAC_COMPATIBLE_FORMAT",
+    "a6b67f9f0ee3 +#if LUAC_COMPATIBLE_FORMAT",
+    "538477e4f22c +#endif",
+    "d5223b58a8bf +#if !LUAC_COMPATIBLE_FORMAT",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.3.6/src/lundump.h": [
+    "a36ed837042a +#if LUAC_COMPATIBLE_FORMAT",
+    "538477e4f22c +#endif"
+   ]
+  },
+  "`LUA_API` with default visibility (5.3.6, 5.4.9, 5.5.1)": {
+   "lua-5.3.6/src/luaconf.h.in": [
+    "d7147d61c487 +#elif defined(__GNUC__) && (defined(__ELF__) || defined(__MACH__))\t/* }{ */"
+   ],
+   "lua-5.4.9/src/luaconf.h.in": [
+    "d7147d61c487 +#elif defined(__GNUC__) && (defined(__ELF__) || defined(__MACH__))\t/* }{ */"
+   ],
+   "lua-5.5.1/src/luaconf.h": [
+    "d7147d61c487 +#elif defined(__GNUC__) && (defined(__ELF__) || defined(__MACH__))\t/* }{ */"
+   ]
+  },
+  "Lua 5.4 `luaconf.h.in` and 5.5 `luaconf.h` hook include": {
+   "lua-5.4.9/src/luaconf.h.in": [
+    "5a555a1b1d94 +/* xlua-ng: libxlua's hooks (build/xlua_luahooks.h, build/LUA_PATCHES.md) */"
+   ],
+   "lua-5.5.1/src/luaconf.h": [
+    "195e36f30b5e +/* xlua-ng: libxlua's hooks (build/xlua_luahooks.h, build/LUA_PATCHES.md);"
+   ]
+  },
+  "C budget in `lstrlib.c` and `ltablib.c` (5.4.9, 5.5.1)": {
+   "lua-5.4.9/src/lstrlib.c": [
+    "8dc3e6baff9d +/* xlua-ng: the C budget of long pattern matches, plain finds and table.move",
+    "e17f15bbb34e +  unsigned int tick;  /* xlua-ng: match steps since the last budget charge */",
+    "32ee0f700070 +  if (l_unlikely(++ms->tick >= BUDGET_TICK)) {  /* xlua-ng: C budget */",
+    "d752fca3a42f +static const char *lmemfind (lua_State *L, const char *s1, size_t l1,",
+    "2e3dee50919a +    size_t charged = 0;  /* xlua-ng: C budget, bytes compared */",
+    "ac5f22c908b2 +        charged += l2 + 1;  /* xlua-ng: C budget */",
+    "0024ac785578 +  ms->tick = 0;  /* xlua-ng */",
+    "6ff87d5ca192 +    const char *s2 = lmemfind(L, s + init, ls - init, p, lp);"
+   ],
+   "lua-5.4.9/src/ltablib.c": [
+    "0c900f9b6f8e +/* xlua-ng: the C budget of long pattern matches, plain finds and the loops",
+    "d52b2ea4ba09 +      int tick = 0;  /* xlua-ng: C budget */",
+    "eaeba12cbe99 +        budget_step(L, tick);  /* xlua-ng: C budget */",
+    "3f6c9a5616df +  int tick = 0;  /* xlua-ng: C budget */",
+    "2c8ce0c3705f +    budget_step(L, tick);  /* xlua-ng: C budget */",
+    "2075fea457a6 +    int tick = 0;  /* xlua-ng: C budget */",
+    "160f0f3f27a2 +        if (l_unlikely(++tick == BUDGET_TICK)) {  /* xlua-ng: C budget */",
+    "160f0f3f27a2 +        if (l_unlikely(++tick == BUDGET_TICK)) {  /* xlua-ng: C budget */",
+    "3f6c9a5616df +  int tick = 0;  /* xlua-ng: C budget */",
+    "2c8ce0c3705f +    budget_step(L, tick);  /* xlua-ng: C budget */",
+    "0e3001a2cf85 +static IdxT partition (lua_State *L, IdxT lo, IdxT up, int *tick) {",
+    "31b274347908 +    budget_step(L, *tick);  /* xlua-ng: C budget */",
+    "0007cb7e7d54 +      budget_step(L, *tick);  /* xlua-ng: C budget */",
+    "0007cb7e7d54 +      budget_step(L, *tick);  /* xlua-ng: C budget */",
+    "6e26a641fcfa +                                   unsigned int rnd, int *tick) {",
+    "0572ec19f6a5 +    p = partition(L, lo, up, tick);",
+    "81bf37ee3a61 +      auxsort(L, lo, p - 1, rnd, tick);  /* call recursively for lower interval */",
+    "6d6c946258dc +      auxsort(L, p + 1, up, rnd, tick);  /* call recursively for upper interval */",
+    "2075fea457a6 +    int tick = 0;  /* xlua-ng: C budget */",
+    "a2bd2ff47b33 +    auxsort(L, 1, (IdxT)n, 0, &tick);"
+   ],
+   "lua-5.5.1/src/lstrlib.c": [
+    "8dc3e6baff9d +/* xlua-ng: the C budget of long pattern matches, plain finds and table.move",
+    "e17f15bbb34e +  unsigned int tick;  /* xlua-ng: match steps since the last budget charge */",
+    "32ee0f700070 +  if (l_unlikely(++ms->tick >= BUDGET_TICK)) {  /* xlua-ng: C budget */",
+    "d752fca3a42f +static const char *lmemfind (lua_State *L, const char *s1, size_t l1,",
+    "2e3dee50919a +    size_t charged = 0;  /* xlua-ng: C budget, bytes compared */",
+    "ac5f22c908b2 +        charged += l2 + 1;  /* xlua-ng: C budget */",
+    "0024ac785578 +  ms->tick = 0;  /* xlua-ng */",
+    "6ff87d5ca192 +    const char *s2 = lmemfind(L, s + init, ls - init, p, lp);"
+   ],
+   "lua-5.5.1/src/ltablib.c": [
+    "0c900f9b6f8e +/* xlua-ng: the C budget of long pattern matches, plain finds and the loops",
+    "d52b2ea4ba09 +      int tick = 0;  /* xlua-ng: C budget */",
+    "eaeba12cbe99 +        budget_step(L, tick);  /* xlua-ng: C budget */",
+    "3f6c9a5616df +  int tick = 0;  /* xlua-ng: C budget */",
+    "2c8ce0c3705f +    budget_step(L, tick);  /* xlua-ng: C budget */",
+    "2075fea457a6 +    int tick = 0;  /* xlua-ng: C budget */",
+    "160f0f3f27a2 +        if (l_unlikely(++tick == BUDGET_TICK)) {  /* xlua-ng: C budget */",
+    "160f0f3f27a2 +        if (l_unlikely(++tick == BUDGET_TICK)) {  /* xlua-ng: C budget */",
+    "3f6c9a5616df +  int tick = 0;  /* xlua-ng: C budget */",
+    "2c8ce0c3705f +    budget_step(L, tick);  /* xlua-ng: C budget */",
+    "0e3001a2cf85 +static IdxT partition (lua_State *L, IdxT lo, IdxT up, int *tick) {",
+    "31b274347908 +    budget_step(L, *tick);  /* xlua-ng: C budget */",
+    "0007cb7e7d54 +      budget_step(L, *tick);  /* xlua-ng: C budget */",
+    "0007cb7e7d54 +      budget_step(L, *tick);  /* xlua-ng: C budget */",
+    "787b7c6711af +static void auxsort (lua_State *L, IdxT lo, IdxT up, unsigned rnd,",
+    "0572ec19f6a5 +    p = partition(L, lo, up, tick);",
+    "81bf37ee3a61 +      auxsort(L, lo, p - 1, rnd, tick);  /* call recursively for lower interval */",
+    "6d6c946258dc +      auxsort(L, p + 1, up, rnd, tick);  /* call recursively for upper interval */",
+    "2075fea457a6 +    int tick = 0;  /* xlua-ng: C budget */",
+    "a2bd2ff47b33 +    auxsort(L, 1, (IdxT)n, 0, &tick);"
+   ]
+  },
+  "`string.rep` of two empty strings (5.4.9)": {
+   "lua-5.4.9/src/lstrlib.c": [
+    "329f9dffd3e4 +  if (n <= 0 || (l | lsep) == 0)  /* xlua-ng: both empty, as in Lua 5.5 */"
+   ]
+  },
+  "Library part guards in `loslib.c`, `loadlib.c` and `lbaselib.c` (5.3.6, 5.4.9, 5.5.1)": {
+   "lua-5.3.6/src/lbaselib.c": [
+    "3da6bf4b5264 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng: CMake XLUA_DOFILE=OFF */",
+    "4de84a211882 +#endif  /* XLUA_NO_DOFILE */",
+    "3da6bf4b5264 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng: CMake XLUA_DOFILE=OFF */",
+    "4de84a211882 +#endif  /* XLUA_NO_DOFILE */",
+    "20a438f3f737 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng */",
+    "538477e4f22c +#endif",
+    "20a438f3f737 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.3.6/src/loadlib.c": [
+    "4a42221d9f12 +/* xlua-ng: CMake XLUA_LOADLIB=OFF builds without C modules: no",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "1e9782612086 +#endif  /* XLUA_NO_LOADLIB */",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "1e9782612086 +#endif  /* XLUA_NO_LOADLIB */",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "538477e4f22c +#endif",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "69c3547155c3 +#else"
+   ],
+   "lua-5.3.6/src/loslib.c": [
+    "c5ef7dffca86 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng: CMake XLUA_OS_FULL=OFF */",
+    "8c86c6d14060 +#endif  /* XLUA_OS_TIME_ONLY */",
+    "c5ef7dffca86 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng: CMake XLUA_OS_FULL=OFF */",
+    "061a73266968 +#endif  /* XLUA_OS_TIME_ONLY */",
+    "9a5b588933b9 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/lbaselib.c": [
+    "3da6bf4b5264 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng: CMake XLUA_DOFILE=OFF */",
+    "4de84a211882 +#endif  /* XLUA_NO_DOFILE */",
+    "3da6bf4b5264 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng: CMake XLUA_DOFILE=OFF */",
+    "4de84a211882 +#endif  /* XLUA_NO_DOFILE */",
+    "20a438f3f737 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng */",
+    "538477e4f22c +#endif",
+    "20a438f3f737 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/loadlib.c": [
+    "4a42221d9f12 +/* xlua-ng: CMake XLUA_LOADLIB=OFF builds without C modules: no",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "1e9782612086 +#endif  /* XLUA_NO_LOADLIB */",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "1e9782612086 +#endif  /* XLUA_NO_LOADLIB */",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "538477e4f22c +#endif",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.4.9/src/loslib.c": [
+    "c5ef7dffca86 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng: CMake XLUA_OS_FULL=OFF */",
+    "8c86c6d14060 +#endif  /* XLUA_OS_TIME_ONLY */",
+    "c5ef7dffca86 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng: CMake XLUA_OS_FULL=OFF */",
+    "061a73266968 +#endif  /* XLUA_OS_TIME_ONLY */",
+    "9a5b588933b9 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/lbaselib.c": [
+    "3da6bf4b5264 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng: CMake XLUA_DOFILE=OFF */",
+    "4de84a211882 +#endif  /* XLUA_NO_DOFILE */",
+    "3da6bf4b5264 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng: CMake XLUA_DOFILE=OFF */",
+    "4de84a211882 +#endif  /* XLUA_NO_DOFILE */",
+    "20a438f3f737 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng */",
+    "538477e4f22c +#endif",
+    "20a438f3f737 +#if !defined(XLUA_NO_DOFILE)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/loadlib.c": [
+    "4a42221d9f12 +/* xlua-ng: CMake XLUA_LOADLIB=OFF builds without C modules: no",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "1e9782612086 +#endif  /* XLUA_NO_LOADLIB */",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "1e9782612086 +#endif  /* XLUA_NO_LOADLIB */",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "538477e4f22c +#endif",
+    "12f097dc3667 +#if !defined(XLUA_NO_LOADLIB)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ],
+   "lua-5.5.1/src/loslib.c": [
+    "c5ef7dffca86 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng: CMake XLUA_OS_FULL=OFF */",
+    "8c86c6d14060 +#endif  /* XLUA_OS_TIME_ONLY */",
+    "c5ef7dffca86 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng: CMake XLUA_OS_FULL=OFF */",
+    "061a73266968 +#endif  /* XLUA_OS_TIME_ONLY */",
+    "9a5b588933b9 +#if !defined(XLUA_OS_TIME_ONLY)  /* xlua-ng */",
+    "538477e4f22c +#endif"
+   ]
+  },
+  "Metatable of an all-weak table (5.3.6)": {
+   "lua-5.3.6/src/lgc.c": [
+    "b632272e450e +    else {  /* all weak */"
+   ]
+  },
+  "`luaL_traceback` level clamp (5.3.6, 5.4.9, 5.5.1)": {
+   "lua-5.3.6/src/lauxlib.c": [
+    "546ed4f82599 +  int n1;"
+   ],
+   "lua-5.4.9/src/lauxlib.c": [
+    "eb6e359bb29f +  int limit2show;"
+   ],
+   "lua-5.5.1/src/lauxlib.c": [
+    "eb6e359bb29f +  int limit2show;"
+   ]
+  },
+  "Stack level clamp in `lj_debug.c` (LuaJIT)": {
+   "luajit-2.1/src/lj_debug.c": [
+    "c98f24f06cfb +/* xlua-ng: a level beyond +-DEBUG_LEVEL_MAX is moved to it. No stack has",
+    "6939f07e496c +  level = debug_clamplevel(level);  /* xlua-ng */",
+    "006c3e7c86c4 +  cTValue *frame;",
+    "b4f47d4c2f6c +  level = debug_clamplevel(level);  /* xlua-ng: for level++ below */"
+   ]
+  },
+  "Check of the C stack in `lj_api.c` and `lib_base.c` (LuaJIT)": {
+   "luajit-2.1/src/lib_base.c": [
+    "16b6fcd45065 +  if (xlua_cstack_check)  /* xlua-ng */"
+   ],
+   "luajit-2.1/src/lj_api.c": [
+    "16955754d543 +/* xlua-ng: checked where C calls Lua, which takes C stack (build/xlua_core.c). */"
+   ],
+   "luajit-2.1/src/lj_state.h": [
+    "dd23467f2d47 +/* xlua-ng: raises an error when little C stack is left (build/xlua_core.c). */"
+   ]
+  },
+  "Static C runtime build script (LuaJIT)": {
+   "luajit-2.1/src/msvcbuild_mt.bat": [
+    "added-98af977a0172 the file is not in the release"
+   ]
+  },
+  "Chains of `__call` metamethods (5.4.9)": {
+   "lua-5.4.9/src/ldo.c": [
+    "8beb0201383a +** xlua-ng: also raise one when the chain of '__call' metamethods of one",
+    "7854a06e1ecc +#define MAXCCALLMT\t2000",
+    "872321481723 +  if (l_unlikely(++*nccmt > MAXCCALLMT))  /* xlua-ng */",
+    "f51e998b9390 +  int nccmt = 0;  /* xlua-ng: length of the '__call' chain */",
+    "328655b4d67d +      func = tryfuncTM(L, func, &nccmt);  /* try to get '__call' metamethod */",
+    "f51e998b9390 +  int nccmt = 0;  /* xlua-ng: length of the '__call' chain */",
+    "328655b4d67d +      func = tryfuncTM(L, func, &nccmt);  /* try to get '__call' metamethod */"
+   ]
+  },
+  "`x >> math.mininteger` (5.3.6)": {
+   "lua-5.3.6/src/lobject.c": [
+    "267c2704dc47 +    case LUA_OPSHR: return luaV_shiftl(v1, intop(-, 0, v2));  /* xlua-ng: as in OP_SHR */"
+   ],
+   "lua-5.3.6/src/lvm.c": [
+    "8f4a6f423e98 +          /* xlua-ng: negated as unsigned, as Lua 5.4's luaV_shiftr does: -ic"
+   ]
+  },
+  "Errors in `__gc` reported, not raised (5.3.6)": {
+   "lua-5.3.6/src/lgc.c": [
+    "71251206800a +#include <stdio.h>  /* xlua-ng: stderr for errors in __gc (GCTM) */",
+    "2db3461b0b06 +    /* xlua-ng: an error in __gc is reported and dropped, as Lua 5.4 does"
+   ]
+  },
+  "Collection from a finalizer while the state closes (5.3.6)": {
+   "lua-5.3.6/src/lgc.c": [
+    "daf5f45d95ff +  /* xlua-ng: as 'atomic' does after the same call. The last cycle left 0, and a"
+   ]
+  },
+  "Lua 5.3 signature check spelling": {
+   "lua-5.3.6/src/lundump.c": [
+    "dcaa9b44bd51 +  checkliteral(S, &LUA_SIGNATURE[1], \"not a\");  /* 1st char already checked */"
+   ]
+  },
+  "Lua 5.3 `log2` optimization removal": {
+   "lua-5.3.6/src/lmathlib.c": [
+    "1d22073d9ac3 -#if !defined(LUA_USE_C89)"
+   ]
+  },
+  "`e8533201` (numeric `for` with NaN)": {
+   "lua-5.3.6/src/lvm.c": [
+    "7a05bddf3fe9 +    /* xlua-ng: a NaN limit stops the loop in both directions (upstream"
+   ],
+   "lua-5.4.9/src/lvm.c": [
+    "d6414cf25902 +    else if (luai_numgt(0, flim)) {  /* if it is negative, it is too small */",
+    "3388ea460901 +    else return 1;  /* xlua-ng: limit is NaN (upstream e8533201) */",
+    "4cf15cdb481e +    /* xlua-ng: written so that NaN skips the loop (upstream e8533201) */"
+   ],
+   "lua-5.5.1/src/lvm.c": [
+    "d6414cf25902 +    else if (luai_numgt(0, flim)) {  /* if it is negative, it is too small */",
+    "3388ea460901 +    else return 1;  /* xlua-ng: limit is NaN (upstream e8533201) */",
+    "4cf15cdb481e +    /* xlua-ng: written so that NaN skips the loop (upstream e8533201) */"
+   ]
+  },
+  "`b35736b9` (`-0.0 - 0`)": {
+   "lua-5.4.9/src/lcode.c": [
+    "fdf61fb8fb13 +    /* xlua-ng: (-0.0 - 0) is -0.0, but (-0.0 + 0) is 0.0 (upstream b35736b9) */"
+   ],
+   "lua-5.5.1/src/lcode.c": [
+    "fdf61fb8fb13 +    /* xlua-ng: (-0.0 - 0) is -0.0, but (-0.0 + 0) is 0.0 (upstream b35736b9) */"
+   ]
+  },
+  "`80f3ecc4` (`debug.getlocal`, `INT_MIN`)": {
+   "lua-5.3.6/src/ldebug.c": [
+    "a6145bacfd9a +      name = luaF_getlocalname(ci_func(ci)->p, cast(unsigned int, n),",
+    "94499af0000d +      name = luaF_getlocalname(clLvalue(L->top - 1)->p,",
+    "4707f0a684d2 +  *name = luaF_getlocalname(p, cast(unsigned int, reg + 1), lastpc);",
+    "30e65316f8c4 +                         ? luaF_getlocalname(p, cast(unsigned int, t + 1), pc)"
+   ],
+   "lua-5.3.6/src/lfunc.c": [
+    "705c7fba3b59 +/* xlua-ng: 'local_number' is unsigned, so that counting INT_MIN down does not"
+   ],
+   "lua-5.3.6/src/lfunc.h": [
+    "b3510854b7bb +LUAI_FUNC const char *luaF_getlocalname (const Proto *func,"
+   ],
+   "lua-5.4.9/src/ldebug.c": [
+    "a6145bacfd9a +      name = luaF_getlocalname(ci_func(ci)->p, cast(unsigned int, n),",
+    "f2f94fad81e5 +      name = luaF_getlocalname(clLvalue(s2v(L->top.p - 1))->p,",
+    "ccf68c8db9e7 +  *name = luaF_getlocalname(p, cast(unsigned int, reg + 1), pc);"
+   ],
+   "lua-5.4.9/src/lfunc.c": [
+    "705c7fba3b59 +/* xlua-ng: 'local_number' is unsigned, so that counting INT_MIN down does not"
+   ],
+   "lua-5.4.9/src/lfunc.h": [
+    "b3510854b7bb +LUAI_FUNC const char *luaF_getlocalname (const Proto *func,"
+   ],
+   "lua-5.5.1/src/ldebug.c": [
+    "a6145bacfd9a +      name = luaF_getlocalname(ci_func(ci)->p, cast(unsigned int, n),",
+    "f2f94fad81e5 +      name = luaF_getlocalname(clLvalue(s2v(L->top.p - 1))->p,",
+    "ccf68c8db9e7 +  *name = luaF_getlocalname(p, cast(unsigned int, reg + 1), pc);"
+   ],
+   "lua-5.5.1/src/lfunc.c": [
+    "705c7fba3b59 +/* xlua-ng: 'local_number' is unsigned, so that counting INT_MIN down does not"
+   ],
+   "lua-5.5.1/src/lfunc.h": [
+    "b3510854b7bb +LUAI_FUNC const char *luaF_getlocalname (const Proto *func,"
+   ]
+  },
+  "`8ce98dd5` (missing `__close`)": {
+   "lua-5.4.9/src/lfunc.c": [
+    "49287eb74691 +  if (ttisnil(tm))  /* xlua-ng: not the \"absent\" nil of tables (upstream 8ce98dd5) */"
+   ],
+   "lua-5.5.1/src/lfunc.c": [
+    "49287eb74691 +  if (ttisnil(tm))  /* xlua-ng: not the \"absent\" nil of tables (upstream 8ce98dd5) */"
+   ]
+  },
+  "`edb82e92` (`extraargs` of tail calls)": {
+   "lua-5.5.1/src/ldo.c": [
+    "5e781926b2a2 +      /* xlua-ng: also the count of __call arguments (upstream edb82e92) */"
+   ]
+  },
+  "`0accc329` (varargs after a stack overflow)": {
+   "lua-5.4.9/src/ltm.c": [
+    "10ed32214a2a +  /* xlua-ng: a message handler for a stack overflow here must not see the",
+    "ffb6dc9b6f7c -  luaD_checkstack(L, p->maxstacksize + 1);"
+   ],
+   "lua-5.5.1/src/ltm.c": [
+    "10ed32214a2a +  /* xlua-ng: a message handler for a stack overflow here must not see the",
+    "ffb6dc9b6f7c -  luaD_checkstack(L, p->maxstacksize + 1);"
+   ]
+  },
+  "`7e5df65b` (type error, `__name`)": {
+   "lua-5.3.6/src/ldebug.c": [
+    "13fbe32d3b22 -  luaC_checkGC(L);  /* error message uses memory */",
+    "80b1042d1b39 +  /* xlua-ng: collect only once the message is complete; a finalizer could"
+   ],
+   "lua-5.4.9/src/ldebug.c": [
+    "13fbe32d3b22 -  luaC_checkGC(L);  /* error message uses memory */",
+    "80b1042d1b39 +  /* xlua-ng: collect only once the message is complete; a finalizer could"
+   ],
+   "lua-5.5.1/src/ldebug.c": [
+    "13fbe32d3b22 -  luaC_checkGC(L);  /* error message uses memory */",
+    "80b1042d1b39 +  /* xlua-ng: collect only once the message is complete; a finalizer could"
+   ]
+  },
+  "`564aab76` (file closed while it is read)": {
+   "lua-5.3.6/src/liolib.c": [
+    "4fc5c6fe47f8 +/*",
+    "98009c28dfe6 +}",
+    "cf6f26820514 +static int read_number (lua_State *L, LStream *p) {",
+    "bf05d4d4320f +  rn.f = getopenfile(L, p); rn.n = 0;",
+    "3b2ddd466ddd +static int test_eof (lua_State *L, LStream *p) {",
+    "25150058e8ac +static int read_line (lua_State *L, LStream *p, int chop) {",
+    "6da2cb8a01d5 +    FILE *f = getopenfile(L, p);",
+    "8598b107ee95 +static void read_all (lua_State *L, LStream *p) {",
+    "664fdc9a4b59 +    char *pbuff = luaL_prepbuffer(&b);",
+    "85f0b315e5d9 +static int read_chars (lua_State *L, LStream *p, size_t n) {",
+    "c012be1e56db +  char *pbuff;",
+    "8140ab71d09f +  pbuff = luaL_prepbuffsize(&b, n);  /* prepare buffer to read whole block */",
+    "ab3c67b4bbf4 +static int g_read (lua_State *L, LStream *p, int first) {",
+    "af4de4d3a7ba +  clearerr(getopenfile(L, p));",
+    "0e5eb64144af +    success = read_line(L, p, 1);",
+    "850015a5f198 +        success = (l == 0) ? test_eof(L, p) : read_chars(L, p, l);",
+    "0d98bb1bb445 +        const char *opt = luaL_checkstring(L, n);",
+    "f0c9c2026285 +            success = read_number(L, p);",
+    "cbe2000f6f63 +            success = read_line(L, p, 1);",
+    "da4d157dcfea +            success = read_line(L, p, 0);",
+    "f94d4b0e2e81 +            read_all(L, p);  /* read entire file */",
+    "f036810983f6 +  if (ferror(getopenfile(L, p)))",
+    "66f421da9bcf +  getiofile(L, IO_INPUT);  /* leaves the stream at the top of the stack */",
+    "d3fe3e785e90 +  return g_read(L, tolstream(L), 2);",
+    "45f51b74254c +  n = g_read(L, p, 2);  /* 'n' is number of results */"
+   ],
+   "lua-5.4.9/src/liolib.c": [
+    "4fc5c6fe47f8 +/*",
+    "98009c28dfe6 +}",
+    "cf6f26820514 +static int read_number (lua_State *L, LStream *p) {",
+    "bf05d4d4320f +  rn.f = getopenfile(L, p); rn.n = 0;",
+    "3b2ddd466ddd +static int test_eof (lua_State *L, LStream *p) {",
+    "25150058e8ac +static int read_line (lua_State *L, LStream *p, int chop) {",
+    "6da2cb8a01d5 +    FILE *f = getopenfile(L, p);",
+    "8598b107ee95 +static void read_all (lua_State *L, LStream *p) {",
+    "664fdc9a4b59 +    char *pbuff = luaL_prepbuffer(&b);",
+    "85f0b315e5d9 +static int read_chars (lua_State *L, LStream *p, size_t n) {",
+    "c012be1e56db +  char *pbuff;",
+    "8140ab71d09f +  pbuff = luaL_prepbuffsize(&b, n);  /* prepare buffer to read whole block */",
+    "ab3c67b4bbf4 +static int g_read (lua_State *L, LStream *p, int first) {",
+    "af4de4d3a7ba +  clearerr(getopenfile(L, p));",
+    "0e5eb64144af +    success = read_line(L, p, 1);",
+    "850015a5f198 +        success = (l == 0) ? test_eof(L, p) : read_chars(L, p, l);",
+    "0d98bb1bb445 +        const char *opt = luaL_checkstring(L, n);",
+    "f0c9c2026285 +            success = read_number(L, p);",
+    "cbe2000f6f63 +            success = read_line(L, p, 1);",
+    "da4d157dcfea +            success = read_line(L, p, 0);",
+    "f94d4b0e2e81 +            read_all(L, p);  /* read entire file */",
+    "f036810983f6 +  if (ferror(getopenfile(L, p)))",
+    "66f421da9bcf +  getiofile(L, IO_INPUT);  /* leaves the stream at the top of the stack */",
+    "d3fe3e785e90 +  return g_read(L, tolstream(L), 2);",
+    "45f51b74254c +  n = g_read(L, p, 2);  /* 'n' is number of results */"
+   ],
+   "lua-5.5.1/src/liolib.c": [
+    "4fc5c6fe47f8 +/*",
+    "98009c28dfe6 +}",
+    "cf6f26820514 +static int read_number (lua_State *L, LStream *p) {",
+    "bf05d4d4320f +  rn.f = getopenfile(L, p); rn.n = 0;",
+    "3b2ddd466ddd +static int test_eof (lua_State *L, LStream *p) {",
+    "25150058e8ac +static int read_line (lua_State *L, LStream *p, int chop) {",
+    "6da2cb8a01d5 +    FILE *f = getopenfile(L, p);",
+    "8598b107ee95 +static void read_all (lua_State *L, LStream *p) {",
+    "664fdc9a4b59 +    char *pbuff = luaL_prepbuffer(&b);",
+    "85f0b315e5d9 +static int read_chars (lua_State *L, LStream *p, size_t n) {",
+    "c012be1e56db +  char *pbuff;",
+    "8140ab71d09f +  pbuff = luaL_prepbuffsize(&b, n);  /* prepare buffer to read whole block */",
+    "ab3c67b4bbf4 +static int g_read (lua_State *L, LStream *p, int first) {",
+    "af4de4d3a7ba +  clearerr(getopenfile(L, p));",
+    "0e5eb64144af +    success = read_line(L, p, 1);",
+    "850015a5f198 +        success = (l == 0) ? test_eof(L, p) : read_chars(L, p, l);",
+    "0d98bb1bb445 +        const char *opt = luaL_checkstring(L, n);",
+    "f0c9c2026285 +            success = read_number(L, p);",
+    "cbe2000f6f63 +            success = read_line(L, p, 1);",
+    "da4d157dcfea +            success = read_line(L, p, 0);",
+    "f94d4b0e2e81 +            read_all(L, p);  /* read entire file */",
+    "f036810983f6 +  if (ferror(getopenfile(L, p)))",
+    "66f421da9bcf +  getiofile(L, IO_INPUT);  /* leaves the stream at the top of the stack */",
+    "d3fe3e785e90 +  return g_read(L, tolstream(L), 2);",
+    "45f51b74254c +  n = g_read(L, p, 2);  /* 'n' is number of results */"
+   ]
+  },
+  "`8bbc4863` (debug functions on another coroutine)": {
+   "lua-5.3.6/src/ldblib.c": [
+    "44a82af832cd +** xlua-ng: while 'db_getinfo' or 'db_traceback' copies from another thread,",
+    "3cdcfbaf562c +/* xlua-ng: what 'getinfotable' and 'threadtraceback' need (see 'withoutGC') */",
+    "9b9789f69cdb +  if (L != L1) {",
+    "2848d9d2d9a1 +  return getinfotable(L, L1, options, &ar);",
+    "cfeea94e43f2 +static int threadtraceback (lua_State *L) {",
+    "d3dac93cf2a2 +    if (L != L1) {"
+   ],
+   "lua-5.4.9/src/ldblib.c": [
+    "420601030d08 +static int restartGC (lua_State *L) {",
+    "0c7a57993a24 +** xlua-ng: while a function looks at another thread, a finalizer could",
+    "1bfb9cfd74e6 +  lua_State *L1 = lua_tothread(L, 1);",
+    "c1010d2b1e7e +  *arg = 1;"
+   ],
+   "lua-5.5.1/src/ldblib.c": [
+    "420601030d08 +static int restartGC (lua_State *L) {",
+    "0c7a57993a24 +** xlua-ng: while a function looks at another thread, a finalizer could",
+    "1bfb9cfd74e6 +  lua_State *L1 = lua_tothread(L, 1);",
+    "c1010d2b1e7e +  *arg = 1;"
+   ]
+  },
+  "`65c3845d` (resize of a weak table)": {
+   "lua-5.5.1/src/ltable.c": [
+    "4d6b043f5a62 +** Resize the array part of a table, with 'np' as the block for the new",
+    "aa504dbb4b96 +** be present, as the sizes are different.) Otherwise, move the common",
+    "6b2d6ed990dc +static Value *resizearray (lua_State *L , Table *t, Value *np,",
+    "633f14c9cc04 -    Value *np = cast(Value *,",
+    "72d00a1bef11 +** error is raised and that is it. Otherwise, it allocates the new array",
+    "6ca94b8bd0f3 +  Value *newarray = NULL;",
+    "0beda505eeb3 +  if (newasize != oldasize && newasize > 0) {  /* allocate new array */",
+    "64c38fff4a17 -    exchangehashpart(t, &newt);  /* pretend table has new hash */",
+    "0009dd55e828 +  newarray = resizearray(L, t, newarray, oldasize, newasize);",
+    "fbaf7f9012dc +  resizearray(L, t, NULL, t->asize, 0);"
+   ]
+  },
+  "`3fb64007` (hook table)": {
+   "lua-5.3.6/src/ldblib.c": [
+    "f657ddfe5273 +    /* xlua-ng: goes into the registry only when it is complete, as a memory",
+    "0054118a8a4f -    lua_pushvalue(L, -1);",
+    "db381f6aa748 +    lua_pushvalue(L, -1);"
+   ],
+   "lua-5.4.9/src/ldblib.c": [
+    "fd07efe26dbc +  if (lua_getfield(L, LUA_REGISTRYINDEX, HOOKKEY) == LUA_TNIL) {",
+    "0bcfa8a604e7 +    lua_pushvalue(L, -1);"
+   ],
+   "lua-5.5.1/src/ldblib.c": [
+    "fd07efe26dbc +  if (lua_getfield(L, LUA_REGISTRYINDEX, HOOKKEY) == LUA_TNIL) {",
+    "0bcfa8a604e7 +    lua_pushvalue(L, -1);"
+   ]
+  },
+  "`cd5e9cb4` (memory error in `lua_pushvfstring`)": {
+   "lua-5.5.1/src/lobject.c": [
+    "e2c19ce4a215 +  if (luaD_rawrunprotected(L, pushbuff, buff) != LUA_OK) {  /* errors? */"
+   ]
+  },
+  "`e92ec2dc` (`va_start` without `va_end`)": {
+   "lua-5.3.6/src/lauxlib.c": [
+    "5a005fe2f340 +  luaL_where(L, 1);  /* xlua-ng: can raise, so before 'va_start' (e92ec2dc) */",
+    "ee99b2815f7e -  luaL_where(L, 1);"
+   ],
+   "lua-5.4.9/src/lauxlib.c": [
+    "5a005fe2f340 +  luaL_where(L, 1);  /* xlua-ng: can raise, so before 'va_start' (e92ec2dc) */",
+    "ee99b2815f7e -  luaL_where(L, 1);"
+   ],
+   "lua-5.5.1/src/lauxlib.c": [
+    "5a005fe2f340 +  luaL_where(L, 1);  /* xlua-ng: can raise, so before 'va_start' (e92ec2dc) */",
+    "ee99b2815f7e -  luaL_where(L, 1);"
+   ]
+  },
+  "`4f620271`, `15b2a781` (a coroutine that closes itself)": {
+   "lua-5.5.1/src/ldo.c": [
+    "86239bb1cfa1 -}"
+   ],
+   "lua-5.5.1/src/ldo.h": [
+    "1a8f3304b95e -LUAI_FUNC l_noret luaD_throwbaselevel (lua_State *L, TStatus errcode);"
+   ],
+   "lua-5.5.1/src/lstate.c": [
+    "390dd27fffc9 +  if (L != from) {  /* closing another coroutine? */"
+   ]
+  },
+  "`0b29f408` (generational mode, negative count)": {
+   "lua-5.5.1/src/lgc.c": [
+    "7566282a5fbe +    /* xlua-ng: never apply it to a negative count (upstream 0b29f408) */"
+   ]
+  },
+  "`745b96db` (string size in a binary chunk)": {
+   "lua-5.3.6/src/lundump.c": [
+    "9ef94d1446fa +  /* xlua-ng: leave room for the header of the string, as luaS_newlstr does"
+   ],
+   "lua-5.5.1/src/lundump.c": [
+    "2e6f4db47866 +  lua_Unsigned limit_high = limit >> 7;",
+    "c532b33d4329 -  limit >>= 7;",
+    "ea9d5025580f +    if (x >= limit_high && (x > limit_high || (b & 0x7f) > limit_low))",
+    "c60d6c057b01 +/* xlua-ng: leaves room for the header of the string, so that its total size",
+    "a59f411e7a04 +  return cast_sizet(loadVarint(S, MAX_SIZE - sizeof(TString) + 1));"
+   ]
+  },
+  "`84f4a376`, `750892d8`, `c7a98059` (hexadecimal float exponents)": {
+   "lua-5.3.6/src/lobject.c": [
+    "ce5b2ee7d89b +    /* xlua-ng: saturate instead of overflowing 'exp1' and 'e' (upstream"
+   ],
+   "lua-5.4.9/src/lobject.c": [
+    "ce5b2ee7d89b +    /* xlua-ng: saturate instead of overflowing 'exp1' and 'e' (upstream"
+   ],
+   "lua-5.5.1/src/lobject.c": [
+    "ce5b2ee7d89b +    /* xlua-ng: saturate instead of overflowing 'exp1' and 'e' (upstream"
+   ]
+  }
+ }
+}

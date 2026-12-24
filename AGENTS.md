@@ -142,7 +142,8 @@ needs on top of it.
 - **Decisions** go in `docs/design/`, and **measurements** next to the build
   docs.
 - After changing vendored code or dependencies, run
-  `python3 Tools/dependencies.py --check`.
+  `python3 Tools/dependencies.py --check`, and for Lua and LuaJIT
+  `python3 Tools/check_lua_patches.py`.
 
 ## Third-party code
 
