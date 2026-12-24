@@ -1075,6 +1075,13 @@
      ]
     },
     {
+     "name": "CollectThenBigString",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsHelper::CollectThenBigString(System.Int32)"
+     ]
+    },
+    {
      "name": "InterruptAndReturn",
      "static": true,
      "overloads": [

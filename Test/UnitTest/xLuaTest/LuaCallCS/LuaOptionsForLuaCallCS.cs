@@ -47,6 +47,15 @@ namespace Coverage
             return new string('b', length);
         }
 
+        internal static LuaEnv Collected;
+
+        // Collects while C# runs, then gives Lua a string.
+        public static string CollectThenBigString(int length)
+        {
+            Collected.FullGc();
+            return BigString(length);
+        }
+
         // A C# function that runs for a while: the time limit does not interrupt it.
         public static int Sleep(int milliseconds)
         {
@@ -273,6 +282,15 @@ namespace Coverage
                 ExpectNoMemory(env, "local s = CS.Coverage.LuaOptionsHelper.BigString(1 << 20)", "uncaught overdraft", false);
                 env.FullGc();
                 expect(Convert.ToInt64(env.DoString("return #CS.Coverage.LuaOptionsHelper.BigString(100)")[0]) == 100, "usable afterwards");
+
+                // Finalizers that a collection from C# runs keep the limit. After it nothing may be refused again until
+                // C# has returned: the error would jump over its frames.
+                LuaOptionsHelper.Collected = env;
+                ExpectNoMemory(env, "local s = CS.Coverage.LuaOptionsHelper.CollectThenBigString(2 << 20)", "after a collection from C#", false);
+                expect(env.MemoryPeak > 2 << 20, "the string was granted, not refused under C# frames: " + env.MemoryPeak);
+                env.FullGc();
+                ExpectNoMemory(env, "local t = {} for i = 1, 1e6 do t[i] = i end", "the limit after a collection from C#", false);
+                LuaOptionsHelper.Collected = null;
             }
             finally
             {
