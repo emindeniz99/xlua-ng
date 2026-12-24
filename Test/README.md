@@ -2873,6 +2873,9 @@ The first command keeps the suite's own types, as a game does with
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
 The program contains Unity's libil2cpp, so keep it on your machine.
 
+[Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
+it starts: the first `LuaEnv`, the first types, the first Lua. It is a measurement, not a test.
+
 ## Unity editor tests
 
 `Test/UnityMatrix/prepare.py --editor-tools` and `editor_tests.py run` (see
