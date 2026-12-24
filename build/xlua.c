@@ -1937,12 +1937,12 @@ LUALIB_API int xlua_pack_##type(void *p, int offset, type field) {\
 	}\
 }\
 \
-LUALIB_API int xlua_unpack_##type(void *p, int offset, type *pfield) { /* NOLINT(bugprone-macro-parentheses): type is a type name */ \
+LUALIB_API int xlua_unpack_##type(void *p, int offset, void *field) {\
 	CSharpStruct *css = (CSharpStruct *)p;\
-	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(*pfield)) {\
+	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(type)) {\
 		return 0;\
 	} else {\
-		memcpy(pfield, (&(css->data[0]) + offset), sizeof(*pfield));\
+		memcpy(field, (&(css->data[0]) + offset), sizeof(type));\
 		return 1;\
 	}\
 }\
@@ -1958,7 +1958,13 @@ PACK_UNPACK_OF(double)
  * fields out by cumulative size without padding, so a float or decimal often
  * sits at an unaligned offset (for example after a byte field). Accessing it
  * through float * or DECIMAL * was undefined behaviour and can fault on
- * 32-bit ARM. */
+ * 32-bit ARM.
+ *
+ * The same goes for where a value is written: C# passes the address of a field
+ * (out val.B), which a struct with Pack = 1 can have anywhere. The unpack
+ * helpers take void *, because even memcpy through a double * lets the
+ * compiler expect a multiple of 8. */
+#define UNPACK_FLOAT(field, i) memcpy(field, &pos[i], sizeof(float))
 LUALIB_API int xlua_pack_float2(void *p, int offset, float f1, float f2) {
 	CSharpStruct *css = (CSharpStruct *)p;
 	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(float) * 2) {
@@ -1972,15 +1978,15 @@ LUALIB_API int xlua_pack_float2(void *p, int offset, float f1, float f2) {
 	}
 }
 
-LUALIB_API int xlua_unpack_float2(void *p, int offset, float *f1, float *f2) {
+LUALIB_API int xlua_unpack_float2(void *p, int offset, void *f1, void *f2) {
 	CSharpStruct *css = (CSharpStruct *)p;
 	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(float) * 2) {
 		return 0;
 	} else {
 		float pos[2];
 		memcpy(pos, &(css->data[0]) + offset, sizeof(pos));
-		*f1 = pos[0];
-		*f2 = pos[1];
+		UNPACK_FLOAT(f1, 0);
+		UNPACK_FLOAT(f2, 1);
 		return 1;
 	}
 }
@@ -1999,16 +2005,16 @@ LUALIB_API int xlua_pack_float3(void *p, int offset, float f1, float f2, float f
 	}
 }
 
-LUALIB_API int xlua_unpack_float3(void *p, int offset, float *f1, float *f2, float *f3) {
+LUALIB_API int xlua_unpack_float3(void *p, int offset, void *f1, void *f2, void *f3) {
 	CSharpStruct *css = (CSharpStruct *)p;
 	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(float) * 3) {
 		return 0;
 	} else {
 		float pos[3];
 		memcpy(pos, &(css->data[0]) + offset, sizeof(pos));
-		*f1 = pos[0];
-		*f2 = pos[1];
-		*f3 = pos[2];
+		UNPACK_FLOAT(f1, 0);
+		UNPACK_FLOAT(f2, 1);
+		UNPACK_FLOAT(f3, 2);
 		return 1;
 	}
 }
@@ -2028,17 +2034,17 @@ LUALIB_API int xlua_pack_float4(void *p, int offset, float f1, float f2, float f
 	}
 }
 
-LUALIB_API int xlua_unpack_float4(void *p, int offset, float *f1, float *f2, float *f3, float *f4) {
+LUALIB_API int xlua_unpack_float4(void *p, int offset, void *f1, void *f2, void *f3, void *f4) {
 	CSharpStruct *css = (CSharpStruct *)p;
 	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(float) * 4) {
 		return 0;
 	} else {
 		float pos[4];
 		memcpy(pos, &(css->data[0]) + offset, sizeof(pos));
-		*f1 = pos[0];
-		*f2 = pos[1];
-		*f3 = pos[2];
-		*f4 = pos[3];
+		UNPACK_FLOAT(f1, 0);
+		UNPACK_FLOAT(f2, 1);
+		UNPACK_FLOAT(f3, 2);
+		UNPACK_FLOAT(f4, 3);
 		return 1;
 	}
 }
@@ -2059,18 +2065,18 @@ LUALIB_API int xlua_pack_float5(void *p, int offset, float f1, float f2, float f
 	}
 }
 
-LUALIB_API int xlua_unpack_float5(void *p, int offset, float *f1, float *f2, float *f3, float *f4, float *f5) {
+LUALIB_API int xlua_unpack_float5(void *p, int offset, void *f1, void *f2, void *f3, void *f4, void *f5) {
 	CSharpStruct *css = (CSharpStruct *)p;
 	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(float) * 5) {
 		return 0;
 	} else {
 		float pos[5];
 		memcpy(pos, &(css->data[0]) + offset, sizeof(pos));
-		*f1 = pos[0];
-		*f2 = pos[1];
-		*f3 = pos[2];
-		*f4 = pos[3];
-		*f5 = pos[4];
+		UNPACK_FLOAT(f1, 0);
+		UNPACK_FLOAT(f2, 1);
+		UNPACK_FLOAT(f3, 2);
+		UNPACK_FLOAT(f4, 3);
+		UNPACK_FLOAT(f5, 4);
 		return 1;
 	}
 }
@@ -2092,19 +2098,19 @@ LUALIB_API int xlua_pack_float6(void *p, int offset, float f1, float f2, float f
 	}
 }
 
-LUALIB_API int xlua_unpack_float6(void *p, int offset, float *f1, float *f2, float *f3, float *f4, float *f5, float *f6) {
+LUALIB_API int xlua_unpack_float6(void *p, int offset, void *f1, void *f2, void *f3, void *f4, void *f5, void *f6) {
 	CSharpStruct *css = (CSharpStruct *)p;
 	if (css == NULL || offset < 0 || css->fake_id != -1 || css->len < offset + sizeof(float) * 6) {
 		return 0;
 	} else {
 		float pos[6];
 		memcpy(pos, &(css->data[0]) + offset, sizeof(pos));
-		*f1 = pos[0];
-		*f2 = pos[1];
-		*f3 = pos[2];
-		*f4 = pos[3];
-		*f5 = pos[4];
-		*f6 = pos[5];
+		UNPACK_FLOAT(f1, 0);
+		UNPACK_FLOAT(f2, 1);
+		UNPACK_FLOAT(f3, 2);
+		UNPACK_FLOAT(f4, 3);
+		UNPACK_FLOAT(f5, 4);
+		UNPACK_FLOAT(f6, 5);
 		return 1;
 	}
 }

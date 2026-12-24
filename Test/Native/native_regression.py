@@ -374,6 +374,20 @@ def check_struct_alignment(state):
         assert lib.xlua_unpack_decimal(buff, offset, C.byref(scale), C.byref(sign), C.byref(hi), C.byref(lo64)) == 1
         assert (scale.value, sign.value, hi.value, lo64.value) == (3, 0x80, 7, 5 | 6 << 32), offset
         lib.lua_settop(state, 0)
+    # C# passes the address of a field, and a struct with Pack = 1 has one anywhere.
+    buff = lib.xlua_pushstruct(state, 24, -2)
+    for i in range(24):
+        C.c_uint8.from_address(buff + 8 + i).value = i + 1
+    for name, width, n in [("int8_t", 1, 1), ("int16_t", 2, 1), ("int32_t", 4, 1), ("int64_t", 8, 1), ("float", 4, 1), ("double", 8, 1)] + \
+            [("float%d" % n, 4, n) for n in range(2, 7)]:
+        for shift in [1, 2, 4, 7]:
+            out = C.create_string_buffer(48)
+            at = (C.addressof(out) + 15) // 16 * 16 + shift
+            unpack = getattr(lib, "xlua_unpack_" + name)
+            unpack.argtypes = [P, C.c_int] + [P] * n
+            assert unpack(buff, 0, *[at + i * width for i in range(n)]) == 1
+            assert C.string_at(at, width * n) == bytes(range(1, width * n + 1)), (name, shift)
+    lib.lua_settop(state, 0)
 
 
 def check_global_state_key(state):
@@ -1055,19 +1069,21 @@ def check_struct_fields(state):
     other = lib.xlua_pushstruct(state, 8, tagged_meta(state, 6))
     C.memset(other + 8, 0, 8)
     lib.lua_setglobal(state, b"other")
+    C.memset(push_userdata(state, 16), 0, 16)  # nobody's: no metatable, as a library of the host may have
+    lib.lua_setglobal(state, b"plain")
     run(state, """
 collectgarbage() collectgarbage()
 assert(read(real, "x") == 1.5 and read(real, "y") == -2.5 and read(short, "x") == 0)
 write(real, "x", 4)
 assert(read(real, "x") == 4 and read(real, "y") == -2.5)
 -- What is not the plain case goes to the function, here math.abs, which refuses it.
-for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, {read, 1, "x"}, {read, io.stdout, "x"},
+for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, {read, 1, "x"}, {read, plain, "x"},
         {write, real, "x", "5"}, {write, real, "y", 5}, {write, other, "x", 5}, {write, real, "x"}}) do
     local ok, message = pcall(call[1], call[2], call[3], call[4])
     assert(ok == (call[2] == 1) and (ok or message:find("number expected")), message)
 end
 assert(read(real, "x") == 4 and read(real, "y") == -2.5)
-real, short, other, read, write, getters, setters = nil
+real, short, other, plain, read, write, getters, setters = nil
 """)
     lib.lua_settop(state, 0)
     check_struct_field_kinds(state)
@@ -1112,6 +1128,15 @@ def check_struct_field_kinds(state):
         lib.xlua_rawgeti(state, REGISTRY, meta)
         lib.lua_setmetatable(state, -2)
         lib.lua_setglobal(state, name)
+    # Lua 5.4 and 5.5 put the data of a userdata with a user value elsewhere in its block.
+    if hasattr(lib, "lua_newuserdatauv"):
+        address = push_userdata(state, 8 + size, user_values=1)
+        C.memset(address, 0, 8 + size)
+        C.c_int.from_address(address).value = -1
+        C.c_uint.from_address(address + 4).value = size
+        lib.xlua_rawgeti(state, REGISTRY, meta)
+        lib.lua_setmetatable(state, -2)
+        lib.lua_setglobal(state, b"uservalue")
     # In a getter table only a descriptor is one, whatever the size of the userdata.
     for name, block in [(b"small", 4), (b"large", 64)]:
         C.memset(push_userdata(state, block), 0, block)
@@ -1153,6 +1178,10 @@ for name, values in pairs(good) do
         refused(write, real, name, nil)
     end
 end
+if uservalue then
+    write(uservalue, "i4", 5)
+    assert(read(uservalue, "i4") == 5 and read(uservalue, "u4") == 0 and read(uservalue, "u2") == 0)
+end
 for _, wrong in ipairs({object, liar, roomy}) do
     refused(read, wrong, "i4")
     refused(write, wrong, "i4", 1)
@@ -1167,7 +1196,7 @@ for _, other in ipairs({small, large}) do
     local ok, message = pcall(read, real, "odd")
     assert(not ok and message:find("attempt to call a userdata value"), message)
 end
-real, object, liar, roomy, small, large, read, write, getters, setters, luajit = nil
+real, object, liar, roomy, uservalue, small, large, read, write, getters, setters, luajit = nil
 """)
     lib.lua_settop(state, 0)
 
