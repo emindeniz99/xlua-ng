@@ -78,6 +78,7 @@ public static class Payload
                 case "idle": break;  // the harness itself: a context that ran no xLua code unloads
                 case "state": using (var env = new LuaEnv()) { } break;
                 case "bridge": Bridge(); break;
+                case "access": using (var env = new LuaEnv()) { AccessCalls(env); GC.Collect(); GC.WaitForPendingFinalizers(); } break;
                 case "throw": Throw(); break;
                 case "twice": Bridge(); Bridge(); break;
                 case "forgotten": Forgotten(); break;
@@ -99,6 +100,12 @@ public static class Payload
     static void Check(bool condition, string what)
     {
         if (!condition) throw new Exception("check failed: " + what);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void AccessCalls(LuaEnv env)
+    {
+        ReloadInternal.Run(env);
     }
 
     // Scripts, reflection calls, Reflection.Emit bridges, delegates in both directions.
@@ -309,4 +316,40 @@ public static class Payload
         }
     }
 #endif
+}
+
+// Types that are not public: Mono lets emitted code use them, CoreCLR checks access.
+[CSharpCallLua]
+internal interface IReloadInternal
+{
+    int Twice(int x);
+}
+
+[CSharpCallLua]
+internal delegate int ReloadInternalMap(int x);
+
+internal class ReloadInternal
+{
+    [CSharpCallLua]
+    private delegate string PrivateJoin(string a, string b);
+
+    int secret = 5;
+    int Secret(int x) { return x + secret; }
+    internal static int Shared(int x) { return x * 3; }
+
+    public static void Run(LuaEnv env)
+    {
+        env.DoString(@"
+            internal_impl = { Twice = function(self, x) return x * 2 end }
+            function internal_map(x) return x + 100 end
+            function private_join(a, b) return a .. b end
+            local o = CS.ReloadInternal()
+            xlua.private_accessible(CS.ReloadInternal)
+            internal_sum = o:Secret(1) + CS.ReloadInternal.Shared(2) + o.secret
+        ");
+        if (env.Global.Get<int>("internal_sum") != 17) throw new Exception("check failed: private members");
+        if (env.Global.Get<IReloadInternal>("internal_impl").Twice(21) != 42) throw new Exception("check failed: internal interface bridge");
+        if (env.Global.Get<ReloadInternalMap>("internal_map")(1) != 101) throw new Exception("check failed: internal delegate bridge");
+        if (env.Global.Get<PrivateJoin>("private_join")("a", "b") != "ab") throw new Exception("check failed: private delegate bridge");
+    }
 }

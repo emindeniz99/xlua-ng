@@ -318,6 +318,57 @@ namespace XLua
             }
         }
 
+        // CoreCLR checks that emitted code may use each type and member it names:
+        // a bridge for an interface or a delegate type that is not public fails to
+        // load there ("is attempting to implement an inaccessible interface"). Mono
+        // does not check. System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute
+        // on the emitting assembly, defined in that assembly, turns the check off for
+        // one target assembly, as .NET's own DispatchProxy does. Mono is left as it was.
+        static readonly bool checksAccess = Type.GetType("Mono.Runtime") == null;
+        static readonly HashSet<string> accessAllowed = new HashSet<string>();
+        static ConstructorInfo ignoresAccessChecksTo;
+
+        private void AllowAccessTo(Type type)
+        {
+            if (!checksAccess)
+            {
+                return;
+            }
+            for (; type != null && type.HasElementType; type = type.GetElementType()) { }
+            if (type == null)
+            {
+                return;
+            }
+            if (type.IsGenericType)
+            {
+                foreach (Type argument in type.GetGenericArguments())
+                {
+                    AllowAccessTo(argument);
+                }
+            }
+            string name = type.Assembly.GetName().Name;
+            if (!accessAllowed.Add(name))
+            {
+                return;
+            }
+            ModuleBuilder module = CodeEmitModule;
+            if (ignoresAccessChecksTo == null)
+            {
+                TypeBuilder attribute = module.DefineType("System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute",
+                    TypeAttributes.Public | TypeAttributes.Class | TypeAttributes.Sealed, typeof(Attribute));
+                ConstructorBuilder ctor = attribute.DefineConstructor(MethodAttributes.Public, CallingConventions.HasThis, new Type[] { typeof(string) });
+                ILGenerator il = ctor.GetILGenerator();
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, Type.EmptyTypes, null));
+                il.Emit(OpCodes.Ret);
+                attribute.SetCustomAttribute(new CustomAttributeBuilder(
+                    typeof(AttributeUsageAttribute).GetConstructor(new Type[] { typeof(AttributeTargets) }), new object[] { AttributeTargets.Assembly },
+                    new PropertyInfo[] { typeof(AttributeUsageAttribute).GetProperty("AllowMultiple") }, new object[] { true }));
+                ignoresAccessChecksTo = attribute.CreateType().GetConstructor(new Type[] { typeof(string) });
+            }
+            ((AssemblyBuilder)module.Assembly).SetCustomAttribute(new CustomAttributeBuilder(ignoresAccessChecksTo, new object[] { name }));
+        }
+
         public Type EmitDelegateImpl(IEnumerable<IGrouping<MethodInfo, Type>> groups)
         {
             var groupList = groups.ToList();
@@ -339,6 +390,18 @@ namespace XLua
 
         private Type emitDelegateImpl(IEnumerable<IGrouping<MethodInfo, Type>> groups)
         {
+            foreach (var group in groups)
+            {
+                foreach (Type delegateType in group)
+                {
+                    AllowAccessTo(delegateType);
+                }
+                foreach (ParameterInfo parameter in group.Key.GetParameters())
+                {
+                    AllowAccessTo(parameter.ParameterType);
+                }
+                AllowAccessTo(group.Key.ReturnType);
+            }
             TypeBuilder impl_type_builder = CodeEmitModule.DefineType("XLuaGenDelegateImpl" + (genID++), TypeAttributes.Public, typeof(DelegateBridge));
 
             MethodBuilder get_deleate_by_type = impl_type_builder.DefineMethod("GetDelegateByType", MethodAttributes.Public
@@ -509,6 +572,10 @@ namespace XLua
             if (!to_be_impl.IsInterface)
             {
                 throw new InvalidOperationException("interface expected, but got " + to_be_impl);
+            }
+            lock (emitLock)
+            {
+                AllowAccessTo(to_be_impl);
             }
 
             // A bridge cannot implement a generic method: Lua has no type

@@ -16,8 +16,11 @@ mode of the payload, unloads the context and fails unless the garbage
 collector frees it; then it loads them again, several rounds in one process.
 libxlua stays loaded for the whole process, as a native plugin does in Unity.
 
-Modes: bridge (scripts, reflection, Reflection.Emit bridges, delegates),
-throw (an exception from every kind of C# callback), twice (two runs without
+Modes: idle and state (the harness: no xLua code, and one empty LuaEnv),
+bridge (scripts, reflection, Reflection.Emit bridges, delegates), access
+(emitted bridges for an internal interface and internal and private delegate
+types, which CoreCLR checks and Mono does not), linger (older code still
+loaded while the new code runs), throw (an exception from every kind of C# callback), twice (two runs without
 a reload), forgotten (an env that is never disposed, the statics of a play
 mode that did not clean up; its context is expected to stay alive only until
 the env is finalized), threads (an env on each of four threads) and, with a
@@ -167,7 +170,7 @@ load.mkdir()
 shutil.copy(runtime, load)
 shutil.copy(payload, load)
 
-modes = a.mode or ["idle", "state", "bridge", "throw", "twice", "threads", "forgotten", "linger"] + (["luascript"] if a.luascript else [])
+modes = a.mode or ["idle", "state", "bridge", "access", "throw", "twice", "threads", "forgotten", "linger"] + (["luascript"] if a.luascript else [])
 failed = []
 for mode in modes:
     code, text = run([dotnet, host, load, plugin, mode, a.rounds] + (["keep"] if a.keep else []), out / ("reload-%s.log" % mode), check=False)
