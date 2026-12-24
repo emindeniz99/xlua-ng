@@ -128,7 +128,6 @@ xlua_psettable_bypath
 xlua_push_csharp_function
 xlua_push_csharp_wrapper
 xlua_pushargerror
-xlua_pushbuffer
 xlua_pushcsobj
 xlua_pushcsobj_checked
 xlua_pushcstable
