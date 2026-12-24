@@ -1807,7 +1807,8 @@ namespace Game
     // A generic method is bound with the class each type parameter is
     // constrained to. One where no such class fits is left out: a parameter
     // without one, also as an element or an out parameter, and `new()` on an
-    // abstract class. An extension method like that ended the generator.
+    // abstract class. An extension method like that ended the generator. The
+    // receiver of an extension method can also stand for an interface.
     public static void GenericMethodsWithoutAClassForAParameter()
     {
         var run = Harness.Generate("Game", Usings + @"
@@ -1816,7 +1817,9 @@ namespace Game
     public abstract class Shape { }
     public class Box { }
     public class Sized { public Sized(int n) { } }
-    [LuaCallCSharp] public class Player
+    public interface INamed { }
+    public interface IAged { }
+    [LuaCallCSharp] public class Player : INamed, IAged
     {
         public int Out<A, B>(A a, out B b) where A : Box { b = default(B); return 1; }
         public int Array<A, B>(A a, B[] b) where A : Box { return 1; }
@@ -1830,13 +1833,17 @@ namespace Game
         public static void Pair<A, B>(this A a, B[] b) where A : Player { }
         public static int Open<A, B>(this A a, out B b) where A : Player { b = default(B); return 1; }
         public static int Fits<A>(this A a, int n = 1) where A : Player { return n; }
+        public static int Named<A>(this A a) where A : INamed { return 1; }
+        public static int NamedPlayer<A>(this A a, A[] b) where A : Player, INamed { return 1; }
+        public static int NamedAndAged<A>(this A a) where A : INamed, IAged { return 1; }
+        public static int NewNamed<A>(this A a) where A : INamed, new() { return 1; }
     }
 }");
         Assert.Compiles(run);
         var player = ManifestType(run, "Game.Player");
-        foreach (var name in new[] { "Out", "Array", "NewAbstract", "NewArgument", "Pair", "Open" })
+        foreach (var name in new[] { "Out", "Array", "NewAbstract", "NewArgument", "Pair", "Open", "NamedAndAged", "NewNamed" })
             Assert.True(Overloads(player, name, false).Length == 0, name + " is left out");
-        foreach (var name in new[] { "New", "Element", "Fits" })
+        foreach (var name in new[] { "New", "Element", "Fits", "Named", "NamedPlayer" })
             Assert.True(Overloads(player, name, false).Length > 0, name + " is bound");
     }
 

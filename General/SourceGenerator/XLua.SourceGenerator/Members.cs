@@ -333,21 +333,26 @@ namespace XLua.SourceGenerator
             {
                 if (!SupportGenericParameter(p.Type, p.RefKind, true, ref has)) return false;
             }
-            return has && Closable(method);
+            return has && method.TypeParameters.All(p => StandIn(p) != null);
         }
 
-        // Whether each type parameter has a type to stand for it, its class
-        // constraint (Wrappers.Effective): one that only an array, a by-ref or an
-        // optional parameter has can lack it, and the class can lack the
-        // constructor that new() asks for.
-        bool Closable(IMethodSymbol method)
+        // The type that stands for a type parameter (Wrappers.Closed), its most
+        // derived constraint, or null when C# does not take it there: one that
+        // only an array, a by-ref or an optional parameter has can lack a
+        // constraint, two interfaces need not implement each other, and a class
+        // can lack the constructor that new() asks for.
+        public ITypeSymbol StandIn(ITypeParameterSymbol p)
         {
-            return method.TypeParameters.All(p =>
+            var constraints = Constraints(p, Compilation);
+            if (constraints.Count == 0 || constraints.Any(t => t.SpecialType == SpecialType.System_ValueType || HasGenericParameter(t))) return null;
+            var chosen = constraints[0];
+            foreach (var t in constraints)
             {
-                var constraints = Constraints(p, Compilation);
-                return constraints.Count > 0 && constraints.All(t => IsClass(t) && t.SpecialType != SpecialType.System_ValueType && !HasGenericParameter(t))
-                    && MeetsNew(p, constraints[0]);
-            });
+                if (IsAssignable(Compilation, t, chosen, false)) chosen = t;
+            }
+            bool fits = constraints.All(t => IsAssignable(Compilation, chosen, t, false)) && MeetsNew(p, chosen)
+                && !(IsInterface(chosen) && ((INamedTypeSymbol)chosen).AllInterfaces.Concat(new[] { chosen }).Any(i => i.GetMembers().Any(m => m.IsStatic && m.IsAbstract)));
+            return fits ? chosen : null;
         }
 
         // The new() constraint.
@@ -402,7 +407,7 @@ namespace XLua.SourceGenerator
                     return false;
                 }
             }
-            return !method.IsGenericMethod || (has && Closable(method));
+            return !method.IsGenericMethod || (has && method.TypeParameters.All(p => StandIn(p) != null));
         }
 
         // Public static methods of a type, as Type.GetMethods(Static | Public).

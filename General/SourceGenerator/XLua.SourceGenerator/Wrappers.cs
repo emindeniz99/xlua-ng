@@ -706,18 +706,7 @@ namespace XLua.SourceGenerator
                     continue;
                 }
                 if (!ctx.IsSupportedGenericMethod(m)) continue;
-                var arguments = new ITypeSymbol[m.TypeParameters.Length];
-                for (int i = 0; i < arguments.Length; i++)
-                {
-                    var constraints = m.TypeParameters[i].ConstraintTypes;
-                    ITypeSymbol chosen = constraints[0];
-                    foreach (var c in constraints)
-                    {
-                        if (MemberContext.IsAssignable(ctx.Compilation, c, chosen, false)) chosen = c;
-                    }
-                    arguments[i] = chosen;
-                }
-                yield return m.Construct(arguments);
+                yield return m.Construct(m.TypeParameters.Select(ctx.StandIn).ToArray());
             }
         }
 
