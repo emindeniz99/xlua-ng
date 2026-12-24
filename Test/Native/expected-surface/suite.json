@@ -317,6 +317,34 @@
    "fallback": []
   },
   {
+   "type": "Coverage.AutoLayout",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "A",
+    "At",
+    "B",
+    "C",
+    "D",
+    "E"
+   ],
+   "setters": [
+    "A",
+    "At",
+    "B",
+    "C",
+    "D",
+    "E"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.BlackListed",
    "kind": "class",
    "constructors": [
@@ -594,6 +622,34 @@
      "overloads": [
       "Coverage.FieldCalls::SourceGenerated()"
      ]
+    },
+    {
+     "name": "ReadAuto",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::ReadAuto(Coverage.AutoLayout)"
+     ]
+    },
+    {
+     "name": "ReadNames",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::ReadNames(Coverage.SameNames)"
+     ]
+    },
+    {
+     "name": "ReadSpread",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::ReadSpread(Coverage.SpreadLayout)"
+     ]
+    },
+    {
+     "name": "ReadTight",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::ReadTight(Coverage.TightLayout)"
+     ]
     }
    ],
    "getters": [
@@ -780,6 +836,31 @@
    "newindexers": [],
    "events": [],
    "lazy": []
+  },
+  {
+   "type": "Coverage.HeldFields",
+   "kind": "class",
+   "constructors": [
+    "Coverage.HeldFields::.ctor(System.Int32)"
+   ],
+   "methods": [],
+   "getters": [
+    "Count",
+    "Fixed readonly",
+    "Flag",
+    "Hidden",
+    "FlagName"
+   ],
+   "setters": [
+    "Count",
+    "Flag"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
   },
   {
    "type": "Coverage.Lazy",
@@ -2694,6 +2775,29 @@
    "fallback": []
   },
   {
+   "type": "Coverage.SameNames",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "All",
+    "X",
+    "Y",
+    "x"
+   ],
+   "setters": [
+    "X",
+    "Y",
+    "x"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.ScalarTarget",
    "kind": "class",
    "constructors": [
@@ -3117,6 +3221,62 @@
    ],
    "setters": [
     "N"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.SpreadLayout",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "A",
+    "At",
+    "B",
+    "C",
+    "D",
+    "E"
+   ],
+   "setters": [
+    "A",
+    "At",
+    "B",
+    "C",
+    "D",
+    "E"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.TightLayout",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "A",
+    "At",
+    "B",
+    "C",
+    "D",
+    "E"
+   ],
+   "setters": [
+    "A",
+    "At",
+    "B",
+    "C",
+    "D",
+    "E"
    ],
    "operators": [],
    "indexers": [],
@@ -7806,6 +7966,22 @@
  ],
  "structs": [
   {
+   "type": "Coverage.AutoLayout",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 24,
+   "fields": [
+    "A System.Byte",
+    "B System.Double",
+    "C System.Int16",
+    "D System.Int32",
+    "At Coverage.PackedPoint",
+    "E System.Boolean"
+   ],
+   "groups": []
+  },
+  {
    "type": "Coverage.FieldKinds",
    "kind": "value",
    "pushed": true,
@@ -7826,6 +8002,19 @@
     "F8 System.Double",
     "B1 System.Boolean",
     "Dec System.Decimal"
+   ],
+   "groups": []
+  },
+  {
+   "type": "Coverage.HeldFields",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": -1,
+   "fields": [
+    "Count System.Int32",
+    "Flag Coverage.Flags",
+    "Fixed System.Int32"
    ],
    "groups": []
   },
@@ -7919,6 +8108,18 @@
    "groups": []
   },
   {
+   "type": "Coverage.SameNames",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 4,
+   "fields": [
+    "X System.Int16",
+    "Y System.Int16"
+   ],
+   "groups": []
+  },
+  {
    "type": "Coverage.SharedFields",
    "kind": "value",
    "pushed": true,
@@ -7927,6 +8128,22 @@
    "fields": [
     "Whole System.Int32",
     "Low System.Byte"
+   ],
+   "groups": []
+  },
+  {
+   "type": "Coverage.SpreadLayout",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 24,
+   "fields": [
+    "A System.Byte",
+    "B System.Double",
+    "C System.Int16",
+    "D System.Int32",
+    "At Coverage.PackedPoint",
+    "E System.Boolean"
    ],
    "groups": []
   },
@@ -7942,6 +8159,22 @@
     "Inherited System.Int32",
     "Hidden System.Int32",
     "Twice System.Int32"
+   ],
+   "groups": []
+  },
+  {
+   "type": "Coverage.TightLayout",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 24,
+   "fields": [
+    "A System.Byte",
+    "B System.Double",
+    "C System.Int16",
+    "D System.Int32",
+    "At Coverage.PackedPoint",
+    "E System.Boolean"
    ],
    "groups": []
   },
@@ -8263,14 +8496,19 @@
   }
  ],
  "packUnpack": [
+  "Coverage.AutoLayout root",
   "Coverage.FieldKinds root",
+  "Coverage.HeldFields root",
   "Coverage.MultiListedPair root",
   "Coverage.MultiListedVec root",
   "Coverage.OtherHit root",
   "Coverage.PackedPoint root",
   "Coverage.PropertyPoint root",
   "Coverage.RayHit root",
+  "Coverage.SameNames root",
   "Coverage.SharedFields root",
+  "Coverage.SpreadLayout root",
+  "Coverage.TightLayout root",
   "Coverage.WithProperty root",
   "Gen2FloatStruct root",
   "Gen3FloatStruct root",

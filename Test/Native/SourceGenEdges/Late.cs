@@ -5,6 +5,8 @@
 using XLua;
 
 [assembly: BlackList(typeof(Late.Api), "Hidden")]
+[assembly: LuaCallCSharp(typeof(Lib.Dot))]
+[assembly: GCOptimize(typeof(Lib.Dot))]
 
 namespace Late
 {
@@ -19,6 +21,8 @@ namespace Late
         public static int Add(int a, int b) { return a + b; }
         public static Point Swap(Point p) { return new Point { X = p.Y, Y = p.X }; }
         public static int Moved(Move m) { Point p = m(new Point { X = 1, Y = 2 }); return p.X * 10 + p.Y; }
+        public static Lib.Dot Dot() { return new Lib.Dot { X = 3, Y = 1.5f, On = true }; }
+        public static string Read(Lib.Dot d) { return d.All(); }
         public static int NextOf(ILevel l) { return l.Next(4); }
     }
 
