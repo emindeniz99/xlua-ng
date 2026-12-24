@@ -603,7 +603,7 @@ static XLUA_THREAD_LOCAL int csharp_depth;
  * thread's stack is left: a limit on the count, as PUC Lua's, would stop
  * recursions that work. Half of the margin is for the message handler. A target
  * without a way to ask for the stack's bounds has no check, nor has a stack
- * that is not the thread's own.
+ * that is not the thread's own, except a fiber's on Windows.
  *
  * Coroutines in each other take only 81 bytes per level, and each level of the
  * error adds its position to the message: 100,000 levels filled 5.8 GB. They
@@ -616,15 +616,19 @@ static XLUA_THREAD_LOCAL int csharp_depth;
 #define cstack_here() ((char *)__builtin_frame_address(0))
 #endif
 
-/* The lowest address of this thread's stack, and the size of the stack. */
+/* The lowest address of this thread's stack, and the size of the stack. Windows
+ * gives them for the fiber that runs, and only there a size of 0 can mean a stack
+ * the host switched to without telling Windows. */
 static char *cstack_bottom(size_t *size) {
 	char *bottom = NULL;
 	*size = 0;
 #if defined(_WIN32)
+	NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+	char *here = cstack_here();
 	MEMORY_BASIC_INFORMATION info;
-	if (VirtualQuery(cstack_here(), &info, sizeof(info)) != 0) {
+	if ((char *)tib->StackLimit <= here && here < (char *)tib->StackBase && VirtualQuery(here, &info, sizeof(info)) != 0) {
 		bottom = (char *)info.AllocationBase;
-		*size = (size_t)((char *)((NT_TIB *)NtCurrentTeb())->StackBase - bottom);
+		*size = (size_t)((char *)tib->StackBase - bottom);
 	}
 #elif defined(__APPLE__)
 	*size = pthread_get_stacksize_np(pthread_self());
@@ -646,20 +650,29 @@ static char *cstack_bottom(size_t *size) {
  * runs or resumed a coroutine, where a coroutine is created, else NULL. */
 XLUA_INTERNAL void (*xlua_cstack_check)(lua_State *L, void *resumed);
 
-/* This thread's stack: its lowest address, its size and the part of it to keep. */
+/* Whether to ask for the bounds again on another stack: elsewhere they are always
+ * the thread's own, and asking is slow on Linux. */
+#if defined(_WIN32)
+#define CSTACK_FOLLOWS 1
+#else
+#define CSTACK_FOLLOWS 0
+#endif
+
+/* This thread's stack: its lowest address, its size and the part of it to keep. A
+ * margin of 0 means not known yet: cstack_check then always calls cstack_low. */
 static XLUA_THREAD_LOCAL struct {
 	uintptr_t bottom;
 	size_t size, margin;
 } cstack;
 
 static XLUA_NOINLINE void cstack_low(lua_State *L, size_t left) {
-	if (cstack.margin == 0) {
+	if (cstack.margin == 0 || (CSTACK_FOLLOWS && left >= cstack.size)) {
 		cstack.bottom = (uintptr_t)cstack_bottom(&cstack.size);
-		cstack.margin = cstack.size / 4 < XLUA_CSTACK_MARGIN ? cstack.size / 4 + 1 : XLUA_CSTACK_MARGIN;
+		cstack.margin = cstack.size / 4 < XLUA_CSTACK_MARGIN ? cstack.size / 4 + !CSTACK_FOLLOWS : XLUA_CSTACK_MARGIN;
 		return;  /* the next call checks */
 	}
 	/* Else not on the thread's own stack: the host runs Lua on one it switched to,
-	 * such as a fiber's, whose bounds nobody gives. */
+	 * such as a fiber's outside Windows, whose bounds nobody gives. */
 	if (left < cstack.size && (lua_status(L) != LUA_ERRERR || left < cstack.margin / 2)) {
 		luaL_error(L, "C stack overflow");
 	}
@@ -677,7 +690,9 @@ static void cstack_check(lua_State *L, void *resumed) {
 }
 
 void xlua_set_cstack_check(void) {
-	xlua_cstack_check = cstack_check;
+	if (xlua_cstack_check == NULL) {  /* another thread may read it */
+		xlua_cstack_check = cstack_check;
+	}
 }
 #endif
 

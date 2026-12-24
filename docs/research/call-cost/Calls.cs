@@ -36,6 +36,7 @@ public static class Calls
         var watch = Stopwatch.StartNew();
         sampler_start();
         loop(n);
+        watch.Stop();
         sampler_stop(label);
         Console.WriteLine("T\t" + label + "\t" + watch.Elapsed.TotalMilliseconds * 1e6 / n / per);
     }

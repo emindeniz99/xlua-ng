@@ -130,13 +130,13 @@ namespace XLua
         }
 
         // The state for the statistics, which any thread may read, as LuaScript's:
-        // only the disposed check.
+        // only the disposed check. The caller holds interruptLock.
         RealStatePtr StatsState
         {
             get
             {
                 RealStatePtr state = rawL;
-                if (state == RealStatePtr.Zero)
+                if (state == RealStatePtr.Zero || ClosesElsewhere)
                 {
                     ThrowDisposed();
                 }
@@ -532,8 +532,17 @@ namespace XLua
         // call records its running thread, so that Interrupt also stops a call without limits.
         int interruptFlag;
 
-        // Interrupt and the statistics may run on any thread; Dispose closes the state under the same lock.
+        // Interrupt and the statistics may run on any thread. They hold this lock while they
+        // use the state; Dispose takes it to set closingThread and closes the state after
+        // that without it, because a __gc may wait for a thread that comes here.
         readonly object interruptLock = new object();
+        int closingThread; // 0 before Dispose closes the state
+
+        // Another thread closes the state. A __gc on that thread itself still uses it.
+        bool ClosesElsewhere
+        {
+            get { return closingThread != 0 && closingThread != Environment.CurrentManagedThreadId; }
+        }
 
         /// <summary>
         /// The most VM instructions one call from C# into Lua may run, for an
@@ -602,7 +611,7 @@ namespace XLua
         {
             lock (interruptLock)
             {
-                if (coreState && rawL != RealStatePtr.Zero)
+                if (coreState && rawL != RealStatePtr.Zero && !ClosesElsewhere)
                 {
                     LuaAPI.xlua_core_interrupt(rawL);
                 }
@@ -1097,10 +1106,11 @@ namespace XLua
                 if (coreState) LuaWatchdog.Remove(L);
                 lock (interruptLock)
                 {
-                    if (coreState) LuaAPI.xlua_core_close(L);
-                    else LuaAPI.lua_close(L);
-                    rawL = IntPtr.Zero;
+                    closingThread = Environment.CurrentManagedThreadId;
                 }
+                if (coreState) LuaAPI.xlua_core_close(L);
+                else LuaAPI.lua_close(L);
+                rawL = IntPtr.Zero;
                 ObjectTranslatorPool.Instance.Remove(state, translator);
                 translator = null;
 

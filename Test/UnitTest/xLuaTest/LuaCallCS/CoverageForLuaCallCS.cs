@@ -2970,29 +2970,47 @@ namespace Coverage
         }
     }
 
-    // A thread that reads the statistics while Dispose closes the state
-    // (CaseStatisticsWhileDisposing): it waits, and then finds the LuaEnv
-    // disposed. It read memory that Dispose was freeing.
+    // Threads that read a statistic or call Interrupt while Dispose closes the
+    // state (CaseStatisticsWhileDisposing), each started by a __gc that waits for
+    // it. They find the LuaEnv disposed: they read memory that Dispose was
+    // freeing, and with a lock around the close the __gc waited forever.
     public static class StatisticsWhileDisposing
     {
-        static System.Threading.Thread reader;
-        static string read;
+        static List<string> results;
         static LuaEnv env;
+
+        static string Try(Func<object> use)
+        {
+            try { return use().ToString(); }
+            catch (ObjectDisposedException) { return "disposed"; }
+        }
 
         // Runs in a __gc, so inside Dispose.
         public static void Read()
         {
-            reader = new System.Threading.Thread(() =>
+            var uses = new Dictionary<string, Func<object>>
             {
-                try { read = "read " + (env.MemoryUsed + env.MemoryPeak + env.MemoryLimit + env.InstructionLimit + env.TimeLimit.Ticks); }
-                catch (ObjectDisposedException) { read = "disposed"; }
-            });
-            reader.Start();
-            read = reader.Join(200) ? "did not wait: " + read : null;
+                {"MemoryUsed", () => env.MemoryUsed > 0},
+                {"MemoryPeak", () => env.MemoryPeak > 0},
+                {"MemoryLimit", () => env.MemoryLimit},
+                {"InstructionLimit", () => env.InstructionLimit},
+                {"TimeLimit", () => env.TimeLimit.Ticks},
+                {"LastInstructionCount", () => env.LastInstructionCount},
+                {"Interrupt", () => { env.Interrupt(); return "returned"; }},
+            };
+            foreach (var use in uses)
+            {
+                string there = null;
+                var reader = new System.Threading.Thread(() => there = Try(use.Value));
+                reader.Start();
+                if (!reader.Join(10000)) there = "waits for Dispose";
+                results.Add(use.Key + " " + there + ", here " + Try(use.Value));
+            }
         }
 
         public static string Check()
         {
+            results = new List<string>();
             env = new LuaEnv(new LuaOptions());
             env.DoString(@"
                 local function gc() CS.Coverage.StatisticsWhileDisposing.Read() end
@@ -3003,9 +3021,7 @@ namespace Coverage
                     keep = setmetatable({}, {__gc = gc})
                 end");
             env.Dispose();
-            if (reader == null) return "the __gc did not run";
-            reader.Join();
-            return read;
+            return string.Join(";", results.ToArray());
         }
     }
 

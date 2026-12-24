@@ -1948,8 +1948,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
     ASSERT_EQ(#T.OfList(long), 399999)
     if jit then return end -- LuaJIT ignores the __len of a table
     refused("OfList", sized({1, 2}, 2147483647))
-    refused("OfArray", sized({}, 65538))
+    refused("OfArray", sized({}, 65537))
     ASSERT_EQ(#T.OfArray(sized({}, 65536)), 5 * 65536 - 1) -- "null,null,..."
+    ASSERT_EQ(#T.OfArray(sized({"a"}, 65538)), 5 * 65538 - 4)
     ASSERT_EQ(#T.OfList(sized(long, 400000)), 399999)
     ASSERT_EQ(T.OfList(sized({1, 2, 3, 4}, 2)), "1,2")
     ASSERT_EQ(T.OfArray(sized({"a", nil, "c"}, 4)), "a,null,c,null")
@@ -1969,9 +1970,20 @@ function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
     ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
 end
 
--- MemoryUsed and the limits, read by a thread while another disposes the LuaEnv.
+-- The statistics and Interrupt, used by a thread while another disposes the
+-- LuaEnv. A __gc on the thread that disposes still reads them; LuaJIT's
+-- allocator counts nothing.
 function CMyTestCaseLuaCallCSCoverage.CaseStatisticsWhileDisposing(self)
-    ASSERT_EQ(CS.Coverage.StatisticsWhileDisposing.Check(), "disposed")
+    local bytes = jit and "False" or "True"
+    ASSERT_EQ(CS.Coverage.StatisticsWhileDisposing.Check(), table.concat({
+        "MemoryUsed disposed, here " .. bytes,
+        "MemoryPeak disposed, here " .. bytes,
+        "MemoryLimit disposed, here 0",
+        "InstructionLimit disposed, here 0",
+        "TimeLimit disposed, here 0",
+        "LastInstructionCount disposed, here 0",
+        "Interrupt returned, here returned",
+    }, ";"))
 end
 
 -- An extension method of a [LuaCallCSharp] enum.
