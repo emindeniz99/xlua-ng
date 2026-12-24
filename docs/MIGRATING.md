@@ -586,6 +586,17 @@ alike:
   still goes through C#. A script that reads the getter tables of a type with the
   `debug` library finds a userdata there in place of a function. Rebuild the
   plugins with the C# update.
+- **Native bridge version 117 (2026-12-24):** the plugin adds
+  `xlua_struct_maths`. With source-generated code, the operators of
+  `UnityEngine.Vector2`, `Vector3`, `Vector4` and `Quaternion`, their
+  constructors with all numbers, `Dot`, `Cross`, `Distance`, `magnitude` and
+  `sqrMagnitude` are calculated in the plugin instead of in C#
+  ([research/2026-12-24-frame-calls.md](research/2026-12-24-frame-calls.md)).
+  Results are the same to the last bit, and errors are as before. At the first
+  use of each operation in a `LuaEnv`, C# calculates a few samples as well; if one
+  differs, the operation stays in C#. If you build `xlua.c` with a build system of
+  your own, pass `-ffp-contract=off` for it. Rebuild the plugins with the C#
+  update.
 - **Windows ARM64:** `build/make_win_arm64_*.bat` build `Plugins/arm64/xlua.dll`
   for Unity 2023.1+ Windows ARM64 players; upstream has no Windows ARM64
   plugin. See [build/README.md](../build/README.md#windows-libraries).

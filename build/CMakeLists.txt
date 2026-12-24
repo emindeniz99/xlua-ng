@@ -953,8 +953,9 @@ if (XLUA_HARDEN)
     message (STATUS "XLUA_HARDEN flags: ${XLUA_HARDEN_FLAGS}")
 endif ()
 
-# xlua.c calculates Unity's vector maths to the last bit of C#'s results. GCC (and
-# Clang on ARM64) would fuse a multiplication and an addition into one rounding.
+# xlua.c calculates Unity's vector maths to the last bit of C#'s results. On ARM64,
+# GCC would fuse a multiplication and an addition into one rounding, and so would
+# Clang with -ffp-contract=fast, which its pragma in the file does not stop.
 if ( NOT MSVC )
     set_property( SOURCE xlua.c APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off )
 endif ( )
