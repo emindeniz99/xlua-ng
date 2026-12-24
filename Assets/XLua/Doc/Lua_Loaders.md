@@ -241,7 +241,7 @@ WebGL does not support it. Preloading by label suits WebGL and remote content.
 ## Loading a script again while the game runs
 
 `require` runs a file once and then returns what it returned the first time. To see a change without a restart, load
-the module again and put the new content into the table that the other scripts already hold:
+the module again and let the table that the other scripts already hold show the new one:
 
 ```lua
 function reload(name)
@@ -251,12 +251,14 @@ function reload(name)
     package.loaded[name] = module
     if not ok then return print(new) end      -- a mistake in the file: the old module stays
     for key in pairs(module) do module[key] = nil end
-    for key, value in pairs(new) do module[key] = value end
+    setmetatable(module, { __index = new, __newindex = new, __pairs = function() return pairs(new) end })
 end
 ```
 
-`reload("shop")` works for a file that ends in `return shop`, a table of functions and values. What it does not
-change:
+`reload("shop")` works for a file that ends in `return shop`, a table of functions and values. The old table keeps
+nothing of its own, so `shop.price = 5` in the file and in another script are the same field. (`next(shop)` and `#shop`
+see the empty table, on LuaJIT `pairs(shop)` too, and a metatable that the module gave its table is replaced.) What it
+does not change:
 
 - **A function that something keeps**: a delegate from `Global.Get`, an event handler, a running coroutine, or
   `local buy = shop.buy` in Lua. They run the old code, without an error. For C#, get a function that looks the
