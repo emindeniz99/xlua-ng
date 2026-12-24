@@ -375,6 +375,11 @@
     "33c2f2f27890 +LJ_FUNC void lj_udata_plain(global_State *g, GCudata *ud);  /* xlua-ng */"
    ]
   },
+  "Number of results of a C function in `vm_x64.dasc` (LuaJIT)": {
+   "luajit-2.1/src/vm_x64.dasc": [
+    "f1bdbcd0926e +    |  mov RDd, RDd\t\t\t// xlua-ng: the ABI leaves the upper half of an int result undefined."
+   ]
+  },
   "Static C runtime build script (LuaJIT)": {
    "luajit-2.1/src/msvcbuild_mt.bat": [
     "added-98af977a0172 the file is not in the release"
