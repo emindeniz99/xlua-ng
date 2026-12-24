@@ -275,6 +275,12 @@ static class SourceGenLauncher
         Check(pushed < n, "pushing a C# string into Lua allocated " + pushed + " managed bytes for " + n + " strings");
         Check(readBytes < strings + n, "reading a Lua string allocated " + readBytes + " managed bytes for " + n
             + " strings, which take " + strings);
+        // A short name that C# has read before is not made again.
+        read.Call(o, 10, "speed");
+        before = (long)counter.Invoke(null, null);
+        read.Call(o, n, "speed");
+        long names = (long)counter.Invoke(null, null) - before;
+        Check(names < n, "reading the same short Lua string allocated " + names + " managed bytes for " + n + " reads");
         Console.WriteLine("XLUA_SOURCE_GEN_STRING_ALLOC: " + pushed + " managed bytes for " + n + " pushes, " + readBytes
             + " for " + n + " reads (the strings take " + strings + ")");
     }
