@@ -98,8 +98,8 @@ GCOptimize types are registered with their array accessors, and that 5,000
 nothing and a Lua string read in C# only the new string, also under
 `THREAD_SAFE` and `HOTFIX_ENABLE` (`XLUA_SOURCE_GEN_STRING_ALLOC`; before
 2026-10-28 those builds allocated an array per string), that strings pushed and
-read on four threads, an env each, come back unchanged (at the same time under
-`THREAD_SAFE` and `HOTFIX_ENABLE`, `XLUA_SOURCE_GEN_STRING_THREADS`), that `SourceGenFallback.Locked`
+read on four threads at the same time, an env each, come back unchanged
+(`XLUA_SOURCE_GEN_STRING_THREADS`), that `SourceGenFallback.Locked`
 (`Test/Native/SourceGenFallback.cs`, an init-only property compiled only in
 this build) works from Lua through the per-member reflection fallback and logs
 its reason once, and that the generated link.xml fragment keeps every lazy or
@@ -661,6 +661,9 @@ slots (36 with `XLUA_EXPORTS=managed`). `native_regression.py`'s
 `_getfieldvalue` against those reads followed by `xlua_tointeger64`,
 `lua_tonumber` or `lua_toboolean` and `lua_settop`: every value kind, raw and
 through `__index`, a failing `__index`, and the 64-bit integers.
+`call_values` (2026-12-24) checks `xlua_to_values`, `xlua_method_prepare`,
+`xlua_pcall_value` and `xlua_call_values` in the same way against the single
+calls they stand for.
 `native_regression.py` also calls exports that `LuaDLL.cs` does not import
 (`check_exported_helpers`, `print_top`), so it needs an `XLUA_EXPORTS=all`
 library. Its `global_state_key` check (2026-10-28) requires `xlua_gl`, the

@@ -1108,6 +1108,34 @@ namespace XLua.SourceGenerator
             return cs + " gen_to_be_invoked = (" + cs + ")global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
         }
 
+        // Self, or nothing for a static function, and the arguments in one native
+        // call (BindingApi.GetSelfAndValues) when they are one to three numbers or
+        // booleans (a static function: two or three). Returns the C# that reads
+        // each argument, or null with nothing written: any other argument needs
+        // calls of its own, which take the value from the Lua stack.
+        static List<string> SelfAndValues(Writer w, INamedTypeSymbol type, bool isStatic, List<ITypeSymbol> args, Compilation c)
+        {
+            if (args.Count > 3 || args.Count < (isStatic ? 2 : 1) || (!isStatic && IsStruct(type, c))) return null;
+            int first = isStatic ? 1 : 2, convs = 0;
+            var reads = new List<string>();
+            for (int i = 0; i < args.Count; i++)
+            {
+                string name = Full(args[i], c), checker, value = "gen_value" + i;
+                int conv = IntegerArgCaster.TryGetValue(name, out checker) ? 1 : name == "System.Double" || name == "System.Single" ? 2 : name == "System.Boolean" ? 3 : 0;
+                if (conv == 0) return null;
+                convs |= conv << (4 * (i + 1));
+                reads.Add(conv == 3 ? value + " != 0"
+                    : conv == 2 ? (name == "System.Single" ? "(float)" : "") + "global::System.BitConverter.Int64BitsToDouble(" + value + ")"
+                    : "(gen_valid & " + (1 << i) + ") != 0 ? unchecked((" + Cs(args[i], c) + ")" + value + ") : " + checker + "(L, " + (first + i) + ")");
+            }
+            w.Line("long gen_value0, gen_value1, gen_value2;");
+            w.Line("int gen_valid;");
+            string outs = "L, 0x" + convs.ToString("x") + ", out gen_value0, out gen_value1, out gen_value2, out gen_valid)";
+            if (isStatic) w.Line(Api + ".GetValues(" + outs + ";");
+            else w.Line(Self(type, c).Replace("FastGetCSObj(translator, L, 1)", "GetSelfAndValues(translator, " + outs) + ";");
+            return reads;
+        }
+
         static bool JustLuaType(ITypeSymbol t, Compilation c)
         {
             return NoTranslator.Contains(Full(t, c));
@@ -2145,7 +2173,11 @@ namespace XLua.SourceGenerator
             Function(w, "_m_" + group.Key);
             Try(w);
             if (!group.IsStatic || group.Overloads.Any(o => CallNeedsTranslator(o.Method, c)) || (many && ScoresNeedTranslator(candidates, c))) FindTranslatorLine(w);
-            if (!group.IsStatic) w.Line(Self(type, c) + ";");
+            var first = group.Overloads[0];
+            bool plain = !many && first.DefaultCount == 0 && first.Method.MethodKind != MethodKind.PropertyGet && first.Method.MethodKind != MethodKind.PropertySet
+                && first.Parameters.All(p => p.RefKind == RefKind.None && !p.IsParamsArray());
+            var values = plain ? SelfAndValues(w, type, group.IsStatic, first.Parameters.Select(p => p.Type).ToList(), c) : null;
+            if (values == null && !group.IsStatic) w.Line(Self(type, c) + ";");
             if (many)
             {
                 ParamCount(w);
@@ -2155,7 +2187,8 @@ namespace XLua.SourceGenerator
             {
                 w.Line("{");
                 w.Indent++;
-                candidates[0].Body();
+                if (values == null) candidates[0].Body();
+                else MethodBody(w, type, group, first, offset, c, values);
                 w.Close();
             }
             Catch(w, !group.IsStatic);
@@ -2168,7 +2201,8 @@ namespace XLua.SourceGenerator
         }
 
         // The call of one overload whose arguments matched, and its results.
-        static void MethodBody(Writer w, INamedTypeSymbol type, MethodGroup group, Overload o, int offset, Compilation c)
+        // values: the C# of each argument when SelfAndValues read them.
+        static void MethodBody(Writer w, INamedTypeSymbol type, MethodGroup group, Overload o, int offset, Compilation c, List<string> values = null)
         {
             var m = o.Method;
             var ps = o.Parameters;
@@ -2189,7 +2223,8 @@ namespace XLua.SourceGenerator
             }
             else
             {
-                ReadArguments(w, ps, real, offset, hasParams, c);
+                if (values == null) ReadArguments(w, ps, real, offset, hasParams, c);
+                for (int i = 0; values != null && i < ps.Length; i++) w.Line(Cs(ps[i].Type, c) + " " + Local(ps[i]) + " = " + values[i] + ";");
                 string call;
                 if (o.IsExtension)
                 {
@@ -2244,7 +2279,12 @@ namespace XLua.SourceGenerator
             Function(w, "_s_set_" + s.Name);
             Try(w);
             if (!s.IsStatic || !JustLuaType(s.Type, c)) FindTranslatorLine(w);
-            if (!s.IsStatic)
+            var values = s.IsStatic ? null : SelfAndValues(w, type, false, new List<ITypeSymbol> { s.Type }, c);
+            if (values != null)
+            {
+                w.Line("gen_to_be_invoked." + Escape(s.Name) + " = " + values[0] + ";");
+            }
+            else if (!s.IsStatic)
             {
                 w.Line(Self(type, c) + ";");
                 if (isStruct)

@@ -1286,6 +1286,143 @@ def check_ref_table_values(state):
     assert checked == len(keys) * 3
 
 
+def check_call_values(state):
+    """The native calls that do the steps of a call between C# and Lua at once
+    (2026-12-24): xlua_to_values (self and number or boolean arguments), xlua_method_prepare,
+    xlua_pcall_value and xlua_call_values give the values, results, errors and stack of the
+    single calls they stand for."""
+    I = C.POINTER(C.c_int)
+    I64 = C.POINTER(C.c_int64)
+    for name, args in [("pcall_prepare", [P, C.c_int, C.c_int]), ("xlua_method_prepare", [P, C.c_int, C.c_int, I]),
+                       ("xlua_pcall_value", [P, C.c_int, C.c_int, C.c_int, I64, I]),
+                       ("xlua_call_values", [P, C.c_int, C.c_int, C.c_int, C.c_int64, C.c_int64, C.c_int64, I64, I]),
+                       ("xlua_to_values", [P, C.c_int, I, I64, I64, I64]), ("get_error_func_ref", [P]),
+                       ("xlua_tocsobj_safe", [P, C.c_int]), ("xlua_tocsobj_fast", [P, C.c_int])]:
+        getattr(lib, name).argtypes = args
+        getattr(lib, name).restype = C.c_int
+    lib.xlua_tointeger64.argtypes = [P, C.c_int, I]
+    lib.xlua_tointeger64.restype = C.c_int64
+    lib.lua_tonumber.argtypes = [P, C.c_int]
+    lib.lua_tonumber.restype = C.c_double
+    error_ref = lib.get_error_func_ref(state)
+    value, valid, kind = C.c_int64(-7), C.c_int(-7), C.c_int(-7)
+
+    def bits(d):
+        return struct.unpack("<q", struct.pack("<d", d))[0]
+
+    def single(idx, conv):
+        """The value and validity of one read by its own call."""
+        ok = C.c_int(1)
+        if conv == 1:
+            v = lib.xlua_tointeger64(state, idx, C.byref(ok))
+        else:
+            v = bits(lib.lua_tonumber(state, idx)) if conv == 2 else lib.lua_toboolean(state, idx)
+        return v, ok.value
+
+    # Every value as each argument, read each way, with and without a self.
+    values = ["7", "-1", "3.0", "2.75", "0/0", "2^63", "'12'", "'2.75'", "'x'", "true", "false", "nil", "{}", "print"]
+    self_index, args = C.c_int(-7), [C.c_int64(-7) for _ in range(3)]
+    refs = [C.byref(a) for a in args]
+    for owner in ("nil", "io.stdout or print", "5"):
+        for i, text in enumerate(values):
+            picked = [text, values[(i + 3) % len(values)], values[(i + 8) % len(values)]]
+            push_results(state, "return " + ", ".join([owner] + picked), 4)
+            for mode in range(3):
+                first = 2 if mode else 1
+                for convs in [(1, 2, 3), (2, 3, 1), (3, 1, 2), (1, 1, 1), (2,), (1, 3), ()]:
+                    code = mode | sum(conv << 4 * (n + 1) for n, conv in enumerate(convs))
+                    got = lib.xlua_to_values(state, code, C.byref(self_index), *refs)
+                    want = [single(first + n, conv) for n, conv in enumerate(convs)]
+                    assert got == sum(ok << n for n, (_, ok) in enumerate(want)), (picked, mode, convs, got)
+                    assert [a.value for a in args] == [v for v, _ in want] + [0] * (3 - len(want)), (picked, mode, convs)
+                    assert self_index.value == [-1, lib.xlua_tocsobj_fast(state, 1), lib.xlua_tocsobj_safe(state, 1)][mode]
+                    assert lib.lua_gettop(state) == 4
+            lib.lua_settop(state, 0)
+    # A C# object as self.
+    lib.lua_createtable(state, 0, 0)
+    meta = lib.luaL_ref(state, REGISTRY)
+    lib.lua_createtable(state, 0, 0)
+    cache = lib.luaL_ref(state, REGISTRY)
+    lib.xlua_pushcsobj.argtypes = [P, C.c_int, C.c_int, C.c_bool, C.c_int]
+    lib.xlua_pushcsobj(state, 42, meta, True, cache)
+    lib.xlua_pushinteger(state, 9)
+    lib.xlua_to_values(state, 0x11, C.byref(self_index), *refs)
+    assert (self_index.value, args[0].value) == (42, 9)
+    lib.lua_settop(state, 0)
+
+    run(state, """seen = {}
+        function record(...) seen = {n = select('#', ...), ...} return result, 'more' end
+        function fail(...) seen = {n = select('#', ...)} error('no luck') end
+        obj = setmetatable({plain = record, number = 5}, {__index = function(t, k)
+            if k == 'bad' then error('no ' .. k) elseif k == 'inherited' then return record end end})""")
+    functions = {}
+    for name in ["record", "fail", "obj"]:
+        push_results(state, "return " + name, 1)
+        functions[name] = lib.luaL_ref(state, REGISTRY)
+    lib.lua_pushboolean(state, 1)  # something below, which every call leaves alone
+
+    def error_text(status, err_func):
+        """The message of a failed call, whose stack is the error function and the error."""
+        assert status == LUA_ERRRUN and lib.lua_gettop(state) == err_func + 1 == 3, (status, lib.lua_gettop(state))
+        text = lib.lua_tolstring(state, -1, None)
+        lib.lua_settop(state, 1)
+        assert b"stack traceback" in text, text  # the error function ran
+        return text
+
+    for text in values:
+        run(state, "result = " + text)
+        for conv in range(4):
+            if conv:
+                push_results(state, "return result", 1)
+                want = single(-1, conv)
+                lib.lua_settop(state, 1)
+            else:
+                want = 0, 1
+            err_func = lib.pcall_prepare(state, error_ref, functions["record"])
+            lib.lua_pushboolean(state, 0)
+            assert lib.xlua_pcall_value(state, 1, err_func, conv, C.byref(value), C.byref(valid)) == 0
+            assert (value.value, valid.value, lib.lua_gettop(state)) == want + (1,), (text, conv)
+            run(state, "assert(seen.n == 1 and seen[1] == false)")
+            assert lib.xlua_call_values(state, error_ref, functions["record"], conv, 1, 2, 3, C.byref(value), C.byref(valid)) == 0
+            assert (value.value, valid.value, lib.lua_gettop(state)) == want + (1,), (text, conv)
+            run(state, "assert(seen.n == 0)")
+    # The arguments: an int, a double, a boolean, in each place.
+    for convs, args_in, expected in [((1, 2, 3), (-5, bits(0.5), 1), "-5, 0.5, true"), ((2, 3, 1), (bits(2.0), 0, 2**31 - 1), "2.0, false, 2147483647"),
+                                     ((3, 1), (1, -2**31, 0), "true, -2147483648"), ((2,), (bits(1e300), 0, 0), "1e300")]:
+        code = sum(conv << 4 * (n + 1) for n, conv in enumerate(convs))
+        assert lib.xlua_call_values(state, error_ref, functions["record"], code, *args_in, C.byref(value), C.byref(valid)) == 0
+        run(state, "local want = {n = %d, %s} assert(seen.n == want.n) for i = 1, want.n do "
+                   "assert(seen[i] == want[i] and (not math.type or math.type(seen[i]) == math.type(want[i])), i) end" % (len(convs), expected))
+    for conv in range(4):
+        status = lib.xlua_call_values(state, error_ref, functions["fail"], 0x10 | conv, 1, 0, 0, C.byref(value), C.byref(valid))
+        assert b"no luck" in error_text(status, lib.lua_gettop(state) - 1)
+        err_func = lib.pcall_prepare(state, error_ref, functions["fail"])
+        assert b"no luck" in error_text(lib.xlua_pcall_value(state, 0, err_func, conv, C.byref(value), C.byref(valid)), err_func)
+
+    def prepare(name):
+        lib.lua_pushstring(state, name)
+        err_func = lib.xlua_method_prepare(state, error_ref, functions["obj"], C.byref(kind))
+        assert err_func == 2 and lib.lua_gettop(state) == (4 if kind.value == 6 else 3), (name, err_func, lib.lua_gettop(state))
+        return err_func
+
+    for name in [b"plain", b"inherited"]:
+        run(state, "result = 11")
+        err_func = prepare(name)
+        assert kind.value == 6, kind  # LUA_TFUNCTION
+        assert lib.xlua_pcall_value(state, 1, err_func, 1, C.byref(value), C.byref(valid)) == 0
+        assert (value.value, lib.lua_gettop(state)) == (11, 1)
+        run(state, "assert(seen.n == 1 and seen[1] == obj)")
+    for name, want in [(b"missing", 0), (b"number", 3), (b"bad", -1)]:
+        prepare(name)
+        assert kind.value == want, (name, kind)
+        assert want != -1 or b"no bad" in lib.lua_tolstring(state, -1, None)
+        lib.lua_settop(state, 1)
+    lib.lua_settop(state, 0)
+    for ref in list(functions.values()) + [meta, cache]:
+        lib.luaL_unref(state, REGISTRY, ref)
+    run(state, "seen, record, fail, obj, result = nil")
+
+
 def check_protected_helpers(state):
     """xlua_pnext, xlua_plen and xlua_running (crash-inventory.md): table traversal
     and length for C#, which raised without a handler, and the running-call check
@@ -4846,7 +4983,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

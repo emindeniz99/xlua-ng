@@ -35,7 +35,7 @@ namespace XLua
         // (typeof(T).IsValueType()), and how Get reads it in its native call
         // (ScalarRead; null for most types). One class, so that IL2CPP
         // compiles one type initializer per T.
-        static class ValueOf<T>
+        internal static class ValueOf<T>
         {
             internal static readonly bool NilRefused = typeof(T).IsValueType();
             internal static readonly ScalarRead<T> Scalar = (ScalarRead<T>)ScalarReaders.For(typeof(T));
@@ -54,10 +54,11 @@ namespace XLua
         // P/Invokes of its get function and lua_settop: the number and boolean
         // types whose get functions are the bridge's own and cannot be
         // replaced (RegisterPushAndGetAndUpdate refuses a type that has one).
+        // LuaBase.EndCall reads the result of a function the same way.
         // conv says how the native side reads the value (1 xlua_tointeger64,
         // 2 lua_tonumber, 3 lua_toboolean), Read converts it as the get
         // function does, with its exceptions. None for every other type.
-        abstract class ScalarRead<T>
+        internal abstract class ScalarRead<T>
         {
             internal readonly int conv;
 

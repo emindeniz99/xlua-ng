@@ -151,6 +151,77 @@ namespace XLua.Binding
             return translator.FastGetCSObj(L, index);
         }
 
+        // The self (argument 1) of an instance method, FastGetCSObj, and up to
+        // three arguments after it that are numbers or booleans, in one native
+        // call. convs and the values are xlua_to_values' (LuaDLLBridge.cs). An
+        // argument whose bit of valid is not set is read again by the caller
+        // with its xlua_check* function, which raises its error.
+        public static object GetSelfAndValues(ObjectTranslator translator, RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            return translator.GetSelfAndValues(L, convs, out a, out b, out c, out valid);
+        }
+
+        // The same for a static method.
+        public static void GetValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            int self;
+            valid = LuaAPI.xlua_to_values(L, convs, out self, out a, out b, out c);
+        }
+
+        // The start of an interface bridge's call of the method name of its table:
+        // the error function, the method and the table as self. Returns errFunc.
+        public static int PrepareMethod(LuaBase bridge, RealStatePtr L, string name)
+        {
+            int type;
+            LuaAPI.xlua_pushasciistring(L, name);
+            int errFunc = LuaAPI.xlua_method_prepare(L, bridge.Env.errorFuncRef, bridge.LuaReference, out type);
+            if (type != (int)LuaTypes.LUA_TFUNCTION)
+            {
+                if (type >= 0) LuaAPI.xlua_pushasciistring(L, "no such function " + name);
+                bridge.Env.ThrowExceptionFromError(errFunc - 1);
+            }
+            return errFunc;
+        }
+
+        // A property of an interface bridge that is a number or a boolean.
+        public static long GetProperty(LuaBase bridge, RealStatePtr L, string name, int conv, out int valid)
+        {
+            int oldTop;
+            long value;
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (LuaAPI.xlua_getref_getvalue(L, bridge.LuaReference, conv, out oldTop, out value, out valid) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
+            return value;
+        }
+
+        // Any other property: its value on the top of the stack. Returns the top below it.
+        public static int GetProperty(LuaBase bridge, RealStatePtr L, string name)
+        {
+            int oldTop;
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (LuaAPI.xlua_getref_get(L, bridge.LuaReference, out oldTop) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
+            return oldTop;
+        }
+
+        // Sets the property whose name and value are on the top.
+        public static void SetProperty(LuaBase bridge, RealStatePtr L)
+        {
+            int oldTop;
+            if (LuaAPI.xlua_getref_set(L, bridge.LuaReference, out oldTop) != 0) bridge.Env.ThrowExceptionFromError(oldTop);
+        }
+
+        // The end of a bridge's call: lua_pcall, the result as conv says and the
+        // stack back at errFunc - 1 in one native call (LuaBase.EndCall).
+        public static long EndCall(LuaBase bridge, RealStatePtr L, int nArgs, int errFunc, int conv, out int valid)
+        {
+            return bridge.EndCall(L, nArgs, errFunc, conv, out valid);
+        }
+
+        // A bridge's whole call in one native call (LuaBase.CallValues).
+        public static long CallValues(LuaBase bridge, RealStatePtr L, int convs, long a, long b, long c, out int valid)
+        {
+            return bridge.CallValues(L, convs, a, b, c, out valid);
+        }
+
         // (T)translator.GetObject(L, index, typeof(T)) for a class, interface or
         // array type T, as generated code reads arguments and the results of
         // delegate and interface bridges. A C# object comes back without a Type:
@@ -357,6 +428,14 @@ namespace XLua.Binding
                 throw ObjectCasters.StructExpected(L, index, typeName);
             }
             return buff;
+        }
+
+        // StructBuffer in one native call for the usual argument, a struct of the
+        // slot's type that this translator has seen; zero for everything else.
+        public static IntPtr TryStructBuffer(ObjectTranslator translator, RealStatePtr L, int index, int slot)
+        {
+            int[] ids = translator.bindingTypeIds;
+            return slot < ids.Length && ids[slot] != -1 ? LuaAPI.xlua_tostructbuffer(L, index, ids[slot]) : IntPtr.Zero;
         }
 
         // The errors of the generated GCOptimize pushers, shared so that each
@@ -765,11 +844,14 @@ namespace XLua.Binding
         }
     }
 
-    // The process-wide tables behind BindingApi; the runtime reads them.
+    // The process-wide tables behind BindingApi; the runtime reads them, under
+    // sync: an assembly can register while the envs of other threads run.
     internal static class BindingRegistry
     {
         static readonly object sync = new object();
         static readonly HashSet<string> registered = new HashSet<string>();
+        static readonly object scanLock = new object();
+        static bool scanning = false; // under scanLock, which its own thread can enter again
         static volatile bool scanned = false;
 
         static readonly Dictionary<Type, Action<RealStatePtr>> loaders = new Dictionary<Type, Action<RealStatePtr>>();
@@ -788,8 +870,10 @@ namespace XLua.Binding
         static volatile MethodInfo[] bridgeMethods = null;
         static readonly HashSet<Type> structTypes = new HashSet<Type>();
         static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
-        static readonly Dictionary<Type, StructOps> arrayGetters = new Dictionary<Type, StructOps>();
-        static readonly Dictionary<Type, StructOps> arraySetters = new Dictionary<Type, StructOps>();
+        // Read without the lock, for every array element: Register publishes new
+        // dictionaries and does not change these.
+        static Dictionary<Type, StructOps> arrayGetters = new Dictionary<Type, StructOps>();
+        static Dictionary<Type, StructOps> arraySetters = new Dictionary<Type, StructOps>();
         static readonly Dictionary<string, Action<int, DelegateBridge>> hotfixSlots = new Dictionary<string, Action<int, DelegateBridge>>();
         static readonly List<Type> hotfixBridgeClasses = new List<Type>(); // internal classes of generated code
 
@@ -838,20 +922,14 @@ namespace XLua.Binding
                     if (structTypes.Add(kv.Key)) initers.Add(kv.Value);
                 }
                 initers.AddRange(b.initers);
-                foreach (var kv in b.arrayGetters)
-                {
-                    if (!arrayGetters.ContainsKey(kv.Key)) arrayGetters.Add(kv.Key, kv.Value);
-                }
+                System.Threading.Interlocked.Exchange(ref arrayGetters, withMore(arrayGetters, b.arrayGetters));
                 if (b.hotfixSlots != null && !hotfixSlots.ContainsKey(b.name)) hotfixSlots.Add(b.name, b.hotfixSlots);
                 if (b.hotfixBridgeClass != null)
                 {
                     hotfixBridgeClasses.Add(b.hotfixBridgeClass);
                     bridgeMethods = null;
                 }
-                foreach (var kv in b.arraySetters)
-                {
-                    if (!arraySetters.ContainsKey(kv.Key)) arraySetters.Add(kv.Key, kv.Value);
-                }
+                System.Threading.Interlocked.Exchange(ref arraySetters, withMore(arraySetters, b.arraySetters));
                 if (arrayGetters.Count > 0) InternalGlobals.genTryArrayGetPtr = TryArrayGet;
                 if (arraySetters.Count > 0) InternalGlobals.genTryArraySetPtr = TryArraySet;
 
@@ -886,18 +964,38 @@ namespace XLua.Binding
             }
         }
 
+        static Dictionary<Type, StructOps> withMore(Dictionary<Type, StructOps> into, List<KeyValuePair<Type, StructOps>> more)
+        {
+            var all = new Dictionary<Type, StructOps>(into);
+            foreach (var kv in more)
+            {
+                if (!all.ContainsKey(kv.Key)) all.Add(kv.Key, kv.Value);
+            }
+            return all;
+        }
+
         // Hosts without [RuntimeInitializeOnLoadMethod]: the first LuaEnv
         // registers every [assembly: GeneratedBindings] unit it finds. Nothing is
         // scanned once something registered.
         internal static void EnsureRegistered()
         {
-            if (scanned || registered.Count > 0) return;
-            lock (sync)
+            if (scanned) return;
+            // The first envs of several threads: the others wait for the whole
+            // scan. Not under sync, which the static constructors of generated
+            // code take (AllocateSlot).
+            lock (scanLock)
             {
-                if (scanned) return;
-                scanned = true;
+                if (scanned || scanning) return;
+                scanning = true;
+                try
+                {
+                    if (registered.Count == 0) ScanAssemblies();
+                }
+                finally
+                {
+                    scanned = true;
+                }
             }
-            ScanAssemblies();
 #if DEVELOPMENT_BUILD && !UNITY_EDITOR
             // The run-time layer of docs/design/source-generator.md section 5.3:
             // a development player without any registration binds every type by
@@ -1007,20 +1105,31 @@ namespace XLua.Binding
         // Runs the struct registrations and initers in a new LuaEnv.
         internal static void ApplyTo(LuaEnv env, ObjectTranslator translator)
         {
-            for (int i = 0; i < initers.Count; i++)
+            Action<LuaEnv, ObjectTranslator>[] all;
+            lock (sync)
             {
-                initers[i](env, translator);
+                all = initers.ToArray();
+            }
+            foreach (var initer in all)
+            {
+                initer(env, translator);
             }
         }
 
         internal static bool TryGetLoader(Type type, out Action<RealStatePtr> loader)
         {
-            return loaders.TryGetValue(type, out loader);
+            lock (sync)
+            {
+                return loaders.TryGetValue(type, out loader);
+            }
         }
 
         internal static bool TryGetName(Type type, out string name)
         {
-            return names.TryGetValue(type, out name);
+            lock (sync)
+            {
+                return names.TryGetValue(type, out name);
+            }
         }
 
         static void addTypeName(string name, Type type)
@@ -1041,7 +1150,10 @@ namespace XLua.Binding
         internal static Type TypeByName(string name)
         {
             Type type;
-            return name != null && typesByName.TryGetValue(name, out type) ? type : null;
+            lock (sync)
+            {
+                return name != null && typesByName.TryGetValue(name, out type) ? type : null;
+            }
         }
 
         // The name table entry of a type, when the name is the type's own: null
@@ -1052,18 +1164,27 @@ namespace XLua.Binding
         {
             string name;
             Type owner;
-            if (type != null && names.TryGetValue(type, out name) && typesByName.TryGetValue(name, out owner) && owner == type) return name;
-            return null;
+            lock (sync)
+            {
+                if (type != null && names.TryGetValue(type, out name) && typesByName.TryGetValue(name, out owner) && owner == type) return name;
+                return null;
+            }
         }
 
         internal static bool TryGetInterfaceBridge(Type type, out Func<int, LuaEnv, LuaBase> creator)
         {
-            return interfaceBridges.TryGetValue(type, out creator);
+            lock (sync)
+            {
+                return interfaceBridges.TryGetValue(type, out creator);
+            }
         }
 
         internal static bool TryGetDelegateCreator(Type type, out Func<DelegateBridge, Delegate> creator)
         {
-            return delegates.TryGetValue(type, out creator);
+            lock (sync)
+            {
+                return delegates.TryGetValue(type, out creator);
+            }
         }
 
         // For a delegate type without a Delegate entry: the bridge of the first

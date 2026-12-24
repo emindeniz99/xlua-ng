@@ -655,6 +655,11 @@ namespace XLua.SourceGenerator
             // default(T) for nil or nothing (owner decision Q35 of 2026-10-28);
             // an argument raises (Q22, Q34).
             w.Open("internal static void Get_" + s.Id + "(global::XLua.ObjectTranslator translator, global::System.IntPtr L, int index, out " + cs + " val, bool result = false)");
+            if (!s.IsEnum)
+            {
+                w.Line("global::System.IntPtr block = " + Api + ".TryStructBuffer(translator, L, index, " + slot + ");");
+                w.Line("if (block != global::System.IntPtr.Zero && " + pack + ".UnPack(block, 0, out val)) return;");
+            }
             w.Line(LuaTypes + " type = " + LuaAPI + ".lua_type(L, index);");
             w.Open("if (type == " + LuaTypes + ".LUA_TUSERDATA)");
             // Another type's userdata, such as a C# object of another class,

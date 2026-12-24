@@ -112,6 +112,13 @@ namespace XLua
 		internal LuaEnv luaEnv;
         // Set while LuaEnv.Dispose closes the state (StaticLuaCallbacks.LuaGC).
         internal bool closing;
+
+#if !SINGLE_ENV
+        // This translator's entry in ObjectTranslatorPool, which every C# function
+        // called from Lua may publish again when environments alternate: the envs
+        // of several threads, or two on one.
+        internal ObjectTranslatorPool.Found poolEntry;
+#endif
 		internal StaticLuaCallbacks metaFunctions;
 		internal List<Assembly> assemblies;
 		private LuaCSFunction importTypeFunction,loadAssemblyFunction, castFunction;
@@ -1180,7 +1187,7 @@ namespace XLua
 		
 		internal object GetObject(RealStatePtr L,int index)
 		{
-            return (objectCasters.GetCaster(typeof(object))(L, index, null));
+            return objectCasters.objectCaster(L, index, null);
         }
 
         public Type GetTypeOf(RealStatePtr L, int idx)
@@ -2295,6 +2302,17 @@ namespace XLua
             return getCsObj(L, index, toCSObjectIndex(L, index));
         }
 
+        internal object GetSelfAndValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            int self;
+#if XLUA_BRIDGE_CHECKS
+            valid = LuaAPI.xlua_to_values(L, convs | 2, out self, out a, out b, out c);
+#else
+            valid = LuaAPI.xlua_to_values(L, convs | 1, out self, out a, out b, out c);
+#endif
+            return getCsObj(L, 1, self);
+        }
+
         internal void ReleaseCSObj(RealStatePtr L, int index)
         {
             int udata = LuaAPI.xlua_tocsobj_safe(L, index);
@@ -2373,63 +2391,45 @@ namespace XLua
         }
 #endif
 
-        internal object[] popValues(RealStatePtr L,int oldTop)
+        // The values above the error function of a call; both leave the stack.
+        internal object[] popValues(RealStatePtr L,int errFunc)
 		{
-			int newTop=LuaAPI.lua_gettop(L);
-			if(oldTop==newTop)
+			int count=LuaAPI.lua_gettop(L)-errFunc;
+			object[] returnValues=count==0 ? null : new object[count];
+			try
 			{
-				return null;
+				for(int i=0;i<count;i++)
+				{
+					returnValues[i]=GetObject(L,errFunc+1+i);
+				}
 			}
-			else
+			finally
 			{
-				ArrayList returnValues=new ArrayList();
-				try
-				{
-					for(int i=oldTop+1;i<=newTop;i++)
-					{
-						returnValues.Add(GetObject(L,i));
-					}
-				}
-				finally
-				{
-					LuaAPI.lua_settop(L,oldTop);
-				}
-				return returnValues.ToArray();
+				LuaAPI.lua_settop(L,errFunc-1);
 			}
+			return returnValues;
 		}
 
 		// Results after the last type are left out, as a delegate leaves them out.
-		internal object[] popValues(RealStatePtr L,int oldTop,Type[] popTypes)
+		internal object[] popValues(RealStatePtr L,int errFunc,Type[] popTypes)
 		{
-			int newTop=LuaAPI.lua_gettop(L);
-			if(oldTop==newTop)
+			int count=LuaAPI.lua_gettop(L)-errFunc;
+			int first=popTypes.Length > 0 && popTypes[0] == typeof(void) ? 1 : 0;
+			object[] returnValues=count==0 ? null : new object[Math.Min(count,popTypes.Length-first)];
+			try
 			{
-				return null;
+				for(int i=0;returnValues!=null && i<returnValues.Length;i++)
+				{
+					returnValues[i]=GetObject(L,errFunc+1+i,popTypes[first+i]);
+				}
 			}
-			else
+			finally
 			{
-				int iTypes;
-				ArrayList returnValues=new ArrayList();
-				if(popTypes.Length > 0 && popTypes[0] == typeof(void))
-					iTypes=1;
-				else
-					iTypes=0;
-				try
-				{
-					for(int i=oldTop+1;i<=newTop && iTypes<popTypes.Length;i++)
-					{
-						returnValues.Add(GetObject(L,i,popTypes[iTypes]));
-						iTypes++;
-					}
-				}
-				finally
-				{
-					// Also when a conversion throws (Lua's integer rule, a type
-					// without a bridge), so the results do not stay on the stack.
-					LuaAPI.lua_settop(L,oldTop);
-				}
-				return returnValues.ToArray();
+				// Also when a conversion throws (Lua's integer rule, a type
+				// without a bridge), so the results do not stay on the stack.
+				LuaAPI.lua_settop(L,errFunc-1);
 			}
+			return returnValues;
 		}
 
         public delegate void PushCSObject(RealStatePtr L, object obj);

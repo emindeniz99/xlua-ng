@@ -196,7 +196,7 @@ namespace XLua
         }
 #endif
 
-        const int LIB_VERSION_EXPECT = 113;
+        const int LIB_VERSION_EXPECT = 114;
         const int CORE_VERSION_EXPECT = 6;
         const int XLUA_ERRCONFIG = 23;
 
@@ -390,12 +390,14 @@ namespace XLua
 
                 Binding.BindingRegistry.ApplyTo(this, translator);
 
-                if (initers != null)
+                Action<LuaEnv, ObjectTranslator>[] added;
+                lock (initers)
                 {
-                    for (int i = 0; i < initers.Count; i++)
-                    {
-                        initers[i](this, translator);
-                    }
+                    added = initers.ToArray();
+                }
+                foreach (var initer in added)
+                {
+                    initer(this, translator);
                 }
 
                 translator.CreateArrayMetatable(rawL);
@@ -808,15 +810,14 @@ namespace XLua
             }
         }
 
-        private static List<Action<LuaEnv, ObjectTranslator>> initers = null;
+        private static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
 
         public static void AddIniter(Action<LuaEnv, ObjectTranslator> initer)
         {
-            if (initers == null)
+            lock (initers)
             {
-                initers = new List<Action<LuaEnv, ObjectTranslator>>();
+                initers.Add(initer);
             }
-            initers.Add(initer);
         }
 
         public LuaTable Global
@@ -911,8 +912,7 @@ namespace XLua
 
                     if (LuaAPI.lua_pcall(_L, 0, -1, errFunc) == 0)
                     {
-                        LuaAPI.lua_remove(_L, errFunc);
-                        return translator.popValues(_L, oldTop);
+                        return translator.popValues(_L, errFunc);
                     }
                     else
                         ThrowExceptionFromError(oldTop);
@@ -1011,8 +1011,7 @@ namespace XLua
                     }
                     if (LuaAPI.lua_pcall(_L, args.Length, -1, errFunc) == 0)
                     {
-                        LuaAPI.lua_remove(_L, errFunc);
-                        return translator.popValues(_L, oldTop);
+                        return translator.popValues(_L, errFunc);
                     }
                 }
                 ThrowExceptionFromError(oldTop);

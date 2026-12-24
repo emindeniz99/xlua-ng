@@ -682,6 +682,57 @@ function CMyTestCaseLuaCallCSCoverage.CaseTypeOpsFollowRegistrations(self)
     CS.Coverage.CSharpApi.TypeOpsFollowRegistrations()
 end
 
+-- Four threads with a LuaEnv each, which share nothing.
+function CMyTestCaseLuaCallCSCoverage.CaseEnvPerThread(self)
+    ASSERT_EQ(CS.Coverage.CSharpApi.EnvPerThread(4, 3, 700), "")
+end
+
+-- A __gc that passes strings to C# runs while C# passes one to Lua: LuaJIT
+-- collects before it copies the bytes of a string it is given.
+function CMyTestCaseLuaCallCSCoverage.CaseStringsAndFinalizers(self)
+    ASSERT_EQ(CS.Coverage.CSharpApi.StringsAndFinalizers(), "")
+end
+
+-- Numbers and booleans cross to native code together: the same values, errors
+-- and stack as one by one, from C# and from Lua.
+function CMyTestCaseLuaCallCSCoverage.CaseScalarCalls(self)
+    CS.Coverage.CSharpApi.ScalarCalls()
+
+    local T = CS.Coverage.ScalarTarget
+    local o = T()
+    ASSERT_EQ(o:Mix(1, 2.5, true), "1|2.5|True")
+    ASSERT_EQ(o:Mix(3.0, "0.5", nil), "3|0.5|False")
+    ASSERT_EQ(o:Mix(), "0|0|False")
+    ASSERT_EQ(o:Mix("7", {}, 0), "7|0|True")
+    ASSERT_EQ(o:One(7), "7")
+    ASSERT_EQ(o:Four(1, 2, 3, 4), "1|2|3|4")
+    ASSERT_EQ(T.Sum(2^40, 0.5, 65), "1099511627776|0.5|65")
+    o.Rate = 0.25
+    ASSERT_EQ(o.Rate, 0.25)
+    o.Rate = nil
+    ASSERT_EQ(o.Rate, 0.0)
+    o.On = 1
+    ASSERT_EQ(o.On, true)
+    o.Tiny = -5
+    ASSERT_EQ(o.Tiny, -5)
+    o.Big = 12
+    ASSERT_EQ(tostring(o.Big), "12")
+
+    local function raises(text, f, ...)
+        local ok, e = pcall(f, ...)
+        ASSERT_EQ(ok, false)
+        ASSERT_TRUE(string.find(tostring(e), text, 1, true) ~= nil)
+    end
+    local no = "(number has no integer representation)"
+    raises("bad argument #1 to 'Mix' " .. no, function() local r = o:Mix(1.5, 2, true) return r end)
+    raises("bad argument #3 to 'Sum' " .. no, function() local r = T.Sum(1, 2, 0/0) return r end)
+    raises("number has no integer representation", function() o.Tiny = 0.5 end)
+    -- The error of self comes before the one of an argument.
+    ASSERT_EQ(pcall(o.Mix, CS.System.Object(), 1.5, 2, true), false)
+    ASSERT_EQ(pcall(o.Mix, nil, 1, 2, true), false)
+    ASSERT_EQ(pcall(o.Mix, 5, 1, 2, true), false)
+end
+
 function CMyTestCaseLuaCallCSCoverage.CaseLuaFunctionApi(self)
     CS.Coverage.CSharpApi.LuaFunctionApi()
 end

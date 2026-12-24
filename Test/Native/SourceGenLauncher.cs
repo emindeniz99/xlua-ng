@@ -246,9 +246,7 @@ static class SourceGenLauncher
 
     // Strings through the generated wrappers allocate only the string C#
     // gets: a push into Lua nothing, a read from Lua the new string. Short
-    // strings go through a buffer that the bridge keeps, shared without
-    // THREAD_SAFE and HOTFIX_ENABLE and one per thread with them (a new
-    // array per string before 2026-10-28).
+    // strings go to Lua from the stack.
     static void StringAllocations(LuaEnv env)
     {
         var counter = typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread", Type.EmptyTypes);
@@ -281,11 +279,10 @@ static class SourceGenLauncher
             + " for " + n + " reads (the strings take " + strings + ")");
     }
 
-    // Strings pushed and read on several threads, an env each, which run at
-    // the same time under THREAD_SAFE and HOTFIX_ENABLE (one after another
-    // without them): each thread's strings must come back unchanged while the
-    // others encode and decode theirs. Short ASCII, non-ASCII and strings
-    // longer than the bridge's 256-byte buffer.
+    // Strings pushed and read on several threads, an env each, at the same
+    // time: each thread's strings must come back unchanged while the others
+    // encode and decode theirs. Short ASCII, non-ASCII and strings longer than
+    // the 256 bytes that go to Lua from the stack.
     static void StringThreads(int threads, int iterations)
     {
         var results = new string[threads];
@@ -327,29 +324,16 @@ static class SourceGenLauncher
             workers[i].IsBackground = true;
         }
         string hung = "";
-#if THREAD_SAFE || HOTFIX_ENABLE
         for (int i = 0; i < threads; i++) workers[i].Start();
         go.Set();
         for (int i = 0; i < threads; i++)
         {
             if (!workers[i].Join(60000)) hung += "thread " + i + " did not finish in 60 s; ";
         }
-#else
-        go.Set();
-        for (int i = 0; i < threads; i++)
-        {
-            workers[i].Start();
-            if (!workers[i].Join(60000)) hung += "thread " + i + " did not finish in 60 s; ";
-        }
-#endif
         string failed = string.Join("", results) + hung;
         Check(failed == "", "strings on " + threads + " threads: " + failed);
         Console.WriteLine("XLUA_SOURCE_GEN_STRING_THREADS: " + threads + " threads, " + iterations + " strings each"
-#if THREAD_SAFE || HOTFIX_ENABLE
             + ", at the same time");
-#else
-            + ", one thread after another");
-#endif
     }
 
     // Sets the init-only property twice from Lua, in a LuaEnv of its own.

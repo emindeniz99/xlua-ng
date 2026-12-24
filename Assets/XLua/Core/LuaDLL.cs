@@ -213,32 +213,6 @@ namespace XLua.LuaDLL
 #endif
 #endif
 
-#if !XLUA_CORE_ONLY
-    internal static class CoreGlobals
-    {
-#if !THREAD_SAFE && !HOTFIX_ENABLE
-        // The UTF-8 buffer of short strings that lua_tostring decodes and the
-        // bridge's lua_pushstring encodes (one thread at a time).
-        internal static byte[] strBuff = new byte[256];
-#else
-        // THREAD_SAFE and HOTFIX_ENABLE call Lua from several threads, so each
-        // thread gets a buffer of its own: no lock, and no new array for every
-        // short string. A field initializer would run on the first thread only.
-        [ThreadStatic] static byte[] threadStrBuff;
-
-        internal static byte[] ThreadStrBuff()
-        {
-            return threadStrBuff ?? (threadStrBuff = new byte[256]);
-        }
-
-        internal static void SetThreadStrBuff(byte[] buffer)
-        {
-            threadStrBuff = buffer;
-        }
-#endif
-    }
-#endif
-
     public partial class Lua
 	{
         // XLUA_ANDROID_SOURCE_PLUGIN: the Lua and xLua C sources are under Assets/Plugins/Android and
@@ -469,22 +443,13 @@ namespace XLua.LuaDLL
         // U+FFFD instead of throwing, and embedded NULs are kept.
         // Marshal.PtrToStringAnsi threw ArgumentException for invalid UTF-8
         // in Unity's Mono (https://github.com/Tencent/xLua/issues/1203).
-        static string DecodeLuaString(IntPtr str, int len)
+        static unsafe string DecodeLuaString(IntPtr str, int len)
         {
             if (len == 0)
             {
                 return string.Empty;
             }
-#if !THREAD_SAFE && !HOTFIX_ENABLE
-            // Short strings reuse the buffer that lua_pushstring encodes into.
-            byte[] buffer = len <= CoreGlobals.strBuff.Length ? CoreGlobals.strBuff : new byte[len];
-#else
-            // Short strings reuse this thread's buffer.
-            byte[] buffer = CoreGlobals.ThreadStrBuff();
-            if (len > buffer.Length) buffer = new byte[len];
-#endif
-            Marshal.Copy(str, buffer, 0, len);
-            return Encoding.UTF8.GetString(buffer, 0, len);
+            return Encoding.UTF8.GetString((byte*)str, len);
         }
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
