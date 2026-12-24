@@ -574,10 +574,6 @@ namespace XLua
             {
                 throw new InvalidOperationException("interface expected, but got " + to_be_impl);
             }
-            lock (emitLock)
-            {
-                AllowAccessTo(to_be_impl);
-            }
 
             // A bridge cannot implement a generic method: Lua has no type
             // arguments to call it with. The source generator gives such an
@@ -609,6 +605,7 @@ namespace XLua
                 Type impl;
                 if (!interfaceImpls.TryGetValue(to_be_impl, out impl))
                 {
+                    AllowAccessTo(to_be_impl);
                     impl = emitInterfaceImpl(to_be_impl);
                     interfaceImpls.Add(to_be_impl, impl);
                 }
