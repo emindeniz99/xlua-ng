@@ -1048,6 +1048,50 @@ namespace XLua.SourceGenerator
             set.Packed.RemoveAll(s => !reach.Contains(s.Clr));
         }
 
+        static readonly Dictionary<SpecialType, string> FieldKinds = new Dictionary<SpecialType, string>
+        {
+            { SpecialType.System_SByte, "i1" }, { SpecialType.System_Byte, "u1" }, { SpecialType.System_Int16, "i2" },
+            { SpecialType.System_UInt16, "u2" }, { SpecialType.System_Char, "u2" }, { SpecialType.System_Int32, "i4" },
+            { SpecialType.System_UInt32, "u4" }, { SpecialType.System_Int64, "i8" }, { SpecialType.System_UInt64, "u8" },
+            { SpecialType.System_Single, "f4" }, { SpecialType.System_Double, "f8" }, { SpecialType.System_Boolean, "b1" },
+        };
+
+        // The fields of a packed struct that xlua.c reads and writes itself
+        // (BindingApi.StructFields), at the offsets of PackSource. A property is
+        // read there only when it is Unity's: a game's own can compute, or be
+        // hotfixed. With a packed property nothing is written there, since C# packs
+        // all values again after a write, and the property may depend on the field.
+        static void NativeFields(Writer w, INamedTypeSymbol type, Compilation c)
+        {
+            var s = StructsOf(c).PushedType(type);
+            if (s == null || s.IsEnum || s.Bytes || s.Flag == 1 || s.Size <= 0) return;
+            string space = type.ContainingNamespace == null ? "" : type.ContainingNamespace.ToDisplayString();
+            bool unity = space == "UnityEngine" || space.StartsWith("UnityEngine.");
+            bool written = s.Fields.All(f => f.IsField);
+            // The probe cannot tell two bools apart.
+            bool bools = s.Fields.Count(f => f.Type.SpecialType == SpecialType.System_Boolean) == 1;
+            var list = new StringBuilder();
+            var values = new List<string>();
+            int offset = 0;
+            foreach (var f in s.Fields)
+            {
+                string kind;
+                bool isBool = f.Type.SpecialType == SpecialType.System_Boolean;
+                if (FieldKinds.TryGetValue(f.Type.SpecialType, out kind) && (f.IsField || unity) && (bools || !isBool)
+                    && f.Name.All(ch => ch < 128) && values.Count < 100)
+                {
+                    list.Append(kind).Append(offset).Append(written ? ' ' : '-').Append(f.Name).Append(';');
+                    values.Add("probe." + Escape(f.Name) + " = " + (isBool ? "true" : "(" + Names.Cs(f.Type) + ")" + (values.Count + 2)) + ";");
+                }
+                offset += f.Size;
+            }
+            if (values.Count == 0) return;
+            w.Line("var probe = default(" + Names.Cs(type) + ");");
+            foreach (var v in values) w.Line(v);
+            w.Line("PackUnpack.Pack(" + LuaAPI + ".xlua_struct_probe(L, " + s.Size + "), 0, probe);");
+            w.Line(Api + ".StructFields(L, " + Names.Literal(list.ToString()) + ");");
+        }
+
         static string Offset(int offset)
         {
             return offset == 0 ? "offset" : "offset + " + offset;

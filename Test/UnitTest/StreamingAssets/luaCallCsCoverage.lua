@@ -2346,6 +2346,75 @@ function CMyTestCaseLuaCallCSCoverage.CaseDelegateCalls(self)
     end
 end
 
+-- The fields of a packed struct, which xlua.c reads and writes, are those of a
+-- class with the same fields, which C# does: values, conversions and errors.
+function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)
+    local C = CS.Coverage
+    local names = { "I1", "U1", "I2", "U2", "Ch", "I4", "U4", "I8", "U8", "F4", "F8", "B1" }
+    local values = { 0, 1, -1, 2, 127, 128, -128, -129, 255, 256, 32767, 32768, -32769, 65535, 65536,
+        2147483647, 2147483648, -2147483648, -2147483649, 4294967295, 4294967296, 1.5, 3.0, 1e300, 0/0, 1/0, 2^53,
+        true, false, "12", "x", {}, print }
+    if math.type then values[#values + 1] = math.maxinteger values[#values + 1] = math.mininteger end
+    local struct, class = C.FieldKinds(), C.FieldKindsClass()
+    local function same(a, b) return tostring(a) == tostring(b) and type(a) == type(b) and (not math.type or math.type(a) == math.type(b)) end
+    for _, name in ipairs(names) do
+        ASSERT_EQ(same(struct[name], class[name]) or name, true)
+        for i = 1, #values + 1 do -- the last is nil
+            local a = pcall(function() struct[name] = values[i] end)
+            local b = pcall(function() class[name] = values[i] end)
+            local good = a == b and same(struct[name], class[name])
+            ASSERT_EQ(good or name .. " = " .. tostring(values[i]) .. ": " .. tostring(struct[name]) .. " " .. tostring(class[name]), true)
+        end
+        for _, other in ipairs(names) do
+            ASSERT_EQ(same(struct[other], class[other]) or name .. " changes " .. other, true)
+        end
+    end
+    struct = C.FieldKinds()
+    struct.I4 = 7
+    struct.F4 = 2.5
+    struct.B1 = true
+    struct.At = C.PackedPoint(3, 4)
+    ASSERT_EQ(struct.At.Y, 4)
+    ASSERT_EQ(struct.I4, 7)
+    ASSERT_EQ(struct.Sum, 9.5)
+    ASSERT_EQ(C.FieldCalls.Read(struct), "7,0,2.5,True")
+    ASSERT_EQ(C.FieldCalls.Kinds.B1, true)
+    ASSERT_EQ(pcall(function() return struct.Nothing.x end), false)
+    ASSERT_EQ(pcall(function() struct.Nothing = 1 end), false)
+
+    local shared = C.SharedFields()
+    shared.Whole = 0x01020304
+    ASSERT_EQ(shared.Low, 4)
+    shared.Low = 9
+    ASSERT_EQ(shared.Whole, 0x01020309)
+
+    local p = C.WithProperty()
+    p.Level = 50
+    p.Plain = 3
+    ASSERT_EQ(p.Level, 10)
+    ASSERT_EQ(C.FieldCalls.ReadLevel(p), 1003)
+
+    -- A getter must not take another type's userdata for the struct.
+    local index = debug.getmetatable(struct).__index
+    ASSERT_EQ(index(struct, "I4"), 7)
+    ASSERT_EQ(pcall(index, p, "I4"), false)
+    ASSERT_EQ(pcall(index, class, "I4"), false)
+    ASSERT_EQ(pcall(index, io and io.stdout or {}, "I4"), false)
+    ASSERT_EQ(pcall(index, 5, "I4"), false)
+
+    -- With the source generator the getter is xlua.c's own, no C# function.
+    local _, getters = debug.getupvalue(index, 2)
+    local direct = type(getters) == "table" and type(rawget(getters, "I4")) == "userdata"
+    ASSERT_EQ(direct, C.FieldCalls.SourceGenerated())
+    if direct then
+        ASSERT_EQ(type(rawget(getters, "At")), "function")
+        local _, plain = debug.getupvalue(debug.getmetatable(p).__index, 2)
+        ASSERT_EQ(type(rawget(plain, "Level")), "function")
+        local _, both = debug.getupvalue(debug.getmetatable(shared).__index, 2)
+        ASSERT_EQ(type(rawget(both, "Low")), "function")
+    end
+end
+
 -- A struct with private fields and without references: Lua gets a copy of its bytes.
 function CMyTestCaseLuaCallCSCoverage.CaseStructAsBytes(self)
     local C = CS.Coverage.RayHits

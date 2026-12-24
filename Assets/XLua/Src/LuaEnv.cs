@@ -196,7 +196,7 @@ namespace XLua
         }
 #endif
 
-        const int LIB_VERSION_EXPECT = 115;
+        const int LIB_VERSION_EXPECT = 116;
         const int CORE_VERSION_EXPECT = 6;
         const int XLUA_ERRCONFIG = 23;
 

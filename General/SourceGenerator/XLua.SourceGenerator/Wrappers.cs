@@ -1279,6 +1279,7 @@ namespace XLua.SourceGenerator
             foreach (var s in info.Setters.Where(s => !s.IsStatic))
                 w.Line(Utils + ".RegisterFunc(L, " + Utils + ".SETTER_IDX, " + Names.Literal(s.Name) + ", " + Member(w, "_s_set_" + s.Name) + ");");
             foreach (var l in info.Lazy.Where(l => !l.IsStatic)) LazyRegistration(w, l);
+            NativeFields(w, type, c);
             w.Line(Utils + ".EndObjectRegister(type, L, translator, " + (hasIndexer ? Member(w, "__CSIndexer") : "null") + ", " + (hasNewIndexer ? Member(w, "__NewIndexer") : "null") + ", null, null, null);");
             w.Line();
             w.Line(Utils + ".BeginClassRegister(type, L, " + Member(w, "__CreateInstance") + ", " + clsFields + ", " + clsGetters + ", " + clsSetters + ");");

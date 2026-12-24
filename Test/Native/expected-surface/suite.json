@@ -563,6 +563,137 @@
    "fallback": []
   },
   {
+   "type": "Coverage.FieldCalls",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "ReadLevel",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::ReadLevel(Coverage.WithProperty)"
+     ]
+    },
+    {
+     "name": "Read",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::Read(Coverage.FieldKinds)"
+     ]
+    },
+    {
+     "name": "SourceGenerated",
+     "static": true,
+     "overloads": [
+      "Coverage.FieldCalls::SourceGenerated()"
+     ]
+    }
+   ],
+   "getters": [
+    "Kinds static"
+   ],
+   "setters": [
+    "Kinds static"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.FieldKinds",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "At",
+    "B1",
+    "Ch",
+    "Dec",
+    "F4",
+    "F8",
+    "I1",
+    "I2",
+    "I4",
+    "I8",
+    "Sum",
+    "U1",
+    "U2",
+    "U4",
+    "U8"
+   ],
+   "setters": [
+    "At",
+    "B1",
+    "Ch",
+    "Dec",
+    "F4",
+    "F8",
+    "I1",
+    "I2",
+    "I4",
+    "I8",
+    "U1",
+    "U2",
+    "U4",
+    "U8"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.FieldKindsClass",
+   "kind": "class",
+   "constructors": [
+    "Coverage.FieldKindsClass::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "At",
+    "B1",
+    "Ch",
+    "Dec",
+    "F4",
+    "F8",
+    "I1",
+    "I2",
+    "I4",
+    "I8",
+    "U1",
+    "U2",
+    "U4",
+    "U8"
+   ],
+   "setters": [
+    "At",
+    "B1",
+    "Ch",
+    "Dec",
+    "F4",
+    "F8",
+    "I1",
+    "I2",
+    "I4",
+    "I8",
+    "U1",
+    "U2",
+    "U4",
+    "U8"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.Filtered",
    "kind": "class",
    "constructors": [
@@ -2774,6 +2905,26 @@
    "fallback": []
   },
   {
+   "type": "Coverage.SharedFields",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "Low",
+    "Whole"
+   ],
+   "setters": [
+    "Low",
+    "Whole"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.ShortStrings",
    "kind": "class",
    "constructors": [],
@@ -2959,6 +3110,26 @@
    ],
    "setters": [
     "N"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.WithProperty",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "Level",
+    "Plain"
+   ],
+   "setters": [
+    "Level",
+    "Plain"
    ],
    "operators": [],
    "indexers": [],
@@ -7628,6 +7799,30 @@
  ],
  "structs": [
   {
+   "type": "Coverage.FieldKinds",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 69,
+   "fields": [
+    "I1 System.SByte",
+    "U1 System.Byte",
+    "I2 System.Int16",
+    "U2 System.UInt16",
+    "Ch System.Char",
+    "At Coverage.PackedPoint",
+    "I4 System.Int32",
+    "U4 System.UInt32",
+    "I8 System.Int64",
+    "U8 System.UInt64",
+    "F4 System.Single",
+    "F8 System.Double",
+    "B1 System.Boolean",
+    "Dec System.Decimal"
+   ],
+   "groups": []
+  },
+  {
    "type": "Coverage.LifetimeTypes.GeneratedNode",
    "kind": "table",
    "pushed": false,
@@ -7717,6 +7912,18 @@
    "groups": []
   },
   {
+   "type": "Coverage.SharedFields",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 5,
+   "fields": [
+    "Whole System.Int32",
+    "Low System.Byte"
+   ],
+   "groups": []
+  },
+  {
    "type": "Coverage.TableFields",
    "kind": "table",
    "pushed": false,
@@ -7728,6 +7935,18 @@
     "Inherited System.Int32",
     "Hidden System.Int32",
     "Twice System.Int32"
+   ],
+   "groups": []
+  },
+  {
+   "type": "Coverage.WithProperty",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 8,
+   "fields": [
+    "Plain System.Int32",
+    "Level System.Int32 property"
    ],
    "groups": []
   },
@@ -8037,12 +8256,15 @@
   }
  ],
  "packUnpack": [
+  "Coverage.FieldKinds root",
   "Coverage.MultiListedPair root",
   "Coverage.MultiListedVec root",
   "Coverage.OtherHit root",
   "Coverage.PackedPoint root",
   "Coverage.PropertyPoint root",
   "Coverage.RayHit root",
+  "Coverage.SharedFields root",
+  "Coverage.WithProperty root",
   "Gen2FloatStruct root",
   "Gen3FloatStruct root",
   "Gen4FloatStruct root",
