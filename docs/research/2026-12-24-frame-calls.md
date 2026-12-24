@@ -51,6 +51,11 @@ Other calls that games make, not in those parts:
 | `Vector3.Distance(a, b)` | 155 | 45 |
 | `Vector3.Dot(a, b)` | 147 | 43 |
 
+Later the same day each new vector of these operations became 12 to 16 ns
+slower (`a - b` 117 in place of 104, the least of six runs with either library in
+turn): the result's metatable is looked up each time, since a script can replace
+it with `xlua.setmetatable`. The tables have the times before that.
+
 ## What was made faster
 
 1. **Vector maths.** `xlua_struct_maths` calculates `+ - * / == -v`, `new`,
