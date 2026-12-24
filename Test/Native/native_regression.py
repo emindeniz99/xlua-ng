@@ -1114,6 +1114,15 @@ def check_struct_field_kinds(state):
         lib.xlua_rawgeti(state, REGISTRY, meta)
         lib.lua_setmetatable(state, -2)
         lib.lua_setglobal(state, name)
+    # Lua 5.4 and 5.5 put the data of a userdata with a user value elsewhere in its block.
+    if hasattr(lib, "lua_newuserdatauv"):
+        address = push_userdata(state, 8 + size, user_values=1)
+        C.memset(address, 0, 8 + size)
+        C.c_int.from_address(address).value = -1
+        C.c_uint.from_address(address + 4).value = size
+        lib.xlua_rawgeti(state, REGISTRY, meta)
+        lib.lua_setmetatable(state, -2)
+        lib.lua_setglobal(state, b"uservalue")
     # In a getter table only a descriptor is one, whatever the size of the userdata.
     for name, block in [(b"small", 4), (b"large", 64)]:
         C.memset(push_userdata(state, block), 0, block)
@@ -1155,6 +1164,10 @@ for name, values in pairs(good) do
         refused(write, real, name, nil)
     end
 end
+if uservalue then
+    write(uservalue, "i4", 5)
+    assert(read(uservalue, "i4") == 5 and read(uservalue, "u4") == 0 and read(uservalue, "u2") == 0)
+end
 for _, wrong in ipairs({object, liar, roomy}) do
     refused(read, wrong, "i4")
     refused(write, wrong, "i4", 1)
@@ -1169,7 +1182,7 @@ for _, other in ipairs({small, large}) do
     local ok, message = pcall(read, real, "odd")
     assert(not ok and message:find("attempt to call a userdata value"), message)
 end
-real, object, liar, roomy, small, large, read, write, getters, setters, luajit = nil
+real, object, liar, roomy, uservalue, small, large, read, write, getters, setters, luajit = nil
 """)
     lib.lua_settop(state, 0)
 
