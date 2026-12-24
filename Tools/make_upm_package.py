@@ -426,10 +426,11 @@ these two are left out when the project defines `XLUA_CORE_ONLY`. Bindings come 
 `Runtime/Analyzers/XLua.SourceGenerator.dll`, which runs while Unity compiles the assemblies that reference `XLua`;
 without it every type is bound through reflection.
 
-Install it with Window > Package Manager > "+" > "Add package from tarball"
-(or "from disk" for the folder), with "Add package from git URL" and
-`{repository}.git#upm` once the `upm` branch is published, or with an entry in
-`Packages/manifest.json`. Remove an `Assets/XLua` and the xLua plugins in
+To install it, put this folder into `Packages` of your project as
+`Packages/{name}`; Unity finds it there by itself. "Add package from git URL"
+with `{repository}.git#upm` works once the `upm` branch is published. A tarball
+("Add package from tarball") works up to Unity 6.6: the package has no
+signature, and Unity 6.7 blocks such tarballs by default. Remove an `Assets/XLua` and the xLua plugins in
 `Assets/Plugins` first: the package keeps their GUIDs, and two copies
 conflict.
 
