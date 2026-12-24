@@ -942,7 +942,9 @@ namespace XLua
                     }
                 }
                 LuaAPI.lua_pushstring(L, string.Format(
-                    "\n\tno such file '{0}' in CustomLoaders!", filename));
+                    "\n\tno such file '{0}' in CustomLoaders!", filename)
+                    + (filename != null && filename.EndsWith(".lua", StringComparison.Ordinal)
+                        ? " (a '.' in the name is a folder: leave out the extension, require '" + filename.Substring(0, filename.Length - 4) + "')" : ""));
                 return 1;
             }
             catch (System.Exception e)

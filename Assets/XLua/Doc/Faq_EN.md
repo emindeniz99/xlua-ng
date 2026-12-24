@@ -14,6 +14,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `attempt to index a nil value (field 'X')` | The value before the next `.` is nil: a misspelt member or enum value, or an object that is null. |
 | `c# exception:System.NullReferenceException: ... call an instance method with ':'` | Write `obj:M(1)`, not `obj.M(1)`. Without that hint, the C# method itself threw; the stack trace after it says where. |
 | `invalid arguments to T.M! got (string)` | No overload takes these arguments; compare the types in the list with the C# signatures. |
+| `typeof needs a C# type ... and got nil` | Write `typeof(CS.UnityEngine.GameObject)`: C# types are reached through `CS`, and the name after it must be right. |
 | `cannot set X, no such field` | The class has no public field or settable property `X`. An event is not assigned: call it (next row). |
 | `#3 need System.Action!` | Events are called: `obj:Changed('+', handler)` adds a handler and `obj:Changed('-', handler)` removes it. |
 | `can not assign nil to int: the table has no value for 'hp'` | `Get<int>` found nothing: check the name and that the script ran, or ask `ContainsKey("hp")` first. |

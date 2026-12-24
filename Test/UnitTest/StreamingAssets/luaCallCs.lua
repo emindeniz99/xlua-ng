@@ -3515,6 +3515,9 @@ function CMyTestCaseLuaCallCS.CaseLuaTableInPath(self)
 	end
 	ASSERT_EQ(t.a.missing, nil)
 	ASSERT_EQ(t.nothing, nil)
+	-- The line and the class; LuaJIT's metatables have no __name.
+	if not jit then raises("cannot set NoSuchField, no such field: LuaTestObj has no public field", function() obj.NoSuchField = 1 end) end
+	ASSERT_TRUE(select(2, pcall(function() obj.NoSuchField = 1 end)):find("luaCallCs", 1, true) ~= nil)
 end
 
 -- LuaFunction.SetEnv sets the function's _ENV. On Lua 5.3+ it used to set
