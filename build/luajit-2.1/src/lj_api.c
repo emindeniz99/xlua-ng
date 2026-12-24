@@ -26,6 +26,11 @@
 #include "lj_strscan.h"
 #include "lj_strfmt.h"
 
+/* xlua-ng: checked where C calls Lua, which takes C stack (build/xlua_core.c). */
+LJ_DATADEF void (*xlua_cstack_check)(lua_State *L, void *resumed) = NULL;
+#define lj_vm_call(L, base, nres1) \
+  ((xlua_cstack_check ? xlua_cstack_check(L, NULL) : (void)0), lj_vm_call(L, base, nres1))
+
 /* -- Common helper functions --------------------------------------------- */
 
 #define lj_checkapi_slot(idx) \

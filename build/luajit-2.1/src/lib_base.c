@@ -605,6 +605,8 @@ LJLIB_CF(coroutine_create)
   lua_State *L1;
   if (!(L->base < L->top && tvisfunc(L->base)))
     lj_err_argt(L, 1, LUA_TFUNCTION);
+  if (xlua_cstack_check)  /* xlua-ng */
+    xlua_cstack_check(L, cframe_raw(mainthread(G(L))->cframe));
   L1 = lua_newthread(L);
   setfuncV(L, L1->top++, funcV(L->base));
   return 1;

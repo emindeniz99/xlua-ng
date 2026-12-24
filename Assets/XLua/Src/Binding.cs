@@ -779,10 +779,10 @@ namespace XLua.Binding
 #if XLUA_NO_REFLECTION
                 UnityEngine.Debug.LogWarning("xLua: no generated bindings are registered, and this build does not reach C# through "
                     + "reflection (XLUA_NO_REFLECTION, part of XLUA_PRESET_MINIMAL): Lua cannot use any C# type's members. Check that "
-                    + "the xLua source generator ran (warning CS9057, or CS8032 on Unity 2021.3, means that the compiler is older than it needs), or define XLUA_REFLECTION");
+                    + "the xLua source generator ran (warning CS9057 means that the compiler is older than it needs, warning CS8032 that it did not load, for this or another reason: read the full warning), or define XLUA_REFLECTION");
 #else
                 UnityEngine.Debug.LogWarning("xLua: no generated bindings are registered; C# types are bound through reflection. "
-                    + "Generate code, or check that the xLua source generator ran (warning CS9057, or CS8032 on Unity 2021.3, means that the compiler is older than it needs)");
+                    + "Generate code, or check that the xLua source generator ran (warning CS9057 means that the compiler is older than it needs, warning CS8032 that it did not load, for this or another reason: read the full warning)");
 #endif
             }
 #endif

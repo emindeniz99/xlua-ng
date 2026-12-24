@@ -749,7 +749,44 @@ namespace XLua
             {
                 throw new InvalidCastException("the length of the table is negative or too large for a list or an array");
             }
+            if (len > LongTable && !hasEntries(L, idx, (int)len))
+            {
+                throw new InvalidCastException("the length of the table, " + len + ", is far larger than the number of its entries");
+            }
             return len;
+        }
+
+        const int LongTable = 65536;
+
+        // Whether a table has enough entries for its length: at least half of what is
+        // beyond LongTable. A __len that returns 2 billion, or # of a table with
+        // t[1], t[2], t[4], t[8] and so on, made C# allocate that many elements
+        // until the process died. Only a table with a hole at one of 32 random
+        // places is counted, so that a long list pays nothing.
+        static bool hasEntries(RealStatePtr L, int idx, int len)
+        {
+            idx = idx > 0 ? idx : LuaAPI.lua_gettop(L) + idx + 1;
+            if (!LuaAPI.lua_checkstack(L, 2))
+            {
+                throw new Exception("stack overflow in the length of a table");
+            }
+            var random = new Random();
+            bool hole = false;
+            for (int i = 0; i < 32 && !hole; i++)
+            {
+                LuaAPI.xlua_rawgeti(L, idx, 1 + random.Next(len));
+                hole = LuaAPI.lua_isnil(L, -1);
+                LuaAPI.lua_pop(L, 1);
+            }
+            int missing = hole ? (len - LongTable + 1) / 2 : 0;
+            LuaAPI.lua_pushnil(L);
+            while (missing > 0 && LuaAPI.lua_next(L, idx) != 0)
+            {
+                LuaAPI.lua_pop(L, 1);
+                missing--;
+            }
+            if (missing <= 0) LuaAPI.lua_pop(L, 1); // the key; the last lua_next took it
+            return missing <= 0;
         }
 
         // The classes and structs a conversion is inside of, by reflection and by

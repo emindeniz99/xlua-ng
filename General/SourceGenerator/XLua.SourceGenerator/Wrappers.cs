@@ -28,6 +28,7 @@ namespace XLua.SourceGenerator
         public string Fallbacks = "";   // "member: reason" lines of members left to reflection, for XLSG004
         public string LinkXml = "";     // "assembly|type|element|name" lines: members reached by reflection (LinkXml.cs)
         public string ObfuzLines = "";  // the same lines for the obfuz rules (ObfuzRules.cs), and enums read by name
+        public string Pragmas = "";     // the #pragma line for [Experimental] members, or "" (Experimental.cs)
         public string StructUses = "";  // "struct CLR name|member" lines: the structs the bound members pass, the first member each (XLSG014)
 
         public string HintName
@@ -39,7 +40,7 @@ namespace XLua.SourceGenerator
         {
             return o != null && LuaName == o.LuaName && TypeofExpr == o.TypeofExpr && ClassName == o.ClassName && Source == o.Source
                 && Manifest == o.Manifest && Dropped == o.Dropped && Fallbacks == o.Fallbacks && LinkXml == o.LinkXml
-                && ObfuzLines == o.ObfuzLines && StructUses == o.StructUses;
+                && ObfuzLines == o.ObfuzLines && Pragmas == o.Pragmas && StructUses == o.StructUses;
         }
 
         public override bool Equals(object obj)
@@ -71,6 +72,7 @@ namespace XLua.SourceGenerator
         public string NotWrapped = "";         // "type|reason" lines: configured types without a wrapper or bridge (XLSG004)
         public string DelegateBridges = "";    // the members of the Bridges class (Bridges.cs)
         public string DelegatePragmas = "";    // #pragma lines the Bridges file needs
+        public string Pragmas = "";            // the #pragma line for [Experimental] types and members in the files that are not one type's
         public string DelegateRegistration = "";   // b.Delegate(...) statements
         public string DelegateManifest = "[]";     // JSON: the bridges by SignatureKey with their delegate types
         public string InterfaceManifest = "[]";    // JSON: the interface bridges with the members they implement
@@ -94,7 +96,7 @@ namespace XLua.SourceGenerator
             return o != null && Types.Equals(o.Types) && Interfaces.Equals(o.Interfaces) && ExtensionDelegates == o.ExtensionDelegates
                 && ExtensionRegistration == o.ExtensionRegistration && ExtensionManifest == o.ExtensionManifest
                 && BoundElsewhere == o.BoundElsewhere && NotWrapped == o.NotWrapped && DelegateBridges == o.DelegateBridges
-                && DelegatePragmas == o.DelegatePragmas && DelegateRegistration == o.DelegateRegistration
+                && DelegatePragmas == o.DelegatePragmas && Pragmas == o.Pragmas && DelegateRegistration == o.DelegateRegistration
                 && DelegateManifest == o.DelegateManifest && InterfaceManifest == o.InterfaceManifest
                 && StructsSource == o.StructsSource && PackSource == o.PackSource && StructRegistration == o.StructRegistration
                 && StructManifest == o.StructManifest && PackManifest == o.PackManifest && NotPackable == o.NotPackable
@@ -240,6 +242,7 @@ namespace XLua.SourceGenerator
                 Gcm = ctx.Gcm,
                 GcmMismatch = gcmDefined != ctx.Gcm ? (gcmDefined ? "on" : "off") + "|" + (ctx.Gcm ? "with" : "without") : "",
             };
+            ctx.Experimental = new Experimental();
             ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx);
             var callLuaUses = new List<string>();
             CallLuaBridges(set2, compilation, entries, typed, ctx, notWrapped, callLuaUses, ct);
@@ -253,6 +256,14 @@ namespace XLua.SourceGenerator
             TrimStructs(trimmed, string.Concat(set2.Types.Select(t => t.Source)) + string.Concat(set2.Interfaces.Select(t => t.Source))
                 + set2.DelegateBridges, compilation);
             structs = trimmed;
+            foreach (var s in structs.Values.Concat(structs.Tables).Concat(structs.Packed))
+            {
+                ctx.Experimental.Add(s.Type);
+                foreach (var f in s.Type.GetMembers().Where(f => f is IFieldSymbol || f is IPropertySymbol)) ctx.Experimental.Add(f);
+            }
+            foreach (var t in typed.Values) ctx.Experimental.Add(t);
+            ctx.Experimental.Add(models.Concat(set2.Interfaces).Select(m => m.Pragmas));
+            set2.Pragmas = ctx.Experimental.ToString();
             set2.StructsSource = StructsSource(structs, compilation);
             set2.PackSource = PackSource(structs, compilation);
             set2.StructRegistration = StructRegistration(structs);
@@ -516,7 +527,10 @@ namespace XLua.SourceGenerator
                     }
                 }
             }
+            ctx.Experimental = new Experimental();
+            ctx.Experimental.Add(t);
             model = t.TypeKind == TypeKind.Enum ? EnumModel(t, ctx) : ClassModel(t, ctx);
+            model.Pragmas = ctx.Experimental.ToString();
             if (key != null)
             {
                 lock (cacheLock)

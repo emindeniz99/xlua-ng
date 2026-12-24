@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -35,9 +35,11 @@ import ctypes as C
 import math
 import os
 from pathlib import Path
+import platform
 import struct
 import sys
 import tempfile
+import threading
 
 lib = C.CDLL(str(Path(sys.argv[1]).resolve()))
 P = C.c_void_p
@@ -1522,6 +1524,152 @@ def check_luajit_upstream_fixes(state):
         assert(not loadstring("# comment\\nreturn 1"))
         assert(loadstring("# 100\\nreturn debug.getinfo(1, 'l').currentline")() == 100)
     """)
+
+
+def check_nested_c_calls(state):
+    """Endless recursion through functions that C calls: replacement functions of
+    string.gsub, table.sort comparators, metamethods, load's reader, coroutines. Lua 5.x
+    counts nested C calls and stops at 200. LuaJIT counts nothing, and the C stack
+    overflowed (SIGSEGV) in gsub and in coroutines, and on a stack of 1 MB (the main
+    thread on Windows and iOS) in most of the others: cstack_check (build/xlua_core.c)
+    now raises an error before that. The error also has to pass LuaEnv's message handler,
+    and a recursion that ends must still work."""
+    code = """
+        local kinds, depth = {}, 0
+        local function meta(event, f) return setmetatable({}, {[event] = f}) end
+        function kinds.gsub(f) return (("x"):gsub(".", f)) end
+        function kinds.gsub_index(f) return (("x"):gsub(".", meta("__index", f))) end
+        function kinds.sort(f) table.sort({3, 2, 1}, function() f() return false end) end
+        function kinds.sort_lt(f)
+            local lt = {__lt = function() f() return false end}
+            table.sort({setmetatable({}, lt), setmetatable({}, lt)})
+        end
+        function kinds.tostring(f) return (tostring(meta("__tostring", function() f() return "x" end))) end
+        function kinds.load(f)
+            local ok, message = load(function() f() end)
+            if not ok then error(message, 0) end
+        end
+        function kinds.wrap(f) coroutine.wrap(f)() end
+        function kinds.resume(f)
+            local ok, message = coroutine.resume(coroutine.create(f))
+            if not ok then error(message, 0) end
+        end
+        function kinds.wrap_gsub(f) coroutine.wrap(function() return (("x"):gsub(".", f)) end)() end
+        for name, call in pairs(kinds) do
+            local limit
+            local function recurse()
+                depth = depth + 1
+                if not limit or depth < limit then call(recurse) end
+            end
+            limit, depth = 40, 0
+            recurse()
+            assert(depth >= 40, name)
+            for _ = 1, 2 do
+                limit, depth = nil, 0
+                local handler
+                local ok, message = xpcall(recurse, function(m)
+                    handler = ("x"):gsub(".", function() return "called" end)
+                    return m
+                end)
+                assert(not ok and tostring(message):find("stack overflow", 1, true), name .. ": " .. tostring(message))
+                assert(depth > 40, name .. ": " .. depth)
+                assert(handler == "called", name)
+            end
+        end
+    """
+    lib.get_error_func_ref.argtypes = [P]
+
+    def check():
+        reference = lib.get_error_func_ref(state)
+        lib.xlua_rawgeti(state, REGISTRY, reference)
+        assert lib.luaL_loadstring(state, code.encode()) == 0
+        status = lib.lua_pcall(state, 0, 0, -2)
+        failures.extend([lib.lua_tolstring(state, -1, None).decode()] if status else [])
+        lib.lua_settop(state, 0)
+
+    failures = []
+    check()
+    if is_luajit(state):
+        lib.lua_settop(state, 0)
+        before = threading.stack_size(1 << 20)
+        thread = threading.Thread(target=check)
+        thread.start()
+        thread.join()
+        threading.stack_size(before)
+    assert not failures, failures
+
+
+def check_foreign_stack(state):
+    """Lua on a stack that is not the thread's own, as a host with fibers runs it.
+    cstack_check (build/xlua_core.c, LuaJIT) compared the address with the bounds of the
+    thread's stack only: below them, every call from C to Lua raised "C stack overflow".
+    A thread runs on the middle of one mapping and switches (swapcontext) to the part
+    below and the part above, first outside every Lua call, then from a C function that
+    Lua called."""
+    if not sys.platform.startswith("linux") or platform.libc_ver()[0] != "glibc" or struct.calcsize("P") != 8:
+        print("foreign_stack: needs Linux with glibc, 64-bit")
+        return
+    part = 4 << 20
+    libc = C.CDLL(None, use_errno=True)
+    libc.mmap.restype = P
+    libc.mmap.argtypes = [P, C.c_size_t, C.c_int, C.c_int, C.c_int, C.c_long]
+    base = libc.mmap(None, 3 * part, 3, 0x22, -1, 0)  # PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS
+    assert base not in (None, P(-1).value)
+    contexts = C.create_string_buffer(2 * 4096 + 16)  # two ucontext_t, aligned
+    here = P(C.addressof(contexts) + 15 & ~15)
+    there = P(here.value + 4096)
+    makecontext = libc.makecontext
+    makecontext.restype = None
+    entry = C.cast(lib.lua_pcall, P)
+    seen, failures = [], []
+
+    def pcall_on(stack):
+        """lua_pcall(state, 0, 1, 0) on another stack; its result, or the error."""
+        assert libc.getcontext(there) == 0
+        # ucontext_t: flags, link, then stack_t (pointer, flags, size).
+        C.cast(there, C.POINTER(C.c_void_p))[1] = here.value
+        C.cast(there, C.POINTER(C.c_void_p))[2] = stack
+        C.cast(there, C.POINTER(C.c_size_t))[4] = part
+        makecontext(there, entry, 4, P(state), 0, 1, 0)
+        assert libc.swapcontext(here, there) == 0
+        result = lib.lua_tolstring(state, -1, None).decode()
+        lib.lua_settop(state, -2)
+        return result
+
+    code = b"""
+        local wrap = coroutine.wrap(function() return (("x"):gsub(".", function() return "fine" end)) end)
+        return wrap()
+    """
+
+    @CSFunction
+    def switch(_):
+        for stack in (base, base + 2 * part):
+            assert lib.luaL_loadstring(state, code) == 0
+            seen.append(pcall_on(stack))
+        return 0
+
+    @C.CFUNCTYPE(P, P)
+    def thread(_):
+        try:
+            switch(state)
+            lib.lua_pushcclosure(state, switch, 0)
+            lib.lua_setglobal(state, b"switch")
+            run(state, "string.gsub('x', '.', function() switch() end)")
+        except BaseException as e:
+            failures.append(repr(e))
+        return None
+
+    lib.lua_pushcclosure.argtypes = [P, CSFunction, C.c_int]
+    attributes, handle = C.create_string_buffer(64), C.c_ulong()
+    libc.pthread_attr_setstack.argtypes = [P, P, C.c_size_t]
+    libc.pthread_create.argtypes = [P, P, P, P]
+    libc.pthread_join.argtypes = [C.c_ulong, P]
+    assert libc.pthread_attr_init(attributes) == 0
+    assert libc.pthread_attr_setstack(attributes, base + part, part) == 0
+    assert libc.pthread_create(C.byref(handle), attributes, thread, None) == 0
+    assert libc.pthread_join(handle, None) == 0
+    run(state, "switch = nil")
+    assert not failures and seen == ["fine"] * 4, (failures, seen)
 
 
 def check_call_chain(state):
@@ -4645,7 +4793,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine",
+                                    "struct_accessors", "struct_clone", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

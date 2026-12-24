@@ -2966,6 +2966,61 @@ namespace Coverage
         }
     }
 
+    // Threads that read a statistic or call Interrupt while Dispose closes the
+    // state (CaseStatisticsWhileDisposing), each started by a __gc that waits for
+    // it. They find the LuaEnv disposed: they read memory that Dispose was
+    // freeing, and with a lock around the close the __gc waited forever.
+    public static class StatisticsWhileDisposing
+    {
+        static List<string> results;
+        static LuaEnv env;
+
+        static string Try(Func<object> use)
+        {
+            try { return use().ToString(); }
+            catch (ObjectDisposedException) { return "disposed"; }
+        }
+
+        // Runs in a __gc, so inside Dispose.
+        public static void Read()
+        {
+            var uses = new Dictionary<string, Func<object>>
+            {
+                {"MemoryUsed", () => env.MemoryUsed > 0},
+                {"MemoryPeak", () => env.MemoryPeak > 0},
+                {"MemoryLimit", () => env.MemoryLimit},
+                {"InstructionLimit", () => env.InstructionLimit},
+                {"TimeLimit", () => env.TimeLimit.Ticks},
+                {"LastInstructionCount", () => env.LastInstructionCount},
+                {"Interrupt", () => { env.Interrupt(); return "returned"; }},
+            };
+            foreach (var use in uses)
+            {
+                string there = null;
+                var reader = new System.Threading.Thread(() => there = Try(use.Value));
+                reader.Start();
+                if (!reader.Join(10000)) there = "waits for Dispose";
+                results.Add(use.Key + " " + there + ", here " + Try(use.Value));
+            }
+        }
+
+        public static string Check()
+        {
+            results = new List<string>();
+            env = new LuaEnv(new LuaOptions());
+            env.DoString(@"
+                local function gc() CS.Coverage.StatisticsWhileDisposing.Read() end
+                if newproxy then
+                    keep = newproxy(true)
+                    getmetatable(keep).__gc = gc
+                else
+                    keep = setmetatable({}, {__gc = gc})
+                end");
+            env.Dispose();
+            return string.Join(";", results.ToArray());
+        }
+    }
+
     // A path with a NUL character (CaseNulInPath): the message of each call's
     // exception, and what is left on the Lua stack.
     public static class NulInPath

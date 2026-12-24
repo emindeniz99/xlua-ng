@@ -1497,7 +1497,7 @@ namespace XLua
                       + " (XLua > Migrate Configuration to Attributes converts the list), or mark it HotfixFlag.Inline"
                     : localBridgesType == null
                     ? injectAssembly.Name.Name + " has no hotfix bridges from the xLua source generator: is it installed for that"
-                      + " assembly, and did it run (warning CS9057, or CS8032 on Unity 2021.3)?"
+                      + " assembly, and did it run (warning CS9057, or CS8032: read the full text)?"
                     : "its HotfixBridges has no bridge with this signature; build the assembly again with the xLua source generator")
                     + ".");
                 return false;
@@ -1513,9 +1513,10 @@ namespace XLua
             FieldReference fieldReference = null;
             VariableDefinition injection = null;
             bool isIntKey = hotfixType.HasFlag(HotfixFlagInTool.IntKey) && !type.HasGenericParameters && intKeyAvailable;
-            // IntKey through the assembly's own slots: one local holds the slot.
+            // IntKey: one local holds the bridge, which another thread may take
+            // out of the list at any time.
             VariableDefinition slot = null;
-            if (isIntKey && slotGetter != null)
+            if (isIntKey)
             {
                 slot = new VariableDefinition(delegateBridgeType);
                 method.Body.Variables.Add(slot);
@@ -1563,7 +1564,8 @@ namespace XLua
             while (insertPoint != null)
             {
                 Instruction firstInstruction;
-                if (slot != null)
+                Instruction flagJump = null;
+                if (isIntKey && slotGetter != null)
                 {
                     firstInstruction = processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count);
                     processor.InsertBefore(insertPoint, firstInstruction);
@@ -1576,6 +1578,12 @@ namespace XLua
                     firstInstruction = processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count);
                     processor.InsertBefore(insertPoint, firstInstruction);
                     processor.InsertBefore(insertPoint, processor.Create(OpCodes.Call, hotfixFlagGetter));
+                    flagJump = processor.Create(OpCodes.Brfalse, insertPoint);
+                    processor.InsertBefore(insertPoint, flagJump);
+                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count));
+                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Call, delegateBridgeGetter));
+                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Stloc, slot));
+                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Ldloc, slot));
                 }
                 else
                 {
@@ -1591,11 +1599,6 @@ namespace XLua
                 if (slot != null)
                 {
                     processor.InsertBefore(insertPoint, processor.Create(OpCodes.Ldloc, slot));
-                }
-                else if (isIntKey)
-                {
-                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count));
-                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Call, delegateBridgeGetter));
                 }
                 else
                 {
@@ -1654,6 +1657,7 @@ namespace XLua
                 {
                     originToNewTarget[insertPoint] = firstInstruction;
                     noCheck.Add(jmpInstruction);
+                    if (flagJump != null) noCheck.Add(flagJump);
                 }
                 insertPoint = findNextRet(method.Body.Instructions, insertPoint);
             }
@@ -1732,6 +1736,7 @@ namespace XLua
             {
                 Instruction firstInstruction;
                 Instruction jmpInstruction;
+                Instruction flagJump = null;
                 if (isIntKey && slotGetter != null)
                 {
                     firstInstruction = processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count);
@@ -1747,11 +1752,15 @@ namespace XLua
                     firstInstruction = processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count);
                     processor.InsertBefore(insertPoint, firstInstruction);
                     processor.InsertBefore(insertPoint, processor.Create(OpCodes.Call, hotfixFlagGetter));
-                    jmpInstruction = processor.Create(OpCodes.Brfalse, insertPoint);
-                    processor.InsertBefore(insertPoint, jmpInstruction);
+                    flagJump = processor.Create(OpCodes.Brfalse, insertPoint);
+                    processor.InsertBefore(insertPoint, flagJump);
                     processor.InsertBefore(insertPoint, processor.Create(OpCodes.Ldc_I4, bridgeIndexByKey.Count));
                     processor.InsertBefore(insertPoint, processor.Create(OpCodes.Call, delegateBridgeGetter));
                     processor.InsertBefore(insertPoint, processor.Create(OpCodes.Stloc, injection));
+                    // Not null: another thread may have removed the patch since.
+                    processor.InsertBefore(insertPoint, processor.Create(OpCodes.Ldloc, injection));
+                    jmpInstruction = processor.Create(OpCodes.Brfalse, insertPoint);
+                    processor.InsertBefore(insertPoint, jmpInstruction);
                 }
                 else
                 {
@@ -1890,6 +1899,7 @@ namespace XLua
                 {
                     originToNewTarget[insertPoint] = firstInstruction;
                     noCheck.Add(jmpInstruction);
+                    if (flagJump != null) noCheck.Add(flagJump);
                 }
 
                 insertPoint = findNextRet(method.Body.Instructions, insertPoint);

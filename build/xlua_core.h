@@ -63,6 +63,9 @@ static inline void push_helper(lua_State *L, lua_CFunction fn) {
  * profiler. The C# function trampolines in xlua_core.c call it when a hook is
  * set: LuaJIT reports no return of a C function. */
 XLUA_INTERNAL void xlua_profiler_return(lua_State *L);
+/* Defined in xlua_core.c: from now on LuaJIT raises "C stack overflow" before
+ * nested C calls overflow the C stack. */
+XLUA_INTERNAL void xlua_set_cstack_check(void);
 #else
 /* Defined in xlua_core.c: whether fn is one of the C# function trampolines.
  * The xlua.sethook profiler's hook (xlua.c) marks their returns "[C#]"; PUC

@@ -2105,6 +2105,9 @@ static int builtin_chunk(lua_State *L) {
 
 LUA_API void luaopen_xlua(lua_State *L) {
 	luaL_openlibs(L);
+#if defined(USING_LUAJIT)
+	xlua_set_cstack_check();
+#endif
 	if (xlua_core_of(L) != NULL) {
 		xlua_core_open_coroutines(L);  /* core states: the budget follows coroutine switches */
 		/* C# also pushes and allocates outside every call, where a refused allocation

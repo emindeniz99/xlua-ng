@@ -1931,7 +1931,27 @@ function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
     end
     ASSERT_EQ(T.OfList({1, 2, 3}), "1,2,3")
     ASSERT_EQ(T.OfArray({"a", "b"}), "a,b")
+    -- A length far beyond the entries of the table: # takes the last power of two.
+    local powers = {}
+    for i = 0, 30 do powers[2^i] = 1 end
+    local function refused(f, t)
+        local ok, e = pcall(T[f], t)
+        ASSERT_EQ(ok, false)
+        ASSERT_TRUE(string.find(e, "is far larger than the number of its entries", 1, true) ~= nil)
+    end
+    if #powers > 2^20 then -- Lua 5.5 searches at random places
+        refused("OfList", powers)
+        refused("OfArray", powers)
+    end
+    local long = {}
+    for i = 1, 200000 do long[i] = 7 end
+    ASSERT_EQ(#T.OfList(long), 399999)
     if jit then return end -- LuaJIT ignores the __len of a table
+    refused("OfList", sized({1, 2}, 2147483647))
+    refused("OfArray", sized({}, 65537))
+    ASSERT_EQ(#T.OfArray(sized({}, 65536)), 5 * 65536 - 1) -- "null,null,..."
+    ASSERT_EQ(#T.OfArray(sized({"a"}, 65538)), 5 * 65538 - 4)
+    ASSERT_EQ(#T.OfList(sized(long, 400000)), 399999)
     ASSERT_EQ(T.OfList(sized({1, 2, 3, 4}, 2)), "1,2")
     ASSERT_EQ(T.OfArray(sized({"a", nil, "c"}, 4)), "a,null,c,null")
     ASSERT_EQ(T.OfList(sized({1, 2}, 0)), "")
@@ -1948,6 +1968,22 @@ end
 function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
     local once = "close a;close b;close c;close b;answer 42"
     ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
+end
+
+-- The statistics and Interrupt, used by a thread while another disposes the
+-- LuaEnv. A __gc on the thread that disposes still reads them; LuaJIT's
+-- allocator counts nothing.
+function CMyTestCaseLuaCallCSCoverage.CaseStatisticsWhileDisposing(self)
+    local bytes = jit and "False" or "True"
+    ASSERT_EQ(CS.Coverage.StatisticsWhileDisposing.Check(), table.concat({
+        "MemoryUsed disposed, here " .. bytes,
+        "MemoryPeak disposed, here " .. bytes,
+        "MemoryLimit disposed, here 0",
+        "InstructionLimit disposed, here 0",
+        "TimeLimit disposed, here 0",
+        "LastInstructionCount disposed, here 0",
+        "Interrupt returned, here returned",
+    }, ";"))
 end
 
 -- An extension method of a [LuaCallCSharp] enum.

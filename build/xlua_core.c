@@ -15,6 +15,9 @@
  * are in xlua_core_limits.c, LuaScript's sandbox in xlua_core_sandbox.c. */
 
 #define LUA_LIB
+#if defined(USING_LUAJIT) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE  /* pthread_getattr_np */
+#endif
 
 /* XLUA_AMALGAMATION: the Unity WebGL build compiles all sources as one translation
    unit and has no include paths, so it includes the Lua headers before this file. */
@@ -35,6 +38,16 @@
 #endif
 
 #include "xlua_core.h"
+
+#if defined(USING_LUAJIT)  /* cstack_bottom */
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <intrin.h>
+#elif defined(__linux__) || defined(__APPLE__)
+#include <pthread.h>
+#endif
+#endif
 
 LUA_API int xlua_core_version(void) {
 	return XLUA_CORE_VERSION;
@@ -572,12 +585,115 @@ LUA_API int get_error_func_ref(lua_State *L) {
  * a failed allocation: crash-inventory.md item 17). */
 #define XLUA_CSHARP_MAX_DEPTH 199
 #if defined(__cplusplus)
-static thread_local int csharp_depth;
+#define XLUA_THREAD_LOCAL thread_local
 #elif defined(_MSC_VER)
-static __declspec(thread) int csharp_depth;
+#define XLUA_THREAD_LOCAL __declspec(thread)
 #else
-static _Thread_local int csharp_depth;
+#define XLUA_THREAD_LOCAL _Thread_local
 #endif
+static XLUA_THREAD_LOCAL int csharp_depth;
+
+/* LuaJIT does not count its own nested C calls either: a function that
+ * string.gsub, table.sort or a metamethod calls, or that runs in a coroutine,
+ * and that does the same again, ran until the C stack overflowed. Lua's own
+ * stack limit came first only for functions with a small C frame, and only on
+ * a stack of 8 MB. LuaJIT calls cstack_check through a pointer
+ * (LUA_PATCHES.md) where C calls Lua and where a coroutine is created. It
+ * raises the error of PUC Lua when less than XLUA_CSTACK_MARGIN of the
+ * thread's stack is left: a limit on the count, as PUC Lua's, would stop
+ * recursions that work. Half of the margin is for the message handler. A target
+ * without a way to ask for the stack's bounds has no check, nor has a stack
+ * that is not the thread's own, except a fiber's on Windows.
+ *
+ * Coroutines in each other take only 81 bytes per level, and each level of the
+ * error adds its position to the message: 100,000 levels filled 5.8 GB. They
+ * stop at XLUA_COROUTINE_CSTACK since the main thread resumed the first. */
+#define XLUA_CSTACK_MARGIN (128 * 1024)
+#define XLUA_COROUTINE_CSTACK (1024 * 1024)
+#if defined(_MSC_VER)
+#define cstack_here() ((char *)_AddressOfReturnAddress())
+#else
+#define cstack_here() ((char *)__builtin_frame_address(0))
+#endif
+
+/* The lowest address of this thread's stack, and the size of the stack. Windows
+ * gives them for the fiber that runs, and only there a size of 0 can mean a stack
+ * the host switched to without telling Windows. */
+static char *cstack_bottom(size_t *size) {
+	char *bottom = NULL;
+	*size = 0;
+#if defined(_WIN32)
+	NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+	char *here = cstack_here();
+	MEMORY_BASIC_INFORMATION info;
+	if ((char *)tib->StackLimit <= here && here < (char *)tib->StackBase && VirtualQuery(here, &info, sizeof(info)) != 0) {
+		bottom = (char *)info.AllocationBase;
+		*size = (size_t)((char *)tib->StackBase - bottom);
+	}
+#elif defined(__APPLE__)
+	*size = pthread_get_stacksize_np(pthread_self());
+	bottom = (char *)pthread_get_stackaddr_np(pthread_self()) - *size;
+#elif defined(__GLIBC__) || defined(__ANDROID__)
+	pthread_attr_t attr;
+	void *address = NULL;
+	if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+		if (pthread_attr_getstack(&attr, &address, size) == 0) {
+			bottom = (char *)address;
+		}
+		pthread_attr_destroy(&attr);
+	}
+#endif
+	return bottom;
+}
+
+/* Defined in LuaJIT's lj_api.c. resumed is the C frame in which the main thread
+ * runs or resumed a coroutine, where a coroutine is created, else NULL. */
+XLUA_INTERNAL void (*xlua_cstack_check)(lua_State *L, void *resumed);
+
+/* Whether to ask for the bounds again on another stack: elsewhere they are always
+ * the thread's own, and asking is slow on Linux. */
+#if defined(_WIN32)
+#define CSTACK_FOLLOWS 1
+#else
+#define CSTACK_FOLLOWS 0
+#endif
+
+/* This thread's stack: its lowest address, its size and the part of it to keep. A
+ * margin of 0 means not known yet: cstack_check then always calls cstack_low. */
+static XLUA_THREAD_LOCAL struct {
+	uintptr_t bottom;
+	size_t size, margin;
+} cstack;
+
+static XLUA_NOINLINE void cstack_low(lua_State *L, size_t left) {
+	if (cstack.margin == 0 || (CSTACK_FOLLOWS && left >= cstack.size)) {
+		cstack.bottom = (uintptr_t)cstack_bottom(&cstack.size);
+		cstack.margin = cstack.size / 4 < XLUA_CSTACK_MARGIN ? cstack.size / 4 + !CSTACK_FOLLOWS : XLUA_CSTACK_MARGIN;
+		return;  /* the next call checks */
+	}
+	/* Else not on the thread's own stack: the host runs Lua on one it switched to,
+	 * such as a fiber's outside Windows, whose bounds nobody gives. */
+	if (left < cstack.size && (lua_status(L) != LUA_ERRERR || left < cstack.margin / 2)) {
+		luaL_error(L, "C stack overflow");
+	}
+}
+
+static void cstack_check(lua_State *L, void *resumed) {
+	uintptr_t here = (uintptr_t)cstack_here();
+	size_t left = (size_t)(here - cstack.bottom);  /* huge below the stack */
+	if (left - cstack.margin >= cstack.size - cstack.margin) {
+		cstack_low(L, left);
+	}
+	else if ((uintptr_t)resumed > here + XLUA_COROUTINE_CSTACK && (uintptr_t)resumed - cstack.bottom < cstack.size) {
+		luaL_error(L, "C stack overflow");
+	}
+}
+
+void xlua_set_cstack_check(void) {
+	if (xlua_cstack_check == NULL) {  /* another thread may read it */
+		xlua_cstack_check = cstack_check;
+	}
+}
 #endif
 
 #if !defined(USING_LUAJIT)

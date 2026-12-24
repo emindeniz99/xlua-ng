@@ -89,7 +89,11 @@ so the same numbers give other sequences now; the unit tests keep the cases.
 
 - **LuaJIT: C stack overflow in pure Lua recursion through `string.gsub`** [C].
   LuaJIT counts only C# functions, and `gsub` takes 8 KB of C stack for each
-  level. Plain LuaJIT crashes the same way without xLua.
+  level. Plain LuaJIT crashes the same way without xLua. Fixed on 2026-12-24,
+  with the same crash in nested coroutines and, on a stack of 1 MB, in
+  `table.sort`, `load`, `tostring` and `string.format`
+  ([LUA_PATCHES.md](../../build/LUA_PATCHES.md)). A stack that is not the
+  thread's own still has no check, except a Windows fiber's.
 - **LuaJIT: an error in a coroutine that runs inside a debug hook** [C] breaks an
   assumption of LuaJIT itself (assert in `lj_dispatch.c`, "active hook flag
   removed"). The fuzzer leaves hooks out on LuaJIT.
@@ -101,24 +105,28 @@ so the same numbers give other sequences now; the unit tests keep the cases.
   from the closed state.
 - **IntKey hotfix without generated `HotfixBridges`** [U]: the injected code asks
   for the flag and then reads the bridge. Another thread that removes the patch
-  in between gives a `NullReferenceException`. The other modes read once.
+  in between gives a `NullReferenceException`. The other modes read once. Fixed
+  on 2026-12-24: the injected code checks the bridge it has read. The injector
+  skips an assembly it has already injected, so start from newly built ones.
 - **`THREAD_SAFE`: `Dispose` of one environment from two threads** [U]: the
   second waits and then throws `ObjectDisposedException`. `MemoryUsed`,
   `MemoryPeak` and the getters of the limits take no lock, so that a thread can
   watch a running call; reading them while another thread disposes the
-  environment can read freed memory.
+  environment can read freed memory. Fixed on 2026-12-24: the statistics take
+  the lock of `Interrupt`, which no running call holds, and `Dispose` turns
+  other threads away before it closes the state.
 
-## Open: a huge `__len`
+## A huge `__len`
 
-A table whose `__len` returns a number just below 2^31 is accepted, and the
-conversion to `List<T>` reads that many elements: 2^26 took 23 seconds. For an
-array it first allocates that many elements. No Lua limit stops it, because C#
-runs. Elements are read raw, so everything past the table's own entries is nil.
+A table whose `__len` returned a number just below 2^31 was accepted, and the
+conversion to `List<T>` read that many elements: 2^26 took 23 seconds. For an
+array it first allocated that many elements. No Lua limit stops it, because C#
+runs. `#` alone can do the same without `__len`: for a table with `t[1]`,
+`t[2]`, `t[4]` and so on up to `t[2^30]`, Lua 5.3, 5.4 and LuaJIT give 2^30.
 
-Proposal, not implemented: when `__len` returns more than 65,536, count the
-table's own entries with `lua_next`. When the length is more than twice that
-number plus 65,536, raise `InvalidCastException`: "the length that __len
-returns is far larger than the table". A table whose length is close to its
-contents converts as before; a sparse table of that size raises instead of
-giving a list of defaults. The count costs one pass over the table, and only
-for these lengths.
+Since 2026-12-24 a length over 65,536 needs entries: at least half of what is
+beyond 65,536, else the conversion raises `InvalidCastException`, "the length
+of the table, N, is far larger than the number of its entries". Counting them
+costs a pass over the table, so 32 random places are read first, and only a
+table with a hole at one of them is counted. A list without holes pays for the
+32 reads.

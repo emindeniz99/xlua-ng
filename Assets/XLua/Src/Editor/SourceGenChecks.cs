@@ -12,7 +12,7 @@
 // - after each domain reload, an error for every assembly that has xLua
 //   configuration but no generated bindings, which is what a generator that did
 //   not run leaves (most often warning CS9057, or CS8032 on Unity 2021.3: the compiler is older than the
-//   one the generator was built against);
+//   one the generator was built against; CS8032 also stands for any other load error);
 // - before a build the same check, which fails an IL2CPP build when such an
 //   assembly has [CSharpCallLua] types (they would throw InvalidCastException
 //   in the player) and warns otherwise;
@@ -115,7 +115,7 @@ namespace XLua
         }
 
         internal const string LikelyCauses = "the xLua source generator did not run for it. Likely causes: the compiler is older than the one the "
-            + "generator needs (warning CS9057, or CS8032 on Unity 2021.3 in the Console); XLua.SourceGenerator.dll lost its RoslynAnalyzer label; the assembly does not "
+            + "generator needs (warning CS9057, or CS8032, which can also mean another load error: read the full warning in the Console); XLua.SourceGenerator.dll lost its RoslynAnalyzer label; the assembly does not "
             + "reference the XLua assembly next to which the generator is installed; Unity is older than 2022.3 (2021.3 works on macOS only)";
 
         internal const string NotInstalled = "the xLua source generator is not installed, so nothing generates bindings. Install it next to the "

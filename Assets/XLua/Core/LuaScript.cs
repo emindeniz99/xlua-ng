@@ -289,11 +289,15 @@ namespace XLua
 
         // ---- limits and statistics ----
 
+        // Any thread may read MemoryUsed; Close frees the state under the same lock.
         xlua_core_stats Stats()
         {
-            xlua_core_stats stats;
-            LuaAPI.xlua_core_get_stats(State, out stats);
-            return stats;
+            lock (interruptLock)
+            {
+                xlua_core_stats stats;
+                LuaAPI.xlua_core_get_stats(State, out stats);
+                return stats;
+            }
         }
 
         /// <summary>

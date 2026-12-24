@@ -132,6 +132,8 @@ namespace XLua.SourceGenerator
                     notBound.Add(e.LuaName + "|no bridge is generated: " + why);
                     continue;
                 }
+                ctx.Experimental.Add(named);
+                ctx.Experimental.Add(named.DelegateInvokeMethod);
                 if (named.TypeKind == TypeKind.Delegate) delegates.Add(named);
                 else interfaces.Add(new KeyValuePair<INamedTypeSymbol, List<ISymbol>>(named, members));
             }
@@ -502,8 +504,11 @@ namespace XLua.SourceGenerator
                 json.EndArray();
             }
             json.EndObject();
+            var experimental = new Experimental();
+            foreach (var member in members.Concat(new[] { type })) experimental.Add(member);
             return new TypeModel
             {
+                Pragmas = experimental.ToString(),
                 LuaName = luaName,
                 TypeofExpr = Names.Typeof(type),
                 ClassName = className,
