@@ -1366,7 +1366,8 @@ def check_struct_maths(state):
     function("odd_new", lambda *a: [r(x) for x in a], (0,) * 3, skip=1)
     function("odd_add", lambda a, b: [r(x + y) for x, y in zip(a, b)], (3, 3))
     function("odd_unm", lambda a, b=None: [-x for x in a], (3,), (3, 3))
-    entries += ["odd_new c3;", "odd_add a3;", "odd_unm n3;"]
+    function("odd_other", lambda *a: [r(x) for x in a], (0,) * 3, skip=1)
+    entries += ["odd_new c3;", "odd_add a3;", "odd_unm n3;", "odd_other c3;"]
     run(state, "script = function() end")
     # Not there, no C# function, no such operation: all left as they are.
     text = "".join(entries) + "missing a3;script a3;math z3;"
@@ -1483,6 +1484,30 @@ end
 assert(not native(odd_add, 3) and not native(odd_unm, 3))
 collectgarbage() collectgarbage()
 assert(finalized == 6, finalized .. " finalizers for 6 userdata")
+""")
+    # A script can write another number into a type's metatable: the results got the metatable
+    # that the registry has there, here one with a finalizer of its own.
+    run(state, """
+local registry, meta = debug.getregistry(), debug.getmetatable(p3)
+local id, foreign = meta[1], {__gc = function() error("the finalizer of another type") end}
+registry[#registry + 1] = foreign
+for _, number in ipairs({#registry, 2 ^ 30, 0, "x"}) do
+    meta[1] = number
+    -- C#'s function does not know these operands; the samples must not have been tried.
+    odd_add(p3, p3)
+    meta[1] = id
+    for i = 3, 8 do debug.setupvalue(odd_add, i, nil) end
+end
+meta[1] = #registry
+for _ = 1, 2 do
+    local v = odd_other(_G, 1, 2, 3)
+    assert(debug.getmetatable(v) == meta, "a result has the metatable of another type")
+end
+meta[1] = id
+registry[#registry] = nil
+assert(debug.getmetatable(odd_add(p3, p3)) == meta and native(odd_add, 4))
+for i = 3, 8 do debug.setupvalue(odd_add, i, nil) end
+odd_other = nil
 """)
     # Any value in the upvalues: the operation's code (sizes past the arrays), the metatable and the type's id.
     run(state, """
