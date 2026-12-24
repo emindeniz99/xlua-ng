@@ -59,7 +59,7 @@ compile_cs(editor, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChec
            + [REPO / "Test/Native/ConfigListsCheck.cs"], [xlua], DEFINES)
 
 TYPES = """using System; using System.Collections.Generic; using XLua;
-namespace Old { public delegate int Sum(int a, int b); public interface IPanel { void Open(); } public class Hero { public int Hp; } public class Hidden { class Inner { } } }
+namespace Old { public delegate int Sum(int a, int b); public interface IPanel { void Open(); } public class Hero { public int Hp; } public struct Pair { public int A; } public class Hidden { class Inner { } } }
 """
 CALL_LUA = "[CSharpCallLua] public static List<Type> CallLua = new List<Type> { typeof(Old.Sum), typeof(Old.IPanel), typeof(Action<int>), typeof(Action<string>) };"
 CALL_CS = "[LuaCallCSharp] static IEnumerable<Type> CallCs { get { yield return typeof(Old.Hero); yield return typeof(List<int>); } }"
@@ -73,6 +73,8 @@ GAMES = {
     # The migration leaves these out, too: no bridge can be made for them.
     "nothing to convert": "public static class Cfg { [CSharpCallLua] static List<Type> L = new List<Type> { typeof(Action<>), typeof(Old.Hero), typeof(Delegate) }; [LuaCallCSharp] static List<Type> E = new List<Type>(); }",
     "attributes": "[assembly: CSharpCallLua(typeof(Action<int>))] public static class Cfg { public static List<Type> Mine = new List<Type> { typeof(Old.Hero) }; }",
+    "other types": "public static class Cfg { [LuaCallCSharp] static Type One = typeof(Old.Hero); [CSharpCallLua] static readonly Type[] Array = { typeof(Old.Sum) }; [GCOptimize] static object Any = new[] { typeof(Old.Pair) };"
+                   " static List<Type> Mine = new List<Type> { typeof(Old.Hidden) }; static string Name = \"a\"; static int Count { get { return 1; } } }",
     "throws": "public static class Cfg { [CSharpCallLua] static List<Type> L { get { throw new InvalidOperationException(\"no such assembly\"); } } }",
 }
 NAMES = "Cfg.CallLua ([CSharpCallLua], 4 types: Old.Sum, Old.IPanel, System.Action`1[System.Int32], ...)"
@@ -93,6 +95,12 @@ CASES = [
     ("nothing to convert", "il2cpp", "", []),
     ("attributes", "reload", "", []),
     ("attributes", "il2cpp", "", []),
+    # An assembly without lists is not read again until it changes; one with lists always is.
+    ("attributes", "reload twice", "REMEMBERED: True", []),
+    ("both", "reload remembered", "", []),
+    ("both", "reload twice", "WARNING: ", [NAMES]),
+    # A list by any type that Generate Code took, and members that only look like one.
+    ("other types", "reload", "WARNING: ", ["Cfg.One ([LuaCallCSharp], 1 type: Old.Hero)", "Cfg.Array ([CSharpCallLua], 1 type: Old.Sum)", "Cfg.Any ([GCOptimize], 1 type: Old.Pair)"]),
     ("throws", "reload", "WARNING: ", ["Cfg.L ([CSharpCallLua], cannot be read: InvalidOperationException: no such assembly)"]),
     ("throws", "il2cpp", "WARNING: ", ["cannot be read"]),
 ]
@@ -110,7 +118,9 @@ for game, arguments, start, parts in CASES:
     r = subprocess.run([str(mono), str(editor), str(out / "run" / game.replace(" ", "-") / "Game.dll")] + arguments.split(),
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=out / "run")
     lines = r.stdout.splitlines()
-    ok = r.returncode == 0 and lines[-1:] == ["DONE"] and (len(lines) == 1 if not start else len(lines) == 2 and lines[0].startswith(start) and all(x in lines[0] for x in parts))
+    expected = 0 if not start else 3 if "twice" in arguments and parts else 1   # two warnings and what is remembered, or one line
+    ok = r.returncode == 0 and lines[-1:] == ["DONE"] and len(lines) == expected + 1
+    ok = ok and (not start or lines[0].startswith(start) and all(x in lines[0] for x in parts)) and (expected != 3 or lines[1:3] == [lines[0], "REMEMBERED: False"])
     print("%s %s, %s" % ("ok  " if ok else "FAIL", game, arguments), flush=True)
     if not ok:
         failed += 1
