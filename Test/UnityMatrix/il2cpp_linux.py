@@ -58,6 +58,7 @@ p.add_argument("--link-only", action="store_true")
 p.add_argument("--csc", type=Path)
 p.add_argument("--tools", type=Path)
 p.add_argument("--jobs", type=int, default=2)
+p.add_argument("--incremental", type=int, metavar="MS", help="the time slice of Unity's incremental collector, which its projects turn on; without it a collection is done at once")
 p.add_argument("--timeout", type=int, default=1800, help="seconds the program may run")
 a = p.parse_args()
 
@@ -193,7 +194,8 @@ build = out / "build"
 run(tool("il2cpp") + ["--convert-to-cpp", "--compile-cpp", "--libil2cpp-static", "--directory=%s" % linked,
                       "--generatedcppdir=%s" % (out / "cpp"), "--data-folder=%s" % (build / "Data"), "--outputpath=%s" % (build / "app"),
                       "--cachedirectory=%s" % (out / "cache"), "--dotnetprofile=unityaot-linux", "--platform=Linux", "--architecture=x64",
-                      "--configuration=Release", "--emit-null-checks", "--enable-array-bounds-check", "--jobs=%d" % a.jobs],
+                      "--configuration=Release", "--emit-null-checks", "--enable-array-bounds-check", "--jobs=%d" % a.jobs]
+    + (["--incremental-g-c-time-slice=%d" % a.incremental] if a.incremental else []),
     log=out / "il2cpp.log")
 shutil.copy2(a.plugin, build / "libxlua.so")
 run(["cc", "-O1", "-shared", "-fPIC", here / "Il2cppLinux/Icalls.c", "-o", build / "libxlua_host.so", "-ldl"])

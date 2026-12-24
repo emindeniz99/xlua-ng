@@ -2891,6 +2891,7 @@ The program contains Unity's libil2cpp, so keep it on your machine.
 
 [Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
 it starts: the first `LuaEnv`, the first types, the first Lua. It is a measurement, not a test.
+[Test/FrameGarbage](FrameGarbage/README.md) measures in the same way what a script leaves for the collectors in each frame.
 
 ## Unity editor tests
 

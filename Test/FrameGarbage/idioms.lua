@@ -1,0 +1,66 @@
+-- One line of a script each, in a loop. Program.cs prints the bytes of one round, in C# and in Lua.
+local util = require 'xlua.util'
+local Vec3, PlainVec = CS.Vec3, CS.PlainVec
+local thing, player, label = world:Spawn(1), world.Player, world.Label
+local pos, list, map = thing.Position, {}, {}
+for i = 1, 10 do list[i] = {} map["k" .. i] = i end
+local field, bytes3 = {}, { 1, 2, 3 }
+local function two() return 1.5, 2.5 end
+local function nothing() end
+local function add(x) return x + 1 end
+local co = coroutine.create(function() while true do coroutine.yield(1.5) end end)
+local next_value = coroutine.wrap(function() while true do coroutine.yield(1.5) end end)
+local forward = Vec3(0, 0, 1)
+
+idioms = {
+	{ "local p = thing.Position", function(n) for i = 1, n do local p = thing.Position end end },
+	{ "local x = thing.Position.X", function(n) for i = 1, n do local x = thing.Position.X end end },
+	{ "local x = thing.X", function(n) for i = 1, n do local x = thing.X end end },
+	{ "local x, y, z = thing:GetPosition()", function(n) for i = 1, n do local x, y, z = thing:GetPosition() end end },
+	{ "thing.Position = Vec3(i, 2, 3)", function(n) for i = 1, n do thing.Position = Vec3(i, 2, 3) end end },
+	{ "thing.Position = { X = i, Y = 2, Z = 3 }", function(n) for i = 1, n do thing.Position = { X = i, Y = 2, Z = 3 } end end },
+	{ "pos.X = i", function(n) for i = 1, n do pos.X = i end end },
+	{ "thing.Position = pos", function(n) for i = 1, n do thing.Position = pos end end },
+	{ "thing:SetPosition(i, 2, 3)", function(n) for i = 1, n do thing:SetPosition(i, 2, 3) end end },
+	{ "local d = (thing.Position - player.Position).Length", function(n) for i = 1, n do local d = (thing.Position - player.Position).Length end end },
+	{ "local d = thing:DistanceTo(player)", function(n) for i = 1, n do local d = thing:DistanceTo(player) end end },
+	{ "local p = thing.Plain, a struct without GCOptimize", function(n) for i = 1, n do local p = thing.Plain end end },
+	{ "thing.Plain = PlainVec(i, 2, 3)", function(n) for i = 1, n do thing.Plain = PlainVec(i, 2, 3) end end },
+	{ "local ok, hit = world:Raycast(pos, forward), the hit without GCOptimize", function(n) for i = 1, n do local ok, hit = world:Raycast(pos, forward) end end },
+	{ "local p = world.Player, held elsewhere", function(n) for i = 1, n do local p = world.Player end end },
+	{ "local p = world:Fresh(), a new object of C#", function(n) for i = 1, n do local p = world:Fresh() end end },
+	{ "local s = thing.Name, a string of C#", function(n) for i = 1, n do local s = thing.Name end end },
+	{ "label.Text = 'ready'", function(n) for i = 1, n do label.Text = "ready" end end },
+	{ "label.Text = 'Score: ' .. i", function(n) for i = 1, n do label.Text = "Score: " .. i end end },
+	{ "thing:SetFloat('speed', i)", function(n) for i = 1, n do thing:SetFloat("speed", i) end end },
+	{ "thing:SetFloat(id, i)", function(n) for i = 1, n do thing:SetFloat(5, i) end end },
+	{ "world:Sum({ 1, 2, 3 }), int[]", function(n) for i = 1, n do world:Sum({ 1, 2, 3 }) end end },
+	{ "world:Sum(kept), int[]", function(n) for i = 1, n do world:Sum(bytes3) end end },
+	{ "world:TakeTable(kept), LuaTable", function(n) for i = 1, n do world:TakeTable(bytes3) end end },
+	{ "world:TakeObject(i), object", function(n) for i = 1, n do world:TakeObject(i) end end },
+	{ "world:Each(function(x) end), a delegate", function(n) for i = 1, n do world:Each(function(x) return i end) end end },
+	{ "world:Each(kept), a delegate", function(n) for i = 1, n do world:Each(nothing) end end },
+	{ "world:Closed('+', kept) world:Closed('-', kept)", function(n) for i = 1, n do world:Closed("+", nothing) world:Closed("-", nothing) end end },
+	{ "for i, v in ipairs(list) do end", function(n) for i = 1, n do for k, v in ipairs(list) do end end end },
+	{ "for k, v in pairs(map) do end", function(n) for i = 1, n do for k, v in pairs(map) do end end end },
+	{ "local t = {}", function(n) for i = 1, n do local t = {} end end },
+	{ "local t = { x = i, y = 2 }", function(n) for i = 1, n do local t = { x = i, y = 2 } end end },
+	{ "local t = { a = i, b = 2, c = 3, d = 4 }", function(n) for i = 1, n do local t = { a = i, b = 2, c = 3, d = 4 } end end },
+	{ "local t = { i, 2, 3 }", function(n) for i = 1, n do local t = { i, 2, 3 } end end },
+	{ "local f = function() return i end", function(n) for i = 1, n do local f = function() return i end end end },
+	{ "local s = 'Score: ' .. i", function(n) for i = 1, n do local s = "Score: " .. i end end },
+	{ "local s = string.format('%d gold', i)", function(n) for i = 1, n do local s = string.format("%d gold", i) end end },
+	{ "local ok, v = pcall(add, i)", function(n) for i = 1, n do local ok, v = pcall(add, i) end end },
+	{ "local ok, v = coroutine.resume(co, i)", function(n) for i = 1, n do local ok, v = coroutine.resume(co, i) end end },
+	{ "local c = coroutine.create(nothing)", function(n) for i = 1, n do local c = coroutine.create(nothing) end end },
+	{ "util.cs_generator(nothing)", function(n) for i = 1, n do util.cs_generator(nothing) end end },
+	{ "CS.WaitFor(0.5)", function(n) for i = 1, n do CS.WaitFor(0.5) end end },
+}
+
+-- For the lines of C#.
+function update(self, dt) end
+function name_of() return "enemy 1" end
+function make_name(i) return "enemy " .. i end
+function position_of() return pos end
+function empty_generator() return util.cs_generator(function() while true do coroutine.yield(nil) end end) end
+self = { hp = 100, name = "enemy 1", Hp = 100, Name = "enemy 1", Think = function(self, dt, p) return dt end, ThinkX = function(self, dt, x) return x end }
