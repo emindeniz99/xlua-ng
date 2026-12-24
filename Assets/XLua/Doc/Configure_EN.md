@@ -104,13 +104,13 @@ In the [minimal preset](#presets) this generated conversion is the only one: a L
 
 A `LuaCallCSharp` struct that could have `GCOptimize` and does not gets warning `XLSG015`: each result of the type is an object that Lua's collector finds in one step, and hundreds of them in a frame make a long one. If Lua rarely gets the struct, silence it with the line `-nowarn:XLSG015` in `Assets/csc.rsp`, or in a `csc.rsp` next to the asmdef.
 
-`UnityEngine.RaycastHit` and `RaycastHit2D` cannot have `GCOptimize`: their fields are not public, and the collider has no setter. For ray hits in a loop, return a struct of your own with what the script needs, such as the point, the normal and the distance.
+xLua configures no type of Unity's physics, as a project can turn that module off. A game that casts rays wants `[assembly: XLua.GCOptimize(typeof(UnityEngine.RaycastHit))]` and the same for `LuaCallCSharp`.
 
 ### XLua.AdditionalProperties
 
 This is GCOptimize's extended configuration. Sometimes, some structs want to make the field private and access the field through the property. In this case, you need to use this configuration (by default, GCOptimize only packetizes/depacketizes the public field).
 
-A struct that keeps part of its value elsewhere, such as an auto-property without this configuration, a `record struct`, `DateTime` or a private field, is passed as a boxed object, so nothing of it is lost, and the generator reports warning `XLSG010` with the name of the field or property. Mark an auto-property that has a public `get` and `set` with `[AdditionalProperties]` to pass the struct without boxing.
+A struct that keeps part of its value elsewhere, such as an auto-property without this configuration, a `record struct`, `DateTime`, `UnityEngine.RaycastHit` or a private field, is copied as the bytes C# keeps it in, so nothing of it is lost. That needs a struct without references: with a `string` or a class inside it is passed as a boxed object, and the generator reports warning `XLSG010` with the name of the field or property. Mark an auto-property that has a public `get` and `set` with `[AdditionalProperties]` to let a Lua table set it.
 
 Name the type and its properties at assembly level: `[assembly: AdditionalProperties(typeof(UnityEngine.Ray), "origin", "direction")]`. xLua configures several UnityEngine value types this way in [GenAttributes.cs](../Src/GenAttributes.cs).
 

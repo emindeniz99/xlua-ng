@@ -1632,6 +1632,13 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   `__call` of delegates (`StaticLuaCallbacks.DelegateCall`) uses it in place of
   `MethodInfo.Invoke`. Not for `[CSharpCallLua]` alone: that is the other
   direction, and a wrapper for each such type would cost size for nothing.
+- **Structs as bytes** (2026-12-24): a `[GCOptimize]` struct that Pack cannot
+  carry field by field (a private field, no setter, a readonly field) but that
+  has no reference inside (`ITypeSymbol.IsUnmanagedType`) is copied whole:
+  `PackUnpack.Pack` calls `BindingApi.PackBytes`, generic code of xLua's own
+  assembly, so the project needs no `unsafe`. The size is read when the player
+  runs, never written into the generated code. Each copy checks it against the
+  length of the block.
 - **Across assemblies:** a type configured in a referenced assembly that can
   configure xLua (xLua itself or one that references it: its
   `[assembly: GCOptimize]` attributes and `[GCOptimize]` on its public types) is

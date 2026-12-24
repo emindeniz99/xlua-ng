@@ -127,7 +127,7 @@ namespace XLua.SourceGenerator
         // (docs/research/2026-12-24-lua-garbage.md).
         public static readonly DiagnosticDescriptor BoxedStruct = Make("XLSG015",
             "LuaCallCSharp struct passed as an object",
-            "Struct '{0}' goes to Lua as an object: each result of this type allocates in C#, and is an object that Lua's collector finds in one step, which makes long frames when there are many. Its {1} bytes can be copied instead: mark it [GCOptimize], or add [assembly: XLua.GCOptimize(typeof({0}))] for a type you cannot change",
+            "Struct '{0}' goes to Lua as an object: each result of this type allocates in C#, and is an object that Lua's collector finds in one step, which makes long frames when there are many. It can be copied instead: mark it [GCOptimize], or add [assembly: XLua.GCOptimize(typeof({0}))] for a type you cannot change",
             DiagnosticSeverity.Warning);
 
         public static readonly DiagnosticDescriptor ConfigurationList = Make("XLSG011",

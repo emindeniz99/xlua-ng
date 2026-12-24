@@ -70,7 +70,7 @@ public enum PhoneMode { Off, On }
 [GCOptimize, LuaCallCSharp]
 public struct PhoneVec { public float x, y, z; }
 
-// Its value is in a field that is not public: it must not be lost on the way through Lua (XLSG010).
+// Its value is in a field that is not public: it must not be lost on the way through Lua.
 [GCOptimize]
 public struct PhoneHidden { public int Value { get; set; } }
 

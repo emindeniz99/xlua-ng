@@ -1528,6 +1528,22 @@
    "lazy": []
   },
   {
+   "type": "Coverage.OtherHit",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "Dummy"
+   ],
+   "setters": [],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.PackedPoint",
    "kind": "class",
    "constructors": [
@@ -2427,6 +2443,117 @@
    "newindexers": [],
    "events": [],
    "lazy": []
+  },
+  {
+   "type": "Coverage.RayHit",
+   "kind": "class",
+   "constructors": [
+    "Coverage.RayHit::.ctor(System.Int32)"
+   ],
+   "methods": [
+    {
+     "name": "All",
+     "static": false,
+     "overloads": [
+      "Coverage.RayHit::All()"
+     ]
+    },
+    {
+     "name": "Move",
+     "static": false,
+     "overloads": [
+      "Coverage.RayHit::Move(System.Int32)"
+     ]
+    }
+   ],
+   "getters": [
+    "Collider",
+    "Distance",
+    "Front",
+    "Point",
+    "Weight"
+   ],
+   "setters": [
+    "Distance",
+    "Point"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.RayHits",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "Closer",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::Closer(Coverage.RayHit&)"
+     ]
+    },
+    {
+     "name": "DayOf",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::DayOf(System.DateTime)"
+     ]
+    },
+    {
+     "name": "Day",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::Day(System.Int32)"
+     ]
+    },
+    {
+     "name": "Other",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::Other()"
+     ]
+    },
+    {
+     "name": "Raycast",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::Raycast(System.Int32,Coverage.RayHit&)"
+     ]
+    },
+    {
+     "name": "ReadObject",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::ReadObject(System.Object)"
+     ]
+    },
+    {
+     "name": "Read",
+     "static": true,
+     "overloads": [
+      "Coverage.RayHits::Read(Coverage.RayHit)"
+     ]
+    }
+   ],
+   "getters": [
+    "Hits static",
+    "List static",
+    "Nearest static"
+   ],
+   "setters": [
+    "Hits static",
+    "Nearest static"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
   },
   {
    "type": "Coverage.ScalarTarget",
@@ -7539,6 +7666,15 @@
    ]
   },
   {
+   "type": "Coverage.OtherHit",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": -1,
+   "fields": [],
+   "groups": []
+  },
+  {
    "type": "Coverage.PackedPoint",
    "kind": "value",
    "pushed": true,
@@ -7569,6 +7705,15 @@
     "X System.Int32",
     "Y System.Int32 property"
    ],
+   "groups": []
+  },
+  {
+   "type": "Coverage.RayHit",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": -1,
+   "fields": [],
    "groups": []
   },
   {
@@ -7894,8 +8039,10 @@
  "packUnpack": [
   "Coverage.MultiListedPair root",
   "Coverage.MultiListedVec root",
+  "Coverage.OtherHit root",
   "Coverage.PackedPoint root",
   "Coverage.PropertyPoint root",
+  "Coverage.RayHit root",
   "Gen2FloatStruct root",
   "Gen3FloatStruct root",
   "Gen4FloatStruct root",

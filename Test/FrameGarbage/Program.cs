@@ -55,13 +55,27 @@ public struct PlainVec
     public PlainVec(float x, float y, float z) { X = x; Y = y; Z = z; }
 }
 
-// RaycastHit, which xLua does not configure either
+// RaycastHit has these fields and properties: nothing public but the properties, and no setter for the collider.
+#if HIT_COPIED
+[GCOptimize]
+#endif
 [LuaCallCSharp]
 public struct Hit
 {
-    public Vec3 Point, Normal;
-    public float Distance;
-    public int Collider;
+    Vec3 m_Point, m_Normal;
+    uint m_FaceID;
+    float m_Distance;
+    float m_U, m_V;
+    int m_Collider;
+    public Vec3 Point { get { return m_Point; } set { m_Point = value; } }
+    public Vec3 Normal { get { return m_Normal; } set { m_Normal = value; } }
+    public float Distance { get { return m_Distance; } set { m_Distance = value; } }
+    public int TriangleIndex { get { return (int)m_FaceID; } }
+    public int Collider { get { return m_Collider; } }
+    public Hit(Vec3 point, Vec3 normal, float distance, int collider)
+    {
+        m_Point = point; m_Normal = normal; m_Distance = distance; m_Collider = collider; m_FaceID = 0; m_U = m_V = 0;
+    }
 }
 
 // Transform
@@ -162,7 +176,7 @@ public class World
 
     public bool Raycast(Vec3 from, Vec3 direction, out Hit hit)
     {
-        hit = new Hit { Point = from, Normal = direction, Distance = 1, Collider = 5 };
+        hit = new Hit(from, direction, 1, 5);
         return true;
     }
 
