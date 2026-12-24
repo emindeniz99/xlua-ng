@@ -1165,13 +1165,8 @@ namespace XLua
             }
             CheckNotRunning();
             FullGc();
-<<<<<<< HEAD
             ClearStackBelow();
-            System.GC.Collect();
-            System.GC.WaitForPendingFinalizers();
-=======
             CollectAndFinalize();
->>>>>>> fix/env-per-thread-hang
 
             Dispose(true);
 
