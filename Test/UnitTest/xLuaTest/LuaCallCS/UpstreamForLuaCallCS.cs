@@ -1879,6 +1879,13 @@ namespace Upstream
             }
         }
 
+        static List<object> Queued(object node)
+        {
+            var nodes = new List<object>();
+            for (; node != null; node = node.GetType().GetField("Next").GetValue(node)) nodes.Add(node);
+            return nodes;
+        }
+
         // The finalizers of LuaTable, LuaFunction and the delegate bridges run on
         // the finalizer thread: they only queue the reference, and the owner's
         // next Tick releases it, so the check never sees them. A finalizer of the
@@ -1902,8 +1909,10 @@ namespace Upstream
                 var queue = typeof(LuaEnv).GetField("refQueue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 CollectUntil(() => queue.GetValue(env) != null);
                 if (queue.GetValue(env) == null) r += "no finalizer queued a release; ";
+                // The finalizer thread may still add releases: Tick owes those that are there now.
+                var before = Queued(queue.GetValue(env));
                 env.Tick();
-                if (queue.GetValue(env) != null) r += "Tick left releases in the queue; ";
+                if (Queued(queue.GetValue(env)).Exists(before.Contains)) r += "Tick left releases in the queue; ";
 
                 var function = env.Global.Get<LuaFunction>("inc");
                 CallsLuaWhenFinalized.Seen = null;

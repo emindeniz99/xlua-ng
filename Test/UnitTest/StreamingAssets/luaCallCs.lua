@@ -4194,6 +4194,7 @@ local function checkArgumentsDefine(cname, C)
 		{"bool", "", "True", function() local r = o:Show(true) return r end},
 		{"string, no value", "(value expected, got no value)", "null", function() local r = o:Say() return r end},
 		{"string, nil", "", "null", function() local r = o:Say(nil) return r end},
+		{"class, '.' for ':'", "bad argument #2 to 'Take' (value expected, got no value): call an instance method with ':'", "null", function() local r = o.Take(o) return r end},
 		{"class, no value", "(value expected, got no value)", "null", function() local r = o:Take() return r end},
 		{"class, nil", "", "null", function() local r = o:Take(nil) return r end},
 		{"nullable, no value", "(value expected, got no value)", "null", function() local r = o:Maybe() return r end},

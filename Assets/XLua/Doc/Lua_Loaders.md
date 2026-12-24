@@ -238,6 +238,35 @@ luaenv.AddLoader((ref string filepath) =>
 `WaitForCompletion` stalls the frame while a remote bundle downloads, and
 WebGL does not support it. Preloading by label suits WebGL and remote content.
 
+## Loading a script again while the game runs
+
+`require` runs a file once and then returns what it returned the first time. To see a change without a restart, load
+the module again and put the new content into the table that the other scripts already hold:
+
+```lua
+function reload(name)
+    local module = package.loaded[name]
+    package.loaded[name] = nil
+    local ok, new = pcall(require, name)
+    package.loaded[name] = module
+    if not ok then return print(new) end      -- a mistake in the file: the old module stays
+    for key in pairs(module) do module[key] = nil end
+    for key, value in pairs(new) do module[key] = value end
+end
+```
+
+`reload("shop")` works for a file that ends in `return shop`, a table of functions and values. What it does not
+change:
+
+- **A function that something keeps**: a delegate from `Global.Get`, an event handler, a running coroutine, or
+  `local buy = shop.buy` in Lua. They run the old code, without an error. For C#, get a function that looks the
+  module up at each call: `function buy(item) return shop.buy(item) end`, with `shop` from `require`.
+- **State in the module**: it starts again. Keep what must survive in another module.
+- **Main**: a script that adds event handlers or starts coroutines does it a second time. Reload the modules, not `main`.
+
+The Editor gives the changed text once Unity has imported the file, which it does when its window gets the focus. In a
+player `Resources` never changes: load from [persistentDataPath](#persistentdatapath-and-hot-update) there.
+
 ## XLUA_NO_STREAMING_ASSETS_LOADER
 
 Add `XLUA_NO_STREAMING_ASSETS_LOADER` to the scripting define symbols (Player

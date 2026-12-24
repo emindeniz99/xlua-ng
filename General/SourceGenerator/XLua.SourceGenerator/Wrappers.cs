@@ -2227,9 +2227,7 @@ namespace XLua.SourceGenerator
                     });
                 }
                 Dispatch(w, candidates, c);
-                // The operand that is not of this type: Lua calls the metamethod of either one.
-                w.Line("return " + LuaAPI + ".luaL_error(L, \"invalid arguments to \" + (" + Check(type, 1, false, c) + " ? \"right\" : \"left\") + "
-                    + Names.Literal(" hand of " + OpSymbol[op.Name] + " operator, need " + Display(type) + "!") + ");");
+                w.Line("return global::XLua.Binding.BindingApi.InvalidOperatorArguments(translator, L, typeof(" + Names.Cs(type) + "), " + Names.Literal(op.Name) + ");");
                 Catch(w);
             }
             else

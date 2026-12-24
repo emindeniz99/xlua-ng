@@ -270,7 +270,7 @@ The P1 items from the [UPSTREAM.md](UPSTREAM.md) sweep are fixed. Left over:
   ([apicheck-runs.md](docs/research/apicheck-runs.md)), and with MSVC on
   Windows since 2026-10-28 (`windows-host.yml`, legacy preset only).
   Decided 2026-10-18 by the owner: a second CI sanitizer job
-  (`sanitizers-extra`) runs the core, minimal, `XLUA_LUASCRIPT` and
+  (legs of `sanitizers` since 2026-12-24) runs the core, minimal, `XLUA_LUASCRIPT` and
   `luajit-uint` runs, and a `webgl` job compiles the WebGL source with
   Emscripten 4.0.20 (`.github/CI.md`). Both sanitizer jobs failed in their
   first hosted run, 39170081830 (2026-10-18); the causes were fixed in

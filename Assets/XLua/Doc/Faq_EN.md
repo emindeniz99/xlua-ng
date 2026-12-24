@@ -10,11 +10,17 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `wrong lib version expect:117 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
 | `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-delegateinterface-must-add-to-csharpcalllua-xxx)). |
 | `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
-| `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. |
+| `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. Only in a player: `M` was stripped, often because it belongs to a base class such as `MonoBehaviour` that is not configured ([IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it)). |
 | `attempt to index a nil value (field 'X')` | The value before the next `.` is nil: a misspelt member or enum value, or an object that is null. |
 | `c# exception:System.NullReferenceException: ... call an instance method with ':'` | Write `obj:M(1)`, not `obj.M(1)`. Without that hint, the C# method itself threw; the stack trace after it says where. |
 | `invalid arguments to T.M! got (string)` | No overload takes these arguments; compare the types in the list with the C# signatures. |
 | `typeof needs a C# type ... and got nil` | Write `typeof(CS.UnityEngine.GameObject)`: C# types are reached through `CS`, and the name after it must be right. |
+| `invalid arguments to right hand of - operator, need UnityEngine.Vector3! got nil` | The value on that side of the operator is not a `Vector3`. For nil, check the spelling of the field it came from: a misspelt field reads as nil without an error. |
+| `bad argument #2 to '?' (number expected, got string)` | A field or property was set to a value of the wrong type; the first line of the script in the traceback says where. `number has no integer representation`: an `int` got 2.5; use `//` or `math.floor`. |
+| `attempt to index a boolean value (upvalue 'shop')` | `require 'shop'` gives `true` when the file does not end in `return shop`. |
+| `System.ArgumentOutOfRangeException: Index was out of range` | C# lists and arrays count from 0: `for i = 0, list.Count - 1 do`, or `for i, item in pairs(list) do`. `ipairs` and `#` are for Lua tables. |
+| `attempt to yield from outside a coroutine` | Start the function with `StartCoroutine` and `util.cs_generator` ([waiting](XLua_Tutorial_EN.md#wait-in-a-script-coroutines)). |
+| `xlua.access, no field __Hotfix0_M` | The method was not injected. In the Editor run **XLua > Hotfix Inject In Editor** after each compilation ([details](#how-do-i-diagnose-xluaaccess-no-field-__hitfix0_update)). |
 | `cannot set X, no such field` | The class has no public field or settable property `X`. An event is not assigned: call it (next row). |
 | `#3 need System.Action!` | Events are called: `obj:Changed('+', handler)` adds a handler and `obj:Changed('-', handler)` removes it. |
 | `can not assign nil to int: the table has no value for 'hp'` | `Get<int>` found nothing: check the name and that the script ran, or ask `ContainsKey("hp")` first. |
@@ -24,6 +30,8 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `try to dispose a LuaEnv with C# callback!` | Release the delegates first ([details](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)). |
 | `this lua env had disposed!` | Something used the env, or a table, function or delegate from it, after `Dispose`: dispose the env last. |
 | `this LuaEnv belongs to thread 1 but is used from thread 7` | Call Lua from one thread ([details](#how-do-i-diagnose-crashes-when-multiple-threads-use-xlua)). Release players do not check this. |
+| No error, but `enemy.Position.x = 1` changes nothing | A struct from a property or field is a copy: change it in a local and assign it back ([structs](XLua_Tutorial_EN.md#a-struct-from-a-property-is-a-copy)). |
+| No error, but the old code runs after a script was loaded again | C# and event handlers keep the old functions ([loading again](Lua_Loaders.md#loading-a-script-again-while-the-game-runs)). |
 | No error, but `map['a']` is nil for a C# `Dictionary<string, V>` that has `a` | On a C# object a string key names a member. Use `map:get_Item('a')`, which raises for a missing key, or `local found, value = map:TryGetValue('a')`; write with `map:set_Item('a', v)`. A dictionary with number keys takes `map[5]`. |
 | No error, but `Get<SomeDelegate>("missing")` returns null, and calling it throws `NullReferenceException` in C# | There is no Lua function of that name: check the spelling, that the script ran, and that the function is not `local`. `Get` returns null for every class, delegate and interface type when the value is nil; test for null when the function is optional. |
 
@@ -393,7 +401,22 @@ What usually holds them, and what to do before `Dispose`:
 - a field that you filled with `LuaTable.Get<Action>`: set it to null, as `OnDestroy` of the `LuaBehaviour` example does, also in objects that live on in the next scene and in static fields;
 - a C# event or a `UnityEvent`: remove the function with `"-"`, or `RemoveListener`. The function must be the same one that was added, so keep it in a local;
 - a hotfix: `xlua.hotfix(class, method, nil)`;
-- a local variable of a C# method that still runs: call `Dispose` from another method. The collector of IL2CPP takes everything on the stack for a reference, also a value that the method does not use any more.
+- a local variable of a C# method that still runs: call `Dispose` from another method. The collectors of IL2CPP and of the Editor take everything on the stack for a reference, also a value that the method does not use any more. An `OnDestroy` that calls a last Lua function needs this, too:
+
+```csharp
+void OnDestroy()
+{
+    Stop();
+    luaenv.Dispose();
+}
+
+void Stop()          // a method of its own: nothing of it is left on the stack for Dispose
+{
+    onStop();        // delegates from luaenv.Global.Get
+    onStop = null;
+    onUpdate = null;
+}
+```
 
 When it still refuses at a scene change, dispose one frame later, for example after `yield return null` in a coroutine: the stack is short then. On WebGL this is necessary, because Unity collects garbage there only between frames: a delegate that was dropped in the same frame still counts. After a refusal the environment works as before, and `Dispose` can be called again.
 

@@ -367,6 +367,8 @@ luaenv.DoString(@"
 ");
 ~~~
 
+Without `[assembly: CSharpCallLua(typeof(System.Collections.IEnumerator))]` this raises `This type must add to CSharpCallLua: System.Collections.IEnumerator`.
+
 ### Entire type
 
 To patch several members in one call, pass a table mapping method names to functions. This replaces the listed members, not the type definition. The constructor patch below initializes Lua state using `util.state`; require the utility module first.

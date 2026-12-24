@@ -222,37 +222,9 @@ jobs:
       - name: Run managed suite with the minimal preset on the default library (XLUA_REDUCED_LIBS)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Test/Native/run_managed.py --define XLUA_PRESET_MINIMAL --native-modules "" --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/managed-tests/minimal-default-library"
-      - name: Measure C# coverage of the runtime and the tools (Mono coverage profiler)
-        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
-        run: python3 Test/Native/coverage_cs.py --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/cs-coverage"
-      - name: Upload the C# coverage report
-        if: always() && matrix.platform == 'linux' && matrix.lua == '5.5.1'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cs-coverage-lua-${{ matrix.lua }}-linux
-          path: |
-            ${{ runner.temp }}/cs-coverage/coverage/*.txt
-            ${{ runner.temp }}/cs-coverage/coverage/summary.json
-            ${{ runner.temp }}/cs-coverage/coverage/annotated/
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Measure C# branch coverage on .NET (coverlet)
-        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
-        # coverage_cs_dotnet.py takes the SDK from `mise which dotnet`; about 30 seconds.
-        run: python3 Test/Native/coverage_cs_dotnet.py --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/cs-branch-coverage"
-      - name: Upload the C# branch coverage report
-        if: always() && matrix.platform == 'linux' && matrix.lua == '5.5.1'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cs-branch-coverage-lua-${{ matrix.lua }}-linux
-          path: |
-            ${{ runner.temp }}/cs-branch-coverage/coverage/*.txt
-            ${{ runner.temp }}/cs-branch-coverage/coverage/summary.json
-            ${{ runner.temp }}/cs-branch-coverage/coverage/*/coverage.cobertura.xml
-          if-no-files-found: warn
-          retention-days: 7
+      # The script takes no plugin and no Lua version, so one leg is enough: the shortest.
       - name: Check script signing tools and SignatureLoader
-        if: matrix.platform == 'linux'
+        if: matrix.platform == 'linux' && matrix.lua == '5.3.6'
         run: python3 Test/Native/signature_check.py --output "$RUNNER_TEMP/signature-check"
       - name: Check LuaCATS definitions (golden files and lua-language-server)
         if: matrix.platform == 'linux'
@@ -263,6 +235,9 @@ jobs:
       - name: Check that DEPENDENCIES.md and sbom.cdx.json are current
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Tools/dependencies.py --check
+      - name: Check the verdict of gc_check.sh (without Unity)
+        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
+        run: python3 Test/UnityMatrix/test_gc_check.py
       - name: Check P/Invoke signatures against the C definitions (WebAssembly and WebAssembly64 ABI)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 -I Test/Native/check_pinvoke_abi.py
@@ -301,8 +276,88 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The C# coverage runs of the Lua 5.5.1 suite: a job of its own beside `linux / Lua 5.5.1`,
+  # which was the longest native leg with them. It builds the same Release library itself, in
+  # about 20 seconds, instead of waiting for that leg's artifact.
+  cs-coverage:
+    name: linux / C# coverage / Lua 5.5.1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      XLUA_WERROR: 'ON'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start installing the managed test tools
+        run: .github/scripts/mono.sh start
+      - name: Build the native plugin
+        run: |
+          cmake -S build -B "$RUNNER_TEMP/xlua-build" -DCMAKE_BUILD_TYPE=Release -DLUA_VERSION=5.5.1
+          cmake --build "$RUNNER_TEMP/xlua-build" --config Release --parallel 4
+      - name: Install the .NET SDK (mise.toml)
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          # A mise release past the seven-day window; Renovate bumps it.
+          version: 2026.10.4
+          install_args: dotnet
+          cache: true
+      - name: Cache the tool downloads (Tools/.cache)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Tools/.cache
+          key: tools-cache-v1-${{ runner.os }}-${{ hashFiles('General/SourceGenerator/**/packages.lock.json', 'Tools/build_tools.py', 'Test/Native/coverage_cs_dotnet.py') }}
+          restore-keys: tools-cache-v1-${{ runner.os }}-
+      - name: Wait for the managed test tools
+        run: .github/scripts/mono.sh wait
+      - name: Measure C# coverage of the runtime and the tools (Mono coverage profiler)
+        run: python3 Test/Native/coverage_cs.py --plugin "$RUNNER_TEMP/xlua-build/libxlua.so" --output "$RUNNER_TEMP/cs-coverage"
+      - name: Upload the C# coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cs-coverage-lua-5.5.1-linux
+          path: |
+            ${{ runner.temp }}/cs-coverage/coverage/*.txt
+            ${{ runner.temp }}/cs-coverage/coverage/summary.json
+            ${{ runner.temp }}/cs-coverage/coverage/annotated/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Measure C# branch coverage on .NET (coverlet)
+        # coverage_cs_dotnet.py takes the SDK from `mise which dotnet`; about 30 seconds.
+        run: python3 Test/Native/coverage_cs_dotnet.py --plugin "$RUNNER_TEMP/xlua-build/libxlua.so" --output "$RUNNER_TEMP/cs-branch-coverage"
+      - name: Upload the C# branch coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cs-branch-coverage-lua-5.5.1-linux
+          path: |
+            ${{ runner.temp }}/cs-branch-coverage/coverage/*.txt
+            ${{ runner.temp }}/cs-branch-coverage/coverage/summary.json
+            ${{ runner.temp }}/cs-branch-coverage/coverage/*/coverage.cobertura.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Test/Native/sanitize.sh on every configuration, the fuzz targets' seed corpora and a
+  # minute of fuzzing, in five legs that need nothing of each other (docs/research/apicheck-runs.md
+  # for the configurations beyond the legacy preset). A leg takes about 4 to 5 minutes; put a new
+  # configuration into the shortest one.
   sanitizers:
-    name: linux / ASan + UBSan
+    name: linux / ASan + UBSan (${{ matrix.leg }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: 'legacy 5.3.6, 5.4.9'
+            id: legacy-53-54
+          - leg: 'legacy 5.5.1, luajit'
+            id: legacy-55-luajit
+          - leg: 'fuzz, core, luajit-uint'
+            id: fuzz-core
+          - leg: 'minimal'
+            id: minimal
+          - leg: 'LuaScript'
+            id: luascript
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
@@ -322,8 +377,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: ccache-v1-${{ github.job }}-${{ runner.os }}-${{ steps.ccache.outputs.compiler }}-${{ hashFiles('build/**', 'Test/Native/sanitize.sh') }}
-          restore-keys: ccache-v1-${{ github.job }}-${{ runner.os }}-${{ steps.ccache.outputs.compiler }}-
+          key: ccache-v1-${{ github.job }}-${{ matrix.id }}-${{ runner.os }}-${{ steps.ccache.outputs.compiler }}-${{ hashFiles('build/**', 'Test/Native/sanitize.sh') }}
+          restore-keys: ccache-v1-${{ github.job }}-${{ matrix.id }}-${{ runner.os }}-${{ steps.ccache.outputs.compiler }}-
       # For the managed suite's source generator passes in sanitize.sh and for
       # luacats_check.py, which compile with the .NET SDK's csc.
       - name: Install the .NET SDK (mise.toml)
@@ -339,13 +394,35 @@ jobs:
           path: Tools/.cache
           key: tools-cache-v1-${{ runner.os }}-${{ hashFiles('General/SourceGenerator/**/packages.lock.json', 'Tools/build_tools.py', 'Test/Native/coverage_cs_dotnet.py') }}
           restore-keys: tools-cache-v1-${{ runner.os }}-
+      # The core preset needs no Mono: its step runs while Homebrew installs it.
+      - name: Core preset (Lua 5.4.9 and 5.5.1, both export lists, core_smoke)
+        if: matrix.leg == 'fuzz, core, luajit-uint'
+        run: VERSIONS="core-5.4.9 core-5.5.1" Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize-core"
       - name: Wait for the managed test tools
         run: .github/scripts/mono.sh wait
-      - name: Build with sanitizers and run all checks
-        run: Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize"
+      - name: Legacy preset (Lua 5.3.6 and 5.4.9)
+        if: matrix.leg == 'legacy 5.3.6, 5.4.9'
+        run: VERSIONS="5.3.6 5.4.9" Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize"
+      - name: Legacy preset (Lua 5.5.1 and LuaJIT)
+        if: matrix.leg == 'legacy 5.5.1, luajit'
+        run: VERSIONS="5.5.1 luajit" Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize"
+      - name: Check LuaCATS definitions on LuaJIT (golden files and lua-language-server)
+        if: matrix.leg == 'legacy 5.5.1, luajit'
+        # Plain build: sanitize.sh already built the static LuaJIT library, so make only checks it.
+        run: |
+          set -euo pipefail
+          make -C build/luajit-2.1 BUILDMODE=static XCFLAGS=-fPIC >/dev/null
+          cmake -S build -B "$RUNNER_TEMP/luajit" -DCMAKE_BUILD_TYPE=Release -DUSING_LUAJIT=ON
+          cmake --build "$RUNNER_TEMP/luajit" --parallel 4
+          python3 Test/Native/luacats_check.py --luajit --plugin "$RUNNER_TEMP/luajit/libxlua.so" --output "$RUNNER_TEMP/luacats-luajit" --download-luals
+      - name: LuaJIT with UINT_ESPECIALLY
+        if: matrix.leg == 'fuzz, core, luajit-uint'
+        run: VERSIONS=luajit-uint Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize-luajit-uint"
       - name: Install Clang with sanitizer and libFuzzer runtimes
+        if: matrix.leg == 'fuzz, core, luajit-uint'
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends clang libclang-rt-dev >/dev/null
       - name: Replay every fuzz target's seed corpus (Test/Fuzz, Lua 5.5.1 and LuaJIT)
+        if: matrix.leg == 'fuzz, core, luajit-uint'
         # Every seed and every fixed crash's reproducer in Test/Fuzz/corpus, once (-runs=0):
         # the six targets on Lua 5.5.1 (the bridge on the legacy preset), and the two that
         # run on LuaJIT (owner decision 2026-10-28). The bridge's seeds also in the
@@ -364,73 +441,16 @@ jobs:
           XLUA_PRESET=minimal LUA_VERSION=5.4.9 Test/Fuzz/run_bridge.sh replay || status=1
           exit "$status"
       - name: Fuzz the bridge for 60 seconds (Test/Fuzz/run_bridge.sh, legacy, Lua 5.5.1)
+        if: matrix.leg == 'fuzz, core, luajit-uint'
         env:
           CC: clang
           FUZZ_OUT: ${{ runner.temp }}/fuzz-replay
         run: Test/Fuzz/run_bridge.sh 60
-      - name: Check LuaCATS definitions on LuaJIT (golden files and lua-language-server)
-        # Plain build: sanitize.sh already built the static LuaJIT library, so make only checks it.
-        run: |
-          set -euo pipefail
-          make -C build/luajit-2.1 BUILDMODE=static XCFLAGS=-fPIC >/dev/null
-          cmake -S build -B "$RUNNER_TEMP/luajit" -DCMAKE_BUILD_TYPE=Release -DUSING_LUAJIT=ON
-          cmake --build "$RUNNER_TEMP/luajit" --parallel 4
-          python3 Test/Native/luacats_check.py --luajit --plugin "$RUNNER_TEMP/luajit/libxlua.so" --output "$RUNNER_TEMP/luacats-luajit" --download-luals
-      - name: ccache statistics
-        if: always()
-        run: ccache --show-stats
-
-  # The sanitize.sh runs beyond the default VERSIONS of the legacy preset: the core preset's
-  # library, the minimal preset, legacy with XLUA_LUASCRIPT=ON and LuaJIT with
-  # UINT_ESPECIALLY (docs/research/apicheck-runs.md). A job of its own, so the default job
-  # keeps its time; about 25 minutes on a laptop for all four.
-  sanitizers-extra:
-    name: linux / ASan + UBSan (core, minimal, LuaScript, luajit-uint)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    env:
-      XLUA_WERROR: 'ON'
-      CC: gcc
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Start installing the managed test tools
-        # Same Homebrew bottle as the native job; run_managed.py requires Mono 6.14.1. The core
-        # preset's step below needs no Mono and runs while it installs.
-        run: .github/scripts/mono.sh start
-      - name: Install ccache
-        id: ccache
-        run: .github/scripts/install-ccache.sh
-      - name: Cache the compiled objects (ccache)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: ccache-v1-${{ github.job }}-${{ runner.os }}-${{ steps.ccache.outputs.compiler }}-${{ hashFiles('build/**', 'Test/Native/sanitize.sh') }}
-          restore-keys: ccache-v1-${{ github.job }}-${{ runner.os }}-${{ steps.ccache.outputs.compiler }}-
-      # sanitize.sh runs the managed suite's source generator passes with the .NET SDK's csc.
-      - name: Install the .NET SDK (mise.toml)
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
-        with:
-          # A mise release past the seven-day window; Renovate bumps it.
-          version: 2026.10.4
-          install_args: dotnet
-          cache: true
-      - name: Cache the tool downloads (Tools/.cache)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: Tools/.cache
-          key: tools-cache-v1-${{ runner.os }}-${{ hashFiles('General/SourceGenerator/**/packages.lock.json', 'Tools/build_tools.py', 'Test/Native/coverage_cs_dotnet.py') }}
-          restore-keys: tools-cache-v1-${{ runner.os }}-
-      - name: Core preset (Lua 5.4.9 and 5.5.1, both export lists, core_smoke)
-        run: VERSIONS="core-5.4.9 core-5.5.1" Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize-core"
-      - name: Wait for the managed test tools
-        run: .github/scripts/mono.sh wait
-      - name: LuaJIT with UINT_ESPECIALLY
-        run: VERSIONS=luajit-uint Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize-luajit-uint"
       - name: Minimal preset (Lua 5.3.6, 5.4.9, 5.5.1 and LuaJIT)
+        if: matrix.leg == 'minimal'
         run: XLUA_PRESET=minimal Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize-minimal"
       - name: Legacy preset with XLUA_LUASCRIPT=ON (Lua 5.4.9 and 5.5.1)
+        if: matrix.leg == 'LuaScript'
         run: XLUA_LUASCRIPT=ON VERSIONS="5.4.9 5.5.1" Test/Native/sanitize.sh "$RUNNER_TEMP/sanitize-luascript"
       - name: ccache statistics
         if: always()
@@ -445,12 +465,18 @@ jobs:
   # above) can still be missed on a loaded hosted runner: XLUA_RETRY_STOP_LATENCY and run_core.py
   # --retry-stop-latency run a failed stop-latency check once more (with a ::warning:: line), nothing else.
   core:
-    name: ${{ matrix.platform }} / core + LuaScript / Lua ${{ matrix.lua }}
+    name: ${{ matrix.platform }} / core + LuaScript / Lua ${{ matrix.lua }}${{ matrix.part == 'tools' && ' (tools and guides)' || '' }}
     strategy:
       fail-fast: false
       matrix:
         lua: ['5.4.9', '5.5.1']
         platform: [linux, macos]
+        # Two halves of about the same length on 5.5.1: the suites, and what runs LuaEnv's
+        # tools, samples and guides on a legacy library. 5.4.9 has the suites only.
+        part: [suites, tools]
+        exclude:
+          - lua: '5.4.9'
+            part: tools
         include:
           - platform: linux
             runner: ubuntu-26.04
@@ -490,8 +516,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: ccache-v1-${{ github.job }}-${{ matrix.platform }}-${{ matrix.lua }}-${{ steps.ccache.outputs.compiler }}-${{ hashFiles('build/**') }}
-          restore-keys: ccache-v1-${{ github.job }}-${{ matrix.platform }}-${{ matrix.lua }}-${{ steps.ccache.outputs.compiler }}-
+          key: ccache-v1-${{ github.job }}-${{ matrix.platform }}-${{ matrix.lua }}-${{ matrix.part }}-${{ steps.ccache.outputs.compiler }}-${{ hashFiles('build/**') }}
+          restore-keys: ccache-v1-${{ github.job }}-${{ matrix.platform }}-${{ matrix.lua }}-${{ matrix.part }}-${{ steps.ccache.outputs.compiler }}-
       # run_core.py compiles Test/Core with the SDK's Roslyn and runs it on .NET;
       # bytecode_luaenv.py needs its csc for the source generator's modes.
       - name: Install the .NET SDK (mise.toml)
@@ -508,6 +534,7 @@ jobs:
           key: tools-cache-v1-${{ runner.os }}-${{ hashFiles('General/SourceGenerator/**/packages.lock.json', 'Tools/build_tools.py', 'Test/Native/coverage_cs_dotnet.py') }}
           restore-keys: tools-cache-v1-${{ runner.os }}-
       - name: Build the core libraries (XLUA_PRESET=core, all exports and the managed export list)
+        if: matrix.part == 'suites'
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/core-ci"
@@ -521,6 +548,7 @@ jobs:
             cmake --build "$root/core-$exports" --parallel 4
           done
       - name: Check the core exports, the sandbox and the native regressions (core_smoke.c, native_regression.py)
+        if: matrix.part == 'suites'
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -540,6 +568,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: .github/scripts/mono.sh wait
       - name: Run the LuaScript tests (Test/Core) on Mono and .NET against the core library
+        if: matrix.part == 'suites'
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -558,7 +587,7 @@ jobs:
             -DXLUA_LUASCRIPT=ON "${extra[@]}"
           cmake --build "$root/luascript" --parallel 4
       - name: Check LuaEnv and LuaScript side by side (native regressions and run_core.py --bridge)
-        if: matrix.lua == '5.5.1'
+        if: matrix.lua == '5.5.1' && matrix.part == 'suites'
         timeout-minutes: 20
         run: |
           set -euo pipefail
@@ -572,7 +601,7 @@ jobs:
           python3 Test/Native/run_core.py --bridge --retry-stop-latency --timeout 600 --plugin "$plugin" \
             --runtime dotnet --define XLUA_NO_TYPED_REFERENCE --output "$RUNNER_TEMP/core-bridge-2021"
       - name: Run the bridge regressions that need a process of their own (bridge_regression.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -580,7 +609,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/bridge_regression.py --plugin "$plugin" --output "$RUNNER_TEMP/bridge-regression" --runtime both
       - name: Look for memory that grows from frame to frame in a made-up game (soak.py, a short run)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -588,7 +617,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Soak/soak.py --plugin "$plugin" --output "$RUNNER_TEMP/soak" --frames 60000 --every 3000
       - name: Run xLua compiled as Unity compiles it, on .NET and Mono (unity_path_check.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -596,7 +625,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/unity_path_check.py --plugin "$plugin" --output "$RUNNER_TEMP/unity-path"
       - name: Compile and run members at the edge of the source generator (source_gen_edges.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -604,7 +633,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/source_gen_edges.py --plugin "$plugin" --output "$RUNNER_TEMP/source-gen-edges"
       - name: Check the errors for a missing, damaged or wrong library (beginner_errors.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -612,7 +641,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/beginner_errors.py --plugin "$plugin" --output "$RUNNER_TEMP/beginner-errors" --runtime both
       - name: Check the line about types without generated bindings (reflection_warning.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -620,7 +649,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/reflection_warning.py --plugin "$plugin" --output "$RUNNER_TEMP/reflection-warning"
       - name: Compile and run the code samples of the guides (doc_samples.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -628,7 +657,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/doc_samples.py --plugin "$plugin" --output "$RUNNER_TEMP/doc-samples"
       - name: Run the phone test's checks and script without a phone (phone_check.py)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -636,7 +665,7 @@ jobs:
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/phone_check.py --plugin "$plugin" --output "$RUNNER_TEMP/phone-check"
       - name: Build a bytecode-only library and the library that compiles its scripts
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/core-ci"
@@ -648,7 +677,7 @@ jobs:
             -DXLUA_BYTECODE_ONLY=ON "${extra[@]}"
           cmake --build "$root/bytecode" --parallel 4
       - name: Check LuaEnv on the bytecode-only library (bytecode_luaenv.py, all four modes)
-        if: matrix.lua == '5.5.1'
+        if: matrix.part == 'tools'
         timeout-minutes: 20
         run: |
           set -euo pipefail
@@ -663,7 +692,7 @@ jobs:
         if: always()
         run: ccache --show-stats
       - name: Upload the LuaScript test logs
-        if: always()
+        if: always() && matrix.part == 'suites'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-tests-lua-${{ matrix.lua }}-${{ matrix.platform }}

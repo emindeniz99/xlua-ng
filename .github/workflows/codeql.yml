@@ -21,9 +21,10 @@ on:
 
 permissions: {}
 
-# A new push to a pull request cancels its older analysis; runs on main are kept.
+# A new push to a pull request cancels its older analysis. Every other run gets a
+# group of its own (the run id), so it is neither cancelled nor queued.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

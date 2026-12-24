@@ -1337,7 +1337,7 @@ namespace XLua
                 // xlua.hotfix sets __Hotfix<n>_<method>, which the injector adds.
                 return LuaAPI.luaL_error(L, "xlua.access, no field " + fieldName + (fieldName != null && fieldName.Contains("__Hotfix")
                     ? " in " + type + ": the method does not exist, or it was not injected (HOTFIX_ENABLE, [Hotfix] on the type, and"
-                    + " the injection step of the build)" : ""));
+                    + " the injection step: a build does it, in the Editor XLua > Hotfix Inject In Editor after each compilation)" : ""));
             }
             catch (Exception e)
             {

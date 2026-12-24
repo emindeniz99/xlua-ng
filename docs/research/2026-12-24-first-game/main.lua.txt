@@ -1,0 +1,62 @@
+local util = require 'xlua.util'
+local shop = require 'shop'
+local Vector3 = CS.UnityEngine.Vector3
+local WaitForSeconds = CS.UnityEngine.WaitForSeconds
+
+local waves = {
+    { count = 3, hp = 10, pause = 0.5 },
+    { count = 4, hp = 20, pause = 0.25 },
+}
+local finish = Vector3(0, 0, 0)
+local speed = 4
+
+local function killed(enemy)
+    game.Gold = game.Gold + 5
+    print("killed " .. enemy.Name .. ", gold " .. game.Gold)
+end
+
+function start()
+    game.Tower:Killed('+', killed)
+    game:StartCoroutine(util.cs_generator(function()
+        for n, wave in ipairs(waves) do
+            print("wave " .. n)
+            for i = 1, wave.count do
+                game:Spawn("orc " .. n .. "." .. i, wave.hp, Vector3(10, 0, 0))
+                coroutine.yield(WaitForSeconds(wave.pause))
+            end
+            while game.Enemies.Count > 0 do coroutine.yield(nil) end
+        end
+        game:Finish(true)
+    end))
+end
+
+function update(dt)
+    for i = game.Enemies.Count - 1, 0, -1 do
+        local enemy = game.Enemies[i]
+        local way = finish - enemy.Position
+        if way.magnitude < 0.1 then
+            game:Leak(enemy)
+        else
+            enemy.Position = enemy.Position + way.normalized * (speed * dt)
+        end
+    end
+end
+
+function buy(name)
+    local item = shop.items[name]
+    if not item then return false, "no " .. name .. " in the shop" end
+    if game.Gold < item.price then return false, "too expensive" end
+    game.Gold = game.Gold - item.price
+    item.use(game.Tower)
+    game:Say(name .. "?", function(answer) print("shop: " .. answer) end)
+    return true, item.price
+end
+
+function reload(name)
+    package.loaded[name] = nil
+    shop = require(name)
+end
+
+function stop()
+    game.Tower:Killed('-', killed)
+end
