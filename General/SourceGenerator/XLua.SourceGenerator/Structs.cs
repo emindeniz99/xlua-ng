@@ -52,7 +52,7 @@ namespace XLua.SourceGenerator
         public readonly List<StructType> Packed = new List<StructType>();   // Pack/UnPack overloads, with nested struct types
         public readonly HashSet<string> Pushed = new HashSet<string>();     // wrappers push and update through Structs (genPushAndUpdateTypes)
         public readonly Dictionary<string, StructType> Getters = new Dictionary<string, StructType>();   // wrappers read through Structs (StructGetName)
-        public readonly List<string> NotPackable = new List<string>();       // XLSG010: GCOptimize structs read from tables only
+        public readonly List<string> NotPackable = new List<string>();       // XLSG010: "type|reason" of the GCOptimize types that are not packed
         public string Fingerprint = "";
 
         public StructSet Copy()
@@ -112,7 +112,7 @@ namespace XLua.SourceGenerator
             public void Add(ITypeSymbol t, int flag)
             {
                 var named = t as INamedTypeSymbol;
-                if (named == null || Names.IsOpen(named) || !Names.IsPublic(named) || !Seen.Add(Names.Clr(named))) return;
+                if (named == null || Names.IsOpen(named) || !Names.IsPublic(named) || IsLongEnum(named) || !Seen.Add(Names.Clr(named))) return;
                 Types.Add(new KeyValuePair<INamedTypeSymbol, int>(named, flag));
             }
 
@@ -123,6 +123,15 @@ namespace XLua.SourceGenerator
                 if (!Additional.TryGetValue(key, out set)) Additional.Add(key, set = new HashSet<string>());
                 set.UnionWith(names);
             }
+        }
+
+        // An enum whose values need 64 bits. The generated pushers keep an enum
+        // value as an int (CopyByValue, the enum cache's key), so these go through
+        // ObjectTranslator's general Push and Get, which box them.
+        static bool IsLongEnum(INamedTypeSymbol t)
+        {
+            var underlying = t.EnumUnderlyingType;
+            return underlying != null && (underlying.SpecialType == SpecialType.System_Int64 || underlying.SpecialType == SpecialType.System_UInt64);
         }
 
         static bool IsXLuaAttribute(AttributeData a, string name)
@@ -144,6 +153,16 @@ namespace XLua.SourceGenerator
             return t.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst && f.DeclaredAccessibility == Accessibility.Public);
         }
 
+        // The fields a table sets: also the inherited ones of a class, hidden or
+        // not, as reflection fills it.
+        static IEnumerable<IFieldSymbol> TableFields(ITypeSymbol t)
+        {
+            for (var b = t; b != null; b = b.BaseType)
+            {
+                foreach (var f in PublicFields(b)) yield return f;
+            }
+        }
+
         static IEnumerable<IPropertySymbol> AdditionalProperties(ITypeSymbol t, GcConfig cfg)
         {
             return t.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public
@@ -156,13 +175,35 @@ namespace XLua.SourceGenerator
             return t.IsValueType && t.TypeKind != TypeKind.Enum && t.TypeKind != TypeKind.TypeParameter && !MemberContext.IsPrimitive(t);
         }
 
+        // Why generated C# cannot fill the type field by field, or null: it writes
+        // `new T()` and assignments. Such a type is pushed boxed and read from
+        // tables as one without GCOptimize, by reflection, which can do both.
+        static string Unassignable(ITypeSymbol t, GcConfig cfg)
+        {
+            if (!t.IsValueType && (t.IsAbstract || !(t is INamedTypeSymbol n)
+                || !n.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public)))
+                return "has no public constructor without parameters";
+            foreach (var f in TableFields(t))
+            {
+                if (f.IsReadOnly) return "has the readonly field '" + f.Name + "'";
+                if (MemberContext.IsUnsupported(f.Type)) return "has the pointer field '" + f.Name + "'";
+            }
+            foreach (var p in AdditionalProperties(t, cfg))
+            {
+                if (p.GetMethod == null || p.GetMethod.DeclaredAccessibility != Accessibility.Public
+                    || p.SetMethod == null || p.SetMethod.DeclaredAccessibility != Accessibility.Public || p.SetMethod.IsInitOnly)
+                    return "has the [AdditionalProperties] property '" + p.Name + "' without a public get and set accessor";
+            }
+            return null;
+        }
+
         // Generator.cs SizeOf: the packed size, or -1 when a field is not a
         // primitive, decimal or packable struct.
         static int SizeOf(ITypeSymbol t, GcConfig cfg)
         {
             int size;
             if (PrimitiveSize.TryGetValue(t.SpecialType, out size)) return size;
-            if (!IsCopyStruct(t)) return -1;
+            if (!IsCopyStruct(t) || Unassignable(t, cfg) != null) return -1;
             string key = Names.Clr(t);
             if (cfg.Sizes.TryGetValue(key, out size)) return size;
             cfg.Sizes[key] = -1; // a struct cannot contain itself; this also ends cycles
@@ -306,18 +347,23 @@ namespace XLua.SourceGenerator
 
             var set = new StructSet();
             var gc = cfg.Types.Select(kv => Describe(kv.Key, kv.Value, cfg)).ToList();
-            var enums = luaCallCSharp.Where(t => t.TypeKind == TypeKind.Enum).Select(t => Describe(t, 0, cfg)).ToList();
+            var enums = luaCallCSharp.Where(t => t.TypeKind == TypeKind.Enum && !IsLongEnum(t)).Select(t => Describe(t, 0, cfg)).ToList();
             foreach (var s in gc) s.Own = cfg.Own.Contains(s.Clr);
             foreach (var s in enums) s.Own = true;
             var all = new List<StructType>();
             var seen = new HashSet<string>();
             foreach (var s in gc.Concat(enums))
             {
-                if (MemberContext.IsPrimitive(s.Type) || !seen.Add(s.Clr)) continue;
-                all.Add(s);
+                // Primitives, decimal and T? have their own pushers.
+                if (MemberContext.IsPrimitive(s.Type) || s.Type.SpecialType == SpecialType.System_Decimal
+                    || s.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || !seen.Add(s.Clr)) continue;
+                bool refStruct = MemberContext.IsUnsupported(s.Type);
+                string why = s.IsEnum ? null : refStruct ? "is a ref struct, which cannot cross the bridge" : Unassignable(s.Type, cfg);
+                if (why == null) all.Add(s);
+                else if (s.Own) set.NotPackable.Add(s.Clr + "|" + why + (refStruct ? "" : "; it is pushed boxed, and Lua tables convert to it through reflection"));
             }
             // genPushAndUpdateTypes: the packable GCOptimize types and the [LuaCallCSharp] enums.
-            foreach (var s in gc.Where(s => !s.IsEnum && s.Size != -1)) set.Pushed.Add(s.Clr);
+            foreach (var s in all.Where(s => !s.IsEnum && s.Size != -1)) set.Pushed.Add(s.Clr);
             foreach (var s in enums) set.Pushed.Add(s.Clr);
             foreach (var s in all.OrderBy(s => s.Clr, StringComparer.Ordinal))
             {
@@ -332,7 +378,8 @@ namespace XLua.SourceGenerator
                 {
                     set.Tables.Add(s);
                     set.Getters[s.Clr] = s;
-                    if (s.Type.IsValueType && s.Own) set.NotPackable.Add(s.Clr);
+                    if (s.Type.IsValueType && s.Own)
+                        set.NotPackable.Add(s.Clr + "|has a public field that is not a primitive, decimal or packable struct; Lua tables convert to it field by field, but it is pushed boxed, as with the legacy generator");
                 }
             }
 
@@ -352,7 +399,7 @@ namespace XLua.SourceGenerator
                 foreach (var f in info.Fields) walk(f.Type);
             };
             var roots = new HashSet<string>();
-            foreach (var s in gc.Where(s => !s.IsEnum && s.Size != -1 && !MemberContext.IsPrimitive(s.Type)))
+            foreach (var s in all.Where(s => !s.IsEnum && s.Size != -1))
             {
                 roots.Add(s.Clr);
                 walk(s.Type);
@@ -610,9 +657,9 @@ namespace XLua.SourceGenerator
                 w.Line(Api + ".EnterTable(translator, L, index);");
                 w.Open("try");
             }
-            w.Line("val = new " + cs + "();");
+            w.Line("val = " + (s.Type.IsTupleType ? "default(" + cs + ")" : New(s.Type)) + ";");
             w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
-            var fields = PublicFields(s.Type).ToList();
+            var fields = TableFields(s.Type).ToList();
             // A struct table that sets none of the fields raises (Utils.StructTableSetNoField, xLua#751).
             bool countSet = s.Type.IsValueType && fields.Count > 0;
             if (countSet) w.Line("int __xlua_set = 0;");
@@ -620,7 +667,9 @@ namespace XLua.SourceGenerator
             {
                 w.Open("if (" + Utils + ".LoadField(L, index, " + Names.Literal(f.Name) + "))");
                 if (countSet) w.Line("__xlua_set++;");
-                w.Line(FieldGet(f.Type, "top + 1", "val." + Escape(f.Name), c) + ";");
+                // Through the class that declares it: a member of a derived class can hide it.
+                string target = SymbolEqualityComparer.Default.Equals(f.ContainingType, s.Type) ? "val" : "((" + Names.Cs(f.ContainingType) + ")val)";
+                w.Line(FieldGet(f.Type, "top + 1", target + "." + Escape(f.Name), c) + ";");
                 w.Close();
                 w.Line(LuaAPI + ".lua_pop(L, 1);");
             }
@@ -757,7 +806,7 @@ namespace XLua.SourceGenerator
             string cs = Names.Cs(s.Type);
             w.Line();
             w.Open("internal static void UnPack(global::XLua.ObjectTranslator translator, global::System.IntPtr L, int idx, out " + cs + " val)");
-            w.Line("val = new " + cs + "();");
+            w.Line("val = " + (s.Type.IsTupleType ? "default(" + cs + ")" : New(s.Type)) + ";");
             w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
             w.Line("int __xlua_set = 0;");
             foreach (var f in s.Fields)
@@ -838,7 +887,6 @@ namespace XLua.SourceGenerator
             };
             foreach (var s in set.Values.Where(s => !s.IsEnum)) walk(s.Clr);
             set.Packed.RemoveAll(s => !reach.Contains(s.Clr));
-            set.NotPackable.RemoveAll(clr => !set.Tables.Any(s => s.Clr == clr));
         }
 
         static string Offset(int offset)
@@ -887,7 +935,7 @@ namespace XLua.SourceGenerator
                 if (!s.IsEnum)
                 {
                     var fields = value ? s.Fields.Select(f => f.Name + " " + Names.Clr(f.Type) + (f.IsField ? "" : " property"))
-                        : PublicFields(s.Type).Select(f => f.Name + " " + Names.Clr(f.Type));
+                        : TableFields(s.Type).Select(f => f.Name + " " + Names.Clr(f.Type));
                     foreach (var f in fields) json.Value(f);
                 }
                 json.EndArray();

@@ -79,9 +79,9 @@ namespace XLua.SourceGenerator
                 sb.Append(Mode(p));
                 // The hotfix reduction keeps by-ref, params and (unless boxed)
                 // value-type parameters; the others become object.
-                bool keep = !hotfix || p.RefKind != RefKind.None || p.IsParams || (IsValueType(p.Type) && !boxing);
+                bool keep = !hotfix || p.RefKind != RefKind.None || p.IsParamsArray() || (IsValueType(p.Type) && !boxing);
                 sb.Append(keep ? Names.Clr(p.Type) : "System.Object");
-                if (p.IsParams) sb.Append("...");
+                if (p.IsParamsArray()) sb.Append("...");
             }
             return sb.Append(')').ToString();
         }
@@ -173,6 +173,7 @@ namespace XLua.SourceGenerator
             members = new List<ISymbol>();
             foreach (var itf in new[] { type }.Concat(type.AllInterfaces))
             {
+                var signatures = new HashSet<string>();
                 foreach (var member in itf.GetMembers())
                 {
                     if (member.IsStatic)
@@ -182,7 +183,12 @@ namespace XLua.SourceGenerator
                     }
                     // Only members a class implements: abstract ones and default
                     // implementations that can be overridden.
-                    if (member.DeclaredAccessibility != Accessibility.Public || !(member.IsAbstract || member.IsVirtual)) continue;
+                    if (!(member.IsAbstract || member.IsVirtual)) continue;
+                    if (member.DeclaredAccessibility != Accessibility.Public)
+                    {
+                        if (member.IsAbstract) return "'" + member.Name + "' is abstract and not public";
+                        continue;
+                    }
                     switch (member)
                     {
                         case IMethodSymbol m:
@@ -190,11 +196,15 @@ namespace XLua.SourceGenerator
                             if (m.IsGenericMethod) return "'" + m.Name + "' is a generic method";
                             string why = SignatureProblem(m, ctx);
                             if (why != null) return why;
+                            // Type arguments can make two methods one: F(T) and F(int) of I<int>.
+                            string key = SignatureKey.Of(m);
+                            if (!signatures.Add(m.Name + key.Substring(key.IndexOf('('))))
+                                return "two methods '" + m.Name + "' take the same parameters, which C# cannot implement";
                             members.Add(m);
                             break;
                         case IPropertySymbol p:
                             if (p.IsIndexer && p.Parameters.Length != 1) return "an indexer with " + p.Parameters.Length + " parameters";
-                            if (p.SetMethod != null && p.SetMethod.IsInitOnly) return "'" + p.Name + "' has an init-only setter";
+                            if (HasAccessor(p.SetMethod) && p.SetMethod.IsInitOnly) return "'" + p.Name + "' has an init-only setter";
                             if (p.ReturnsByRef || p.ReturnsByRefReadonly) return "'" + p.Name + "' returns by reference";
                             if (MemberContext.IsUnsupported(p.Type) || p.Parameters.Any(x => MemberContext.IsUnsupported(x.Type)))
                                 return "'" + p.Name + "' uses a pointer or ref struct, which cannot cross the bridge";
@@ -271,7 +281,7 @@ namespace XLua.SourceGenerator
         static bool BridgeNeedsTranslator(IMethodSymbol m, Compilation c)
         {
             if (!m.ReturnsVoid && !JustLuaType(m.ReturnType, c)) return true;
-            return m.Parameters.Any(p => p.IsParams || !JustLuaType(p.Type, c));
+            return m.Parameters.Any(p => p.IsParamsArray() || !JustLuaType(p.Type, c));
         }
 
         static void PushArgument(Writer w, IParameterSymbol p, string variable, bool isParams, Compilation c)
@@ -323,7 +333,7 @@ namespace XLua.SourceGenerator
                 var s = new BridgeSignature { Return = m.ReturnsVoid ? null : m.ReturnType };
                 foreach (var p in m.Parameters)
                 {
-                    s.Parameters.Add(new BridgeParam { Type = p.Type, IsParams = p.IsParams,
+                    s.Parameters.Add(new BridgeParam { Type = p.Type, IsParams = p.IsParamsArray(),
                         Kind = p.RefKind == RefKind.Out ? RefKind.Out : MemberContext.IsInParam(p) ? RefKind.In : p.RefKind == RefKind.Ref ? RefKind.Ref : RefKind.None });
                 }
                 return s;
@@ -469,11 +479,11 @@ namespace XLua.SourceGenerator
                     case IPropertySymbol p when p.IsIndexer:
                         Indexer(w, owner, p, c);
                         indexers.Add(Names.Clr(p.ContainingType) + "::this[" + MemberContext.ParameterTypeName(p.Parameters[0]) + "]"
-                            + (p.GetMethod != null ? " get" : "") + (p.SetMethod != null ? " set" : ""));
+                            + (HasAccessor(p.GetMethod) ? " get" : "") + (HasAccessor(p.SetMethod) ? " set" : ""));
                         break;
                     case IPropertySymbol p:
                         Property(w, owner, p, c);
-                        properties.Add(Names.Clr(p.ContainingType) + "::" + p.Name + (p.GetMethod != null ? " get" : "") + (p.SetMethod != null ? " set" : ""));
+                        properties.Add(Names.Clr(p.ContainingType) + "::" + p.Name + (HasAccessor(p.GetMethod) ? " get" : "") + (HasAccessor(p.SetMethod) ? " set" : ""));
                         break;
                     case IEventSymbol e:
                         InterfaceEvent(w, owner, e, c);
@@ -531,7 +541,7 @@ namespace XLua.SourceGenerator
             bool hasReturn = !m.ReturnsVoid;
             int inNum = CountIn(ps);
             int outNum = ps.Count(IsResult) + (hasReturn ? 1 : 0);
-            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
             string last = ps.Length > 0 ? names[ps.Length - 1] : null;
             bool accessor = header == null;
             if (!accessor)
@@ -590,11 +600,18 @@ namespace XLua.SourceGenerator
             if (!accessor) w.Close();
         }
 
+        // An accessor the bridge implements; a private one of a default
+        // implementation is not part of the interface.
+        static bool HasAccessor(IMethodSymbol accessor)
+        {
+            return accessor != null && (accessor.IsAbstract || accessor.IsVirtual);
+        }
+
         static void Property(Writer w, string owner, IPropertySymbol p, Compilation c)
         {
             w.Line();
             w.Open(Names.Cs(p.Type) + " " + owner + "." + Escape(p.Name));
-            if (p.GetMethod != null)
+            if (HasAccessor(p.GetMethod))
             {
                 w.Open("get");
                 LockOpen(w, "this");
@@ -615,7 +632,7 @@ namespace XLua.SourceGenerator
                 LockClose(w);
                 w.Close();
             }
-            if (p.SetMethod != null)
+            if (HasAccessor(p.SetMethod))
             {
                 w.Open("set");
                 LockOpen(w, "this");
@@ -642,13 +659,13 @@ namespace XLua.SourceGenerator
             var key = p.Parameters[0];
             w.Line();
             w.Open(Names.Cs(p.Type) + " " + owner + ".this[" + BridgeModifier(key) + Names.Cs(key.Type) + " p0]");
-            if (p.GetMethod != null)
+            if (HasAccessor(p.GetMethod))
             {
                 w.Open("get");
                 InterfaceMethod(w, null, p.GetMethod.Name, p.GetMethod, new[] { "p0" }, c);
                 w.Close();
             }
-            if (p.SetMethod != null)
+            if (HasAccessor(p.SetMethod))
             {
                 w.Open("set");
                 InterfaceMethod(w, null, p.SetMethod.Name, p.SetMethod, new[] { "p0", "value" }, c);

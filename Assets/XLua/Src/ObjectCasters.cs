@@ -1575,7 +1575,9 @@ namespace XLua
 #if XLUA_NO_REFLECTION
                 return genGeneratedTableCaster(type, fixTypeGetter);
 #else
-                FieldInfo[] fields = type.GetFields();
+                // Not the static fields, which GetFields() lists too: a key of the
+                // table with the name of one would change it for the whole program.
+                FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
                 // A struct table that sets none of the fields (Utils.StructTableSetNoField).
                 bool checkSetFields = type.IsValueType() && fields.Length > 0;
                 return limitNesting((RealStatePtr L, int idx, object target) =>

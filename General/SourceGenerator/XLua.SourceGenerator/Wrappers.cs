@@ -79,7 +79,7 @@ namespace XLua.SourceGenerator
         public string StructRegistration = ""; // b.Struct, b.Caster and b.ArrayAccessor statements
         public string StructManifest = "[]";   // JSON: the GCOptimize types and their layout
         public string PackManifest = "[]";     // JSON: the types with Pack/UnPack
-        public string NotPackable = "";        // GCOptimize structs read from tables only (XLSG010), one per line
+        public string NotPackable = "";        // "type|reason" lines: GCOptimize types that are not packed (XLSG010)
         public string UnboundStructs = "";     // "type|C# name|fields" lines: GCOptimize structs Lua cannot read without reflection (XLSG014)
         public string ExposedStructs = "";     // "type|C# name|fields|member|assembly" lines: the same for a referenced assembly's struct that a bound member passes (XLSG014)
         public string LinkXml = "";            // the link.xml fragment (LinkXml.cs), or ""
@@ -185,6 +185,11 @@ namespace XLua.SourceGenerator
                 // Generator.cs GetGenConfig: public, not obsolete, not a delegate, no compiler-generated name.
                 if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly) || named.TypeKind == TypeKind.Delegate
                     || named.MetadataName.Contains("<")) continue;
+                if (MemberContext.IsUnsupported(named))
+                {
+                    notWrapped.Add(e.LuaName + "|a ref struct, which cannot cross the bridge; Lua does not see its members");
+                    continue;
+                }
                 luaCallCSharp.Add(named);
             }
             foreach (var t in luaCallCSharp)
@@ -630,11 +635,11 @@ namespace XLua.SourceGenerator
             var methods = new List<IMethodSymbol>();
             foreach (var t in reflectionUse.Where(t => t.MightContainExtensionMethods))
             {
-                methods.AddRange(Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m)), ctx));
+                methods.AddRange(Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx));
             }
             foreach (var t in luaCallCSharp.Where(t => t.MightContainExtensionMethods))
             {
-                foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m)), ctx))
+                foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx))
                 {
                     var extended = m.Parameters[0].Type;
                     if (!ctx.Wrapped.Contains(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
@@ -652,8 +657,8 @@ namespace XLua.SourceGenerator
             for (int i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                delegates.Append("        delegate ").Append(Names.Cs(m.ReturnType)).Append(" __GEN_DELEGATE").Append(i).Append('(')
-                    .Append(string.Join(", ", m.Parameters.Select(p => Modifier(p, true) + Names.Cs(p.Type) + " p" + p.Ordinal))).Append(");\n");
+                delegates.Append("        delegate ").Append(m.ReturnsByRefReadonly ? "ref readonly " : m.ReturnsByRef ? "ref " : "").Append(Names.Cs(m.ReturnType)).Append(" __GEN_DELEGATE").Append(i).Append('(')
+                    .Append(string.Join(", ", m.Parameters.Select(p => Modifier(p) + Names.Cs(p.Type) + " p" + p.Ordinal))).Append(");\n");
                 var extended = m.Parameters[0].Type;
                 var slot = byType.FirstOrDefault(kv => SymbolEqualityComparer.Default.Equals(kv.Key, extended));
                 if (slot.Key == null)
@@ -701,18 +706,7 @@ namespace XLua.SourceGenerator
                     continue;
                 }
                 if (!ctx.IsSupportedGenericMethod(m)) continue;
-                var arguments = new ITypeSymbol[m.TypeParameters.Length];
-                for (int i = 0; i < arguments.Length; i++)
-                {
-                    var constraints = m.TypeParameters[i].ConstraintTypes;
-                    ITypeSymbol chosen = constraints[0];
-                    foreach (var c in constraints)
-                    {
-                        if (MemberContext.IsAssignable(ctx.Compilation, c, chosen, false)) chosen = c;
-                    }
-                    arguments[i] = chosen;
-                }
-                yield return m.Construct(arguments);
+                yield return m.Construct(m.TypeParameters.Select(ctx.StandIn).ToArray());
             }
         }
 
@@ -747,13 +741,13 @@ namespace XLua.SourceGenerator
             return "_" + (string.IsNullOrEmpty(p.Name) ? "arg" + p.Ordinal : p.Name);
         }
 
-        static string Modifier(IParameterSymbol p, bool declaration)
+        static string Modifier(IParameterSymbol p)
         {
             switch (p.RefKind)
             {
                 case RefKind.Out: return "out ";
                 case RefKind.Ref: return "ref ";
-                case RefKind.In: return declaration ? "in " : "";
+                case RefKind.In: return "in "; // written at the call too: F(x) prefers F(int) to F(in int)
                 default: return (int)p.RefKind == 4 ? "ref " : ""; // ref readonly, passed with ref
             }
         }
@@ -769,6 +763,7 @@ namespace XLua.SourceGenerator
                 var cls = p.ConstraintTypes.FirstOrDefault(x => x.TypeKind == TypeKind.Class);
                 return cls ?? t;
             }
+            if (t is IDynamicTypeSymbol) return c.ObjectType; // Names.Cs
             if (t is IArrayTypeSymbol a)
             {
                 var element = Effective(a.ElementType, c);
@@ -1034,12 +1029,14 @@ namespace XLua.SourceGenerator
         static string Push(ITypeSymbol t, string variable, Compilation c)
         {
             var e = Effective(t, c);
+            if (t is IDynamicTypeSymbol) variable = "(object)(" + variable + ")"; // Names.Cs
             string push;
             if (FixPush.TryGetValue(Names.Clr(e), out push)) return push + "(L, " + variable + ")";
             // TemplateCommon genPushAndUpdateTypes: without boxing (Structs.cs).
             var s = StructsOf(c).PushedType(e);
             if (s != null) return "Structs.Push_" + s.Id + "(translator, L, " + variable + ")";
-            if (e.TypeKind == TypeKind.Interface || (e.OriginalDefinition != null && e.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+            // Interfaces, ValueType and Enum: the value can be a struct or an enum.
+            if (e.TypeKind == TypeKind.Interface || e.SpecialType == SpecialType.System_ValueType || e.SpecialType == SpecialType.System_Enum || (e.OriginalDefinition != null && e.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
                 return "translator.PushAny(L, " + variable + ")";
             // A struct known here: what translator.Push(object) does for it,
             // without looking up the boxed value's Type (BindingApi.PushStruct).
@@ -1067,7 +1064,8 @@ namespace XLua.SourceGenerator
         static string Self(ITypeSymbol type, Compilation c)
         {
             string cs = Names.Cs(type);
-            if (IsStruct(type, c)) return cs + " gen_to_be_invoked;" + StructGet(type, "1", "gen_to_be_invoked", c);
+            if (IsStruct(type, c)) return cs + " gen_to_be_invoked;" + (IsStrictArg(type) && StructsOf(c).GetterOf(type) == null
+                ? "global::XLua.Binding.BindingApi.GetStructArg(translator, L, 1, out gen_to_be_invoked)" : StructGet(type, "1", "gen_to_be_invoked", c));
             if (type.SpecialType == SpecialType.System_Object) return "object gen_to_be_invoked = global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
             return cs + " gen_to_be_invoked = (" + cs + ")global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
         }
@@ -1082,7 +1080,7 @@ namespace XLua.SourceGenerator
         {
             if (!m.IsStatic) return true;
             if (!m.ReturnsVoid && !JustLuaType(m.ReturnType, c)) return true;
-            return m.Parameters.Any(p => p.IsParams || !JustLuaType(p.Type, c));
+            return m.Parameters.Any(p => p.IsParamsArray() || !JustLuaType(p.Type, c));
         }
 
         // ---- class wrappers (LuaClassWrap.tpl.txt) ----
@@ -1310,7 +1308,55 @@ namespace XLua.SourceGenerator
 
         static string Arguments(IParameterSymbol[] ps, int count)
         {
-            return string.Join(", ", ps.Take(count).Select(p => Modifier(p, false) + Local(p)));
+            return string.Join(", ", ps.Take(count).Select(p => Modifier(p) + Local(p)));
+        }
+
+        // The type arguments of a call: the constraint each type parameter stands
+        // for (Effective). Left to inference, the call can be ambiguous with
+        // another generic overload (CS0121) or bind a method that is not generic.
+        // Extension methods keep the inference, which gives the type of `this`.
+        static string TypeArguments(IMethodSymbol m, Compilation c)
+        {
+            return m.IsGenericMethod ? "<" + string.Join(", ", m.TypeParameters.Select(t => Cs(t, c))) + ">" : "";
+        }
+
+        // The object an instance method is called on. C# leaves overrides out of
+        // overload resolution and prefers any method that the derived class
+        // declares and the arguments convert to: with `override F(int)` next to
+        // `F(long)`, x.F(1) calls F(long). Such an override is called through the
+        // class that declares the method first, which ends in the same override.
+        static string Receiver(INamedTypeSymbol type, Overload o, int real, Compilation c, out bool cast)
+        {
+            var m = o.Method;
+            var declared = m;
+            while (declared.OverriddenMethod != null) declared = declared.OverriddenMethod;
+            cast = false;
+            int written = ExplicitDefaults(o, real) == "" ? real : o.Parameters.Length;
+            for (var t = type; t != null && !SymbolEqualityComparer.Default.Equals(t, declared.ContainingType); t = t.BaseType)
+            {
+                if (m.IsOverride && t.GetMembers(m.Name).OfType<IMethodSymbol>().Any(x => x.MethodKind == MethodKind.Ordinary && !x.IsOverride
+                    && c.IsSymbolAccessibleWithin(x, c.Assembly) && (Applicable(x, o.Parameters, real, c) || Applicable(x, o.Parameters, written, c)))) cast = true;
+            }
+            return cast ? "((" + Names.Cs(declared.ContainingType) + ")gen_to_be_invoked)" : "gen_to_be_invoked";
+        }
+
+        // Whether a call with the first `count` parameters as arguments could call x.
+        static bool Applicable(IMethodSymbol x, IParameterSymbol[] ps, int count, Compilation c)
+        {
+            var xs = x.Parameters;
+            bool hasParams = xs.Length > 0 && xs[xs.Length - 1].IsParams;
+            for (int i = 0; i < count; i++)
+            {
+                if (i >= xs.Length && !hasParams) return false;
+                var p = xs[Math.Min(i, xs.Length - 1)];
+                bool byRef = ps[i].RefKind != RefKind.None && !MemberContext.IsInParam(ps[i]);
+                if (byRef != (p.RefKind != RefKind.None && !MemberContext.IsInParam(p))) return false;
+                var from = Effective(ps[i].Type, c);
+                Func<ITypeSymbol, bool> takes = to => Names.IsOpen(to)
+                    || (byRef ? SymbolEqualityComparer.Default.Equals(from, to) : c.HasImplicitConversion(from, to));
+                if (!takes(p.Type) && !(p.IsParams && p.Type is IArrayTypeSymbol a && takes(a.ElementType))) return false;
+            }
+            return xs.Skip(count).All(p => p.IsOptional || p.IsParams);
         }
 
         // The arguments for the trailing optional parameters a call leaves out
@@ -1320,12 +1366,14 @@ namespace XLua.SourceGenerator
         // Unity 6000.6's PhysicsScene2D.GetRayIntersection(Ray, float, int = -5)
         // next to (Ray, float, int = -5, Allocator = ...) (CS0121). Written out,
         // the call binds the method that takes them all. "" when the call is not
-        // ambiguous, for extension methods, and when a default cannot be written
-        // as a constant.
-        static string ExplicitDefaults(Overload o, int real)
+        // ambiguous and when a default cannot be written as a constant. always:
+        // also when it is not ambiguous, for a call through a base class
+        // (Receiver), whose defaults can differ.
+        static string ExplicitDefaults(Overload o, int real, bool always = false)
         {
             var m = o.Method;
-            if (o.DefaultCount <= 0 || o.IsExtension || m.IsExtensionMethod) return "";
+            if (o.DefaultCount <= 0) return "";
+            if (o.IsExtension) real++; // the `this` argument
             var ps = m.Parameters;
             var others = new List<IMethodSymbol>();
             if (m.MethodKind == MethodKind.Constructor)
@@ -1354,9 +1402,9 @@ namespace XLua.SourceGenerator
             {
                 if (SymbolEqualityComparer.Default.Equals(other, m)) continue;
                 var ops = other.Parameters;
-                if (ops.Length <= real) continue;
+                if (ops.Length < real) continue; // as many: F(1) binds F(int) and not F(int, int = 5), whose result can differ
                 bool same = true;
-                for (int i = 0; i < real && same; i++) same = SymbolEqualityComparer.Default.Equals(ops[i].Type, ps[i].Type) && (ops[i].RefKind == RefKind.None) == (ps[i].RefKind == RefKind.None);
+                for (int i = 0; i < real && same; i++) same = (Names.IsOpen(ops[i].Type) || SymbolEqualityComparer.Default.Equals(ops[i].Type, ps[i].Type)) && (ops[i].RefKind == RefKind.None) == (ps[i].RefKind == RefKind.None);
                 for (int i = real; i < ops.Length && same; i++) same = ops[i].IsOptional || ops[i].IsParams;
                 if (same)
                 {
@@ -1364,7 +1412,7 @@ namespace XLua.SourceGenerator
                     break;
                 }
             }
-            if (!ambiguous) return "";
+            if (!ambiguous && !always) return "";
             var args = new List<string>();
             for (int i = real; i < ps.Length; i++)
             {
@@ -1378,9 +1426,10 @@ namespace XLua.SourceGenerator
         // A parameter's default value as a C# expression of its type, or null.
         static string DefaultLiteral(IParameterSymbol p)
         {
-            if (!p.IsOptional || p.IsParams || p.RefKind != RefKind.None || !p.HasExplicitDefaultValue) return null;
-            string name = LiteralTypeName(p.Type);
-            if (name == null) return null;
+            if (p.IsParamsArray()) return "new " + Names.Cs(p.Type) + " { }";
+            if (!p.IsOptional || (p.RefKind != RefKind.None && p.RefKind != RefKind.In) || !p.HasExplicitDefaultValue) return null;
+            if (Names.IsOpen(p.Type)) return null;
+            string name = Names.Cs(p.Type);
             object v = p.ExplicitDefaultValue;
             if (v == null) return "default(" + name + ")";
             string text = ConstantText(v);
@@ -1412,21 +1461,54 @@ namespace XLua.SourceGenerator
             }
         }
 
-        // The C# name of a type for a cast or default(...): keywords, T? and
-        // the global:: names of non-generic types; null for anything else.
-        static string LiteralTypeName(ITypeSymbol t)
+        // C# makes `new T(...)` set the required members of T (C# 11), which would
+        // overwrite what the constructor and the initializers give them.
+        // Such a constructor is called through reflection (BindingApi.Construct).
+        static bool NeedsReflection(ITypeSymbol type, IMethodSymbol constructor)
         {
-            if (t is INamedTypeSymbol nullable && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            return MemberContext.HasRequiredMembers(type) && !constructor.GetAttributes().Any(a => a.AttributeClass != null
+                && a.AttributeClass.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute");
+        }
+
+        // new T()
+        static string New(ITypeSymbol type)
+        {
+            string cs = Names.Cs(type);
+            return NeedsReflection(type, ((INamedTypeSymbol)type).InstanceConstructors.First(c => c.Parameters.Length == 0))
+                ? "(" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[0], null)" : "new " + cs + "()";
+        }
+
+        // var gen_ret = new T(arguments);
+        static void Construct(Writer w, INamedTypeSymbol type, Overload overload, int real)
+        {
+            string cs = Names.Cs(type);
+            var ps = overload.Parameters;
+            if (!NeedsReflection(type, overload.Method))
             {
-                string inner = LiteralTypeName(nullable.TypeArguments[0]);
-                return inner == null ? null : inner + "?";
+                w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
+                return;
             }
-            if (!(t is INamedTypeSymbol named) || named.TypeKind == TypeKind.Error || named.IsGenericType) return null;
-            for (var d = named.ContainingType; d != null; d = d.ContainingType)
+            w.Line("var __args = new object[] { " + string.Join(", ", ps.Select((p, i) => i >= real ? DefaultLiteral(p) ?? "default(" + Names.Cs(p.Type) + ")"
+                : p.RefKind == RefKind.Out ? "null" : Local(p))) + " };");
+            w.Line("var gen_ret = (" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[] { "
+                + string.Join(", ", ps.Select(p => "typeof(" + Names.Cs(p.Type) + ")" + (p.RefKind == RefKind.None ? "" : ".MakeByRefType()"))) + " }, __args);");
+            for (int i = 0; i < real; i++)
             {
-                if (d.IsGenericType) return null;
+                if (ps[i].RefKind != RefKind.None) w.Line(Local(ps[i]) + " = (" + Names.Cs(ps[i].Type) + ")__args[" + i + "];");
             }
-            return Names.Cs(named);
+        }
+
+        // Before the call: a local for each argument. Lua passes nothing for an
+        // out parameter, so the arguments after it move up.
+        static void ReadArguments(Writer w, IParameterSymbol[] ps, int count, int offset, bool hasParams, Compilation c)
+        {
+            int inPos = 0;
+            for (int pi = 0; pi < count; pi++)
+            {
+                var p = ps[pi];
+                if (p.RefKind == RefKind.Out) w.Line(Cs(p.Type, c) + " " + Local(p) + ";");
+                else w.Line(Cast(p.Type, ++inPos + offset, Local(p), true, hasParams && pi == ps.Length - 1, c) + ";");
+            }
         }
 
         // After the call: by-ref results are pushed, ref structs updated in place.
@@ -1782,7 +1864,7 @@ namespace XLua.SourceGenerator
         {
             var ps = o.Parameters;
             int real = ps.Length - o.DefaultCount;
-            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
             // A call that leaves the params array out with the defaults takes no
             // more arguments than its parameters, as in emitted and reflection
             // wrappers: it dropped the others.
@@ -1834,14 +1916,10 @@ namespace XLua.SourceGenerator
                 k.Body = () =>
                 {
                     int real = ps.Length - overload.DefaultCount;
-                    bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+                    bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
                     int outNum = CountOut(ps);
-                    for (int pi = 0; pi < real; pi++)
-                    {
-                        var p = ps[pi];
-                        w.Line(Cast(p.Type, pi + 2, Local(p), true, hasParams && pi == ps.Length - 1, c) + ";");
-                    }
-                    w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
+                    ReadArguments(w, ps, real, 1, hasParams, c);
+                    Construct(w, type, overload, real);
                     if (outNum + 1 > 10) w.Line("global::XLua.Binding.BindingApi.EnsureStack(L, " + (outNum + 1) + ");");
                     w.Line(Push(type, "gen_ret", c) + ";");
                     PushResults(w, ps, real, 1, c);
@@ -2043,7 +2121,7 @@ namespace XLua.SourceGenerator
             int outNum = CountOut(ps);
             bool hasReturn = !m.ReturnsVoid;
             int real = ps.Length - o.DefaultCount;
-            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParams;
+            bool hasParams = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
             if (m.Name == "get_Item" && m.MethodKind == MethodKind.PropertyGet)
             {
                 w.Line(Cast(m.Parameters[0].Type, 2, "key", true, false, c) + ";");
@@ -2057,33 +2135,23 @@ namespace XLua.SourceGenerator
             }
             else
             {
-                int inPos = 0;
-                for (int pi = 0; pi < real; pi++)
-                {
-                    var p = ps[pi];
-                    if (p.RefKind != RefKind.Out)
-                    {
-                        inPos++;
-                        w.Line(Cast(p.Type, inPos + offset, Local(p), true, hasParams && pi == ps.Length - 1, c) + ";");
-                    }
-                    else
-                    {
-                        w.Line(Cs(p.Type, c) + " " + Local(p) + ";");
-                    }
-                }
+                ReadArguments(w, ps, real, offset, hasParams, c);
                 string call;
                 if (o.IsExtension)
                 {
                     string args = Arguments(ps, real);
-                    call = Names.Cs(m.ContainingType) + "." + Escape(m.Name) + "(gen_to_be_invoked" + (args.Length > 0 ? ", " + args : "") + ")";
+                    call = Names.Cs(m.ContainingType) + "." + Escape(m.Name) + "(gen_to_be_invoked" + (args.Length > 0 ? ", " + args : "")
+                        + ExplicitDefaults(o, real) + ")";
                 }
                 else if (group.IsStatic)
                 {
-                    call = Names.Cs(m.ContainingType) + "." + Escape(m.Name) + "(" + Arguments(ps, real) + ExplicitDefaults(o, real) + ")";
+                    call = Names.Cs(m.ContainingType) + "." + Escape(m.Name) + TypeArguments(m, c) + "(" + Arguments(ps, real) + ExplicitDefaults(o, real) + ")";
                 }
                 else
                 {
-                    call = "gen_to_be_invoked." + Escape(m.Name) + "(" + Arguments(ps, real) + ExplicitDefaults(o, real) + ")";
+                    bool cast;
+                    call = Receiver(type, o, real, c, out cast) + "." + Escape(m.Name) + TypeArguments(m, c) + "(" + Arguments(ps, real)
+                        + ExplicitDefaults(o, real, cast) + ")";
                 }
                 w.Line((hasReturn ? "var gen_ret = " : "") + call + ";");
                 int results = outNum + (hasReturn ? 1 : 0);

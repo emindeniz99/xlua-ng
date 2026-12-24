@@ -103,7 +103,8 @@ namespace XLua.SourceGenerator
             {
                 foreach (var line in wrappers.NotPackable.Split('\n'))
                 {
-                    spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.NotPackable, Location.None, line));
+                    int bar = line.IndexOf('|');
+                    spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.NotPackable, Location.None, line.Substring(0, bar), line.Substring(bar + 1)));
                 }
             }
             if (wrappers.UnboundStructs.Length > 0)

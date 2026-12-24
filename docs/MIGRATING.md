@@ -158,6 +158,19 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | Endless recursion that goes from a coroutine to C# and from there to Lua (Lua 5.3 to 5.5) | Lua's count of nested C calls (200) started again in each round, because C# calls Lua on the main thread: a C stack overflow, which ends the process | Raises "C stack overflow" at 200 nested C calls, whatever threads they run on. LuaJIT counts only the C# functions, as before | `fix(native): count nested C calls across coroutines and C#` |
 | A Lua function given to C# as a delegate again at the moment the garbage collector frees its earlier delegate on another thread | `NullReferenceException`, once in about a million conversions in a test that collected all the time | Makes a new delegate | `fix(runtime): read a delegate bridge's weak reference once` |
 | A memory snapshot (`XLUA_MEMORY_DIAGNOSTICS`) or the old leak checker, run while `load` calls its reader function (Lua 5.3 to 5.5) | Read the upvalues of the function that is still loading through a null pointer: a crash | The unfinished function is reported without upvalues | `fix(native): skip a function that is still loading in a snapshot` |
+| A constructor with an `out` parameter before another parameter, in generated code (also `GEN_CODE_MINIMIZE`) | The arguments after the `out` parameter were read one place too far: `C(out int a, int b)` called with 5 got `b` = 0 | Read in order, as for methods and as without generated code | `fix(generator): read constructor arguments after an out parameter` |
+| A `[LuaCallCSharp]` enum of type `long` or `ulong`, in generated code (also `GEN_CODE_MINIMIZE`) | Values were cut to 32 bits, and two values with the same low bits became the same object | The whole value | `fix(generator): keep all 64 bits of a long enum` |
+| A method whose overload C# chooses otherwise than Lua's best match, in generated code (also `GEN_CODE_MINIMIZE`): an override next to a new overload (`override F(int)` and `F(long)`), `F(in int)` next to `F(int)`, `F(int)` next to `F(int, int = 5)`, a generic next to a plain overload | The arguments were matched with one overload and the call went to another: `F(1)` called `F(long)`. With different results the code did not compile | The matched overload is called, as without generated code | `fix(generator): call the overload the arguments were matched with` |
+| A property named `Item` in a class without an indexer, in generated code (also `GEN_CODE_MINIMIZE`) | Missing: reading gave nil and setting raised an error | Bound, as without generated code | `fix(generator): bind a property named Item` |
+| A Lua table converted to a `[GCOptimize]` class with a base class, in generated code | The public fields of the base class were ignored | Set, as for a class without `[GCOptimize]`; also a field that the class hides with a member of the same name | `fix(generator): set inherited fields of a class from a table` |
+| A value of type `System.ValueType` or `System.Enum` that generated code passes to Lua (results, `out` values, arguments of delegates) | A number or `bool` came to Lua as a C# object. A `[LuaCallCSharp]` enum or `[GCOptimize]` struct could not go back to C#: "unpack fail for Color" | Comes as a result of type `object` does | `fix(generator): push ValueType and Enum values by their type` |
+| `[Out]` or `[In, Out]` on a parameter that is not `out` (`int Read([Out] byte[] buffer, int count)`), in emitted wrappers and bridges, and `[Out]` alone in reflection wrappers | Taken for an `out` parameter: Lua did not pass it, the method got null, the next arguments moved up, and the array was an extra result | An ordinary parameter, as in generated code. Drop workarounds that leave the argument out | `fix(runtime): take [Out] for out only on by-ref parameters` |
+| Setting an indexer through a reflection wrapper with a value that does not fit (`obj[1] = "x"` for `int this[int]`) | Stored 0 or null | Raises an error, as in generated and emitted wrappers | `fix(runtime): check the value a reflected indexer sets` |
+| A class whose overloads of a name Lua cannot call (a generic method without a class constraint), through a reflection wrapper, with a method of that name in a base class | Every call raised `invalid arguments` | The base class's method is called, as in generated and emitted wrappers. Without one the name is nil | `fix(runtime): do not hide a base method behind uncallable ones` |
+| A Lua table converted to a class or struct through reflection, with a key that names a public static field | The static field was set, for the whole program; a `const` raised an error | Only instance fields are set, as in generated code | `fix(runtime): do not set static fields from a table` |
+| `params byte[]` in emitted wrappers and bridges | The method got null for `F(1, 2)` and the bytes of the text for `F("abc")`; a Lua function called through a `params byte[]` delegate got one string | One Lua value per element, as in generated code and reflection. To pass a whole string, declare `byte[]` without `params` | `fix(runtime): pass a params byte[] by element in emitted code` |
+| `S(...)` through a reflection wrapper for a struct | `S()` gave the zero struct although a constructor had only optional, `params` or `out` parameters; a struct without constructors took any arguments and ignored them | `S()` calls that constructor, as in generated and emitted wrappers (C#'s own `new S()` still gives the zero struct). Arguments that fit no constructor raise `invalid arguments` | `fix(runtime): construct a reflected struct as generated code does` |
+| A struct method, property or indexer called without the struct (`s.Move(nil, 1)`), in generated code, for a struct without `[GCOptimize]` | Ran on a zero struct | Raises `S expected, got nil`, as for `[GCOptimize]` structs and without generated code | `fix(generator): refuse nil for the self of a struct` |
 
 ## Opt-in defines (no change unless defined)
 
@@ -1425,7 +1438,23 @@ pushers (M4):
   `[assembly: GCOptimize]`, such as xLua's UnityEngine defaults) is pushed
   without boxing in the assemblies that use it too, through their own copy of
   the helpers. A `[GCOptimize]` struct that cannot be packed (a field that is
-  not a primitive, `decimal` or packable struct) gets warning `XLSG010`.
+  not a primitive, `decimal` or packable struct) gets warning `XLSG010`. So does
+  a type that generated C# cannot fill: one with a readonly field or a fixed
+  buffer, an `[AdditionalProperties]` property without a public get and set
+  accessor, or a class without a public constructor that takes no arguments.
+  It is pushed boxed and a Lua table converts to it through reflection; the
+  generated code did not compile before.
+- **Members left out because C# cannot call them** (the generated code did not
+  compile, or the generator stopped with `CS8785` and bound nothing): operators
+  that both operand types declare, overrides of a member marked
+  `[Obsolete("...", true)]` (Lua still sees them without generated code), arrays and generic types of pointers, `static
+  virtual` interface members, generic methods where no class fits a type
+  parameter (`new()` with an abstract class, a parameter without a class
+  constraint in an array or `out` parameter). A `ref struct` in `LuaCallCSharp`
+  gets info `XLSG004` and no wrapper, and so does an interface in
+  `CSharpCallLua` with a non-public abstract member. A C# 13 `params List<T>`
+  parameter is one argument, not the rest of them. A method with
+  `params ReadOnlySpan<T>` stays left out, as every one with a span.
 - **Hotfix bridges per assembly (M7):** an assembly with `[Hotfix]` types (on
   the type or `[assembly: Hotfix(typeof(T), flags)]` in that assembly) gets an
   internal `HotfixBridges` class with the bridges of its injectable methods,

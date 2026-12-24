@@ -140,6 +140,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseReflectedNullableParams"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseRelease"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseReleaseEnum"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseShapesReflected"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseStructEvent"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseTableLengths"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseToFunction"] = true,

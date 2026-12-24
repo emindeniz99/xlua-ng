@@ -679,7 +679,7 @@ it has no wrapper, so `CS.Game.Shop` resolves after renaming.
 | XLSG007 | error | `BindingApi.Version` differs from the generator's |
 | XLSG008 | info | Type already bound by a referenced assembly |
 | XLSG009 | warning | `[Hotfix]` on a type in another assembly (needs its own assembly's attribute) |
-| XLSG010 | warning | GCOptimize struct not packable, so `PackAsTable` or the default path is used (`SizeOf` == -1, `Gen.cs:1757-1760`) |
+| XLSG010 | warning | GCOptimize type that is not packed, with the reason: not packable, so `PackAsTable` or the default path is used (`SizeOf` == -1, `Gen.cs:1757-1760`) |
 | XLSG011 | info | A configuration list, which the source generator does not read (since M11 nothing does; convert it with the migration tool) |
 | XLSG012 | error | The assembly references XLua but not XLua.Core; the message names the asmdef and the line to add, and nothing is generated ([Generated code without XLua.Core](#generated-code-without-xluacore-measured-not-taken)) |
 | XLSG013 | warning | The `GEN_CODE_MINIMIZE` mode of the assembly differs from xLua's ([GCM mode as implemented](#gcm-mode-as-implemented-2026-10-18)) |
@@ -1642,7 +1642,8 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   there, against 2021.3, 6000.3 and 6000.6).
 - **XLSG010** is a warning for a GCOptimize struct of this assembly that cannot
   be packed, as section 5.8 says; GCOptimize classes (table-read by design) get
-  none.
+  none. Since 2026-12-23 it also names the types, classes included, that
+  generated C# cannot fill (`Structs.Unassignable`), with the reason.
 - **Differences from legacy,** all outside the suite's configuration: keyword
   field names are escaped in C# (legacy wrote `val.class`, and its table
   reader looked up the escaped name `@class` in Lua); and the property

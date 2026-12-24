@@ -127,6 +127,7 @@ namespace XLua.SourceGenerator
             foreach (var c in type.InstanceConstructors)
             {
                 if (c.IsImplicitlyDeclared && type.IsValueType) continue; // not in metadata
+                if (!MemberContext.CanCrossBridge(c)) continue;
                 yield return c;
             }
         }
@@ -188,7 +189,7 @@ namespace XLua.SourceGenerator
             if (!m.IsStatic && ((IsValueTypeForHotfix(type) && !boxing && IsNotPublic(type)) || HasGenericParameter(type))) return true;
             foreach (var p in m.Parameters)
             {
-                if ((((IsValueTypeForHotfix(p.Type) && !boxing) || p.RefKind != RefKind.None || p.IsParams) && IsNotPublic(p.Type)) || HasGenericParameter(p.Type))
+                if ((((IsValueTypeForHotfix(p.Type) && !boxing) || p.RefKind != RefKind.None || p.IsParamsArray()) && IsNotPublic(p.Type)) || HasGenericParameter(p.Type))
                     return true;
             }
             return false;
@@ -206,7 +207,7 @@ namespace XLua.SourceGenerator
             }
             foreach (var p in BridgeSignature.Of(m).Parameters.Zip(m.Parameters, (bp, ps) => new { bp, ps }))
             {
-                bool keep = p.ps.RefKind != RefKind.None || p.ps.IsParams || (IsValueTypeForHotfix(p.ps.Type) && !boxing);
+                bool keep = p.ps.RefKind != RefKind.None || p.ps.IsParamsArray() || (IsValueTypeForHotfix(p.ps.Type) && !boxing);
                 if (!keep) p.bp.Type = objectType;
                 sig.Parameters.Add(p.bp);
             }

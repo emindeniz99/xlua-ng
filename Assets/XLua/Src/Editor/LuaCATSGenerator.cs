@@ -265,7 +265,7 @@ namespace CSObjectWrapEditor
                 {
                     var p = parameters[i];
                     var pt = p.ParameterType;
-                    bool outOnly = p.IsOut && pt.IsByRef;
+                    bool outOnly = p.IsOut && !p.IsIn && pt.IsByRef;
                     if (!outOnly)
                     {
                         bool vararg = i == parameters.Length - 1 && pt.IsArray && p.IsDefined(typeof(ParamArrayAttribute), false);
@@ -294,7 +294,7 @@ namespace CSObjectWrapEditor
                 for (int i = skipFirst ? 1 : 0; i < parameters.Length; i++)
                 {
                     var p = parameters[i];
-                    if ((p.IsOut || p.ParameterType.IsByRef) && !XLua.Utils.IsInParameter(p))
+                    if (p.ParameterType.IsByRef && !XLua.Utils.IsInParameter(p))
                     {
                         sig.Returns.Add(new KeyValuePair<string, string>(TypeName(p.ParameterType, false), luaName(p.Name, i)));
                     }
@@ -311,7 +311,7 @@ namespace CSObjectWrapEditor
                 for (int i = 0; i < parameters.Length; i++)
                 {
                     var p = parameters[i];
-                    if (!(p.IsOut && p.ParameterType.IsByRef))
+                    if (!(p.IsOut && !p.IsIn && p.ParameterType.IsByRef))
                     {
                         sig.Params.Add(new Param() { Name = luaName(p.Name, i), Type = TypeName(p.ParameterType, false) });
                     }
@@ -323,7 +323,7 @@ namespace CSObjectWrapEditor
                 {
                     sig.Returns.Add(new KeyValuePair<string, string>(TypeName(invoke.ReturnType, true), null));
                 }
-                foreach (var p in parameters.Where(p => (p.IsOut || p.ParameterType.IsByRef) && !XLua.Utils.IsInParameter(p)))
+                foreach (var p in parameters.Where(p => p.ParameterType.IsByRef && !XLua.Utils.IsInParameter(p)))
                 {
                     sig.Returns.Add(new KeyValuePair<string, string>(TypeName(p.ParameterType, true), null));
                 }

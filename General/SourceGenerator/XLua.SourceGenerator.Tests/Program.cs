@@ -1744,6 +1744,224 @@ namespace Game
         Assert.True(Overloads(player, "Convert", false).Length == 0, "Convert left out");
     }
 
+    static string Text(Run run)
+    {
+        return string.Join("\n", run.Result.GeneratedSources.Select(s => s.SourceText.ToString()));
+    }
+
+    static void Contains(string text, string part)
+    {
+        Assert.True(text.Contains(part), "no <" + part + "> in:\n" + text);
+    }
+
+    // The call in a wrapper binds the overload that was chosen for the
+    // arguments, where C#'s own choice for them would be another one: it does
+    // not see an override next to a new overload (F(int) and F(long)), prefers
+    // F(int) to F(in int), and leaves the choice between methods with defaults
+    // to the caller (CS0121).
+    public static void CallsBindTheChosenOverload()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    public class Base { public virtual int F(int x, int n = 1) { return 1; } public virtual int G(int x) { return 1; }
+        public virtual int Text(string s = """") { return 1; } public int Text(DayOfWeek d = 0) { return 1; } }
+    [LuaCallCSharp] public class Derived : Base
+    {
+        public override int F(int x, int n = 2) { return 2; }
+        public long F(long x) { return 3; }
+        public override int G(int x) { return 2; }
+        public int G(string x) { return 3; }
+        public override int Text(string s = """") { return 2; }
+        public string Text<A>(A a) where A : Base { return null; }
+        public int In(in int x) { return 1; }
+        public string In(int x) { return null; }
+        public int Same(int x) { return 1; }
+        public string Same(int x, int n = 5) { return null; }
+        public int Rest(DayOfWeek x = DayOfWeek.Friday) { return 1; }
+        public string Rest(double x = 2, params int[] rest) { return null; }
+        public int T<A>(A a) where A : Base { return 1; }
+        public string T(Base a) { return null; }
+        public int U(Base a, int n = 3) { return 1; }
+        public string U<A>(A a) where A : Base { return null; }
+    }
+    [LuaCallCSharp] public static class Ext
+    {
+        public static int E(this Derived d, int x, int n = 1) { return 1; }
+        public static string E(this Derived d, int x, string s = ""s"") { return null; }
+    }
+}");
+        Assert.Compiles(run);
+        string text = Text(run);
+        Contains(text, "((global::Game.Base)gen_to_be_invoked).F(_x, (int)(2));");
+        Contains(text, "gen_to_be_invoked.G(_x);");
+        Contains(text, "((global::Game.Base)gen_to_be_invoked).Text((string)(\"\"));");
+        Contains(text, "gen_to_be_invoked.In(in _x);");
+        Contains(text, "gen_to_be_invoked.Same(_x, (int)(5));");
+        Contains(text, "gen_to_be_invoked.Rest((double)(2D), new int[] { });");
+        Contains(text, "gen_to_be_invoked.T<global::Game.Base>(_a);");
+        Contains(text, "gen_to_be_invoked.U(_a, (int)(3));");
+        Contains(text, "global::Game.Ext.E(gen_to_be_invoked, _x, (string)(\"s\"));");
+    }
+
+    // A generic method is bound with the class each type parameter is
+    // constrained to. One where no such class fits is left out: a parameter
+    // without one, also as an element or an out parameter, and `new()` on an
+    // abstract class. An extension method like that ended the generator. The
+    // receiver of an extension method can also stand for an interface.
+    public static void GenericMethodsWithoutAClassForAParameter()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    public abstract class Shape { }
+    public class Box { }
+    public class Sized { public Sized(int n) { } }
+    public interface INamed { }
+    public interface IAged { }
+    [LuaCallCSharp] public class Player : INamed, IAged
+    {
+        public int Out<A, B>(A a, out B b) where A : Box { b = default(B); return 1; }
+        public int Array<A, B>(A a, B[] b) where A : Box { return 1; }
+        public int NewAbstract<A>(A a) where A : Shape, new() { return 1; }
+        public int NewArgument<A>(A a) where A : Sized, new() { return 1; }
+        public int New<A>(A a) where A : Box, new() { return 1; }
+        public A[] Element<A>(A a, out A b) where A : Box { b = null; return null; }
+    }
+    [LuaCallCSharp] public static class Extensions
+    {
+        public static void Pair<A, B>(this A a, B[] b) where A : Player { }
+        public static int Open<A, B>(this A a, out B b) where A : Player { b = default(B); return 1; }
+        public static int Fits<A>(this A a, int n = 1) where A : Player { return n; }
+        public static int Named<A>(this A a) where A : INamed { return 1; }
+        public static int NamedPlayer<A>(this A a, A[] b) where A : Player, INamed { return 1; }
+        public static int NamedAndAged<A>(this A a) where A : INamed, IAged { return 1; }
+        public static int NewNamed<A>(this A a) where A : INamed, new() { return 1; }
+    }
+}");
+        Assert.Compiles(run);
+        var player = ManifestType(run, "Game.Player");
+        foreach (var name in new[] { "Out", "Array", "NewAbstract", "NewArgument", "Pair", "Open", "NamedAndAged", "NewNamed" })
+            Assert.True(Overloads(player, name, false).Length == 0, name + " is left out");
+        foreach (var name in new[] { "New", "Element", "Fits", "Named", "NamedPlayer" })
+            Assert.True(Overloads(player, name, false).Length > 0, name + " is bound");
+    }
+
+    // Members that C# itself cannot call, or whose type it cannot name in a
+    // wrapper, are left out: the code did not compile.
+    public static void MembersCSharpCannotCallAreLeftOut()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    [LuaCallCSharp] public ref struct Window { public int Size; public int Read() { return 1; } }
+    [LuaCallCSharp] public class A { public static A operator +(A a, B b) { return a; } public static A operator -(A a, B b) { return a; } }
+    [LuaCallCSharp] public class B { public static A operator +(A a, B b) { return a; } }
+    [LuaCallCSharp] public unsafe class Pointers
+    {
+        public int*[] Field;
+        public event Action<int*[]> Event;
+        public int Take(int*[] a) { return 1; }
+        public List<int*[]> Give() { return null; }
+        public int Ok(int a) { return a; }
+    }
+    public class Old { [Obsolete(""no"", true)] public virtual int F(int a) { return 1; } [Obsolete(""no"", true)] public virtual int P { get { return 1; } } }
+    [LuaCallCSharp] public class Init { public int this[int i] { get { return i; } init { } } public int this[string s] { get { return 1; } init { } } }
+    [LuaCallCSharp] public class New : Old { public override int F(int a) { return 2; } public override int P { get { return 2; } } public int Ok(int a) { return a; } }
+}");
+        Assert.Compiles(run);
+        Assert.Diagnostics(run, Enumerable.Repeat("XLSG004:Info", 7).ToArray());
+        var text = string.Join("\n", run.Result.Diagnostics.Select(d => d.GetMessage()));
+        Contains(text, "Window");
+        Contains(text, "this[]: an init-only setter");
+        Contains(text, "F: it overrides a member marked [Obsolete(..., true)], so C# cannot call it (CS0619)");
+        Contains(text, "op_Addition: an operator that the other operand's type declares too, so C# cannot call it (CS0034)");
+        Same(new[] { "op_Subtraction" }, ManifestType(run, "Game.A").GetProperty("operators").EnumerateArray().Select(o => o.GetProperty("name").GetString()).ToArray(), "operators of A");
+        foreach (var type in new[] { "Game.Pointers", "Game.New" })
+            Same(new[] { "Ok" }, ManifestType(run, type).GetProperty("methods").EnumerateArray().Select(o => o.GetProperty("name").GetString()).ToArray(), "methods of " + type);
+        Assert.Equal(0, ManifestType(run, "Game.Pointers").GetProperty("events").GetArrayLength(), "events of Pointers");
+        Assert.Equal(0, ManifestType(run, "Game.New").GetProperty("getters").GetArrayLength(), "getters of New");
+    }
+
+    // dynamic is object to Lua: the wrappers and bridges compile without the
+    // runtime binder of Microsoft.CSharp.
+    public static void DynamicIsObject()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    [LuaCallCSharp] public class Player { public dynamic F(dynamic a, List<dynamic> b) { return a; } public dynamic P { get; set; } public dynamic Field; }
+    [CSharpCallLua] public delegate dynamic D(dynamic a, ref dynamic b);
+}");
+        Assert.Compiles(run);
+        // A type argument can stay dynamic: it makes no call a dynamic one.
+        Assert.True(!Text(run).Replace("<dynamic>", "").Contains("dynamic"), "no dynamic in the generated code");
+    }
+
+    // C# ends a line, and so a string literal, at U+0085, U+2028 and U+2029.
+    public static void LiteralsKeepOnOneLine()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+[LuaCallCSharp] public class Player
+{
+    public string F(string s = ""a\u2028\u2029\u0085\ud800"") { return s; }
+    public string F(string s = ""a\u2028\u2029\u0085\ud800"", int n = 1) { return s; }
+}");
+        Assert.Compiles(run);
+        Contains(Text(run), "(string)(\"a\\u2028\\u2029\\u0085\\ud800\")");
+    }
+
+    // Interface members a bridge cannot implement: the type gets no bridge
+    // (XLSG004) instead of code that does not compile.
+    public static void InterfaceBridgesOfAccessibleMembers()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+namespace Game
+{
+    [CSharpCallLua] public interface IProtected { void F(); protected void G(); }
+    [CSharpCallLua] public interface IInternalSet { int P { get; internal set; } }
+    public interface IPair<A, B> { int F(A a); int F(B b); }
+    [CSharpCallLua] public interface ISame : IPair<int, int> { }
+    [CSharpCallLua] public interface IPrivateSet { int P { get { return 1; } private set { } } int F(); }
+}");
+        Assert.Compiles(run);
+        var bridges = Text(run);
+        Contains(bridges, "global::XLua.LuaBase, global::Game.IPrivateSet");
+        foreach (var name in new[] { "IProtected", "IInternalSet", "ISame" })
+        {
+            Assert.True(!bridges.Contains("LuaBase, global::Game." + name), name + " has no bridge:\n" + bridges);
+            Assert.True(run.Result.Diagnostics.Any(d => d.GetMessage().Contains("Game." + name)), name + " is reported: " + string.Join("\n", run.Result.Diagnostics));
+        }
+    }
+
+    // [GCOptimize] types whose members the generated code cannot assign are
+    // pushed boxed and read through reflection (XLSG010), and those that need
+    // no code get none.
+    public static void GCOptimizeOfTypesThatCannotBeFilled()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+[assembly: GCOptimize(typeof((int, float)))]
+[assembly: GCOptimize(typeof(decimal))]
+[assembly: GCOptimize(typeof(int?))]
+namespace Game
+{
+    [GCOptimize] public struct ReadOnly { public readonly int X; public int Y; }
+    [GCOptimize] public unsafe struct Fixed { public fixed int X[4]; public int Y; }
+    [GCOptimize] public struct GetOnly { public int X; [AdditionalProperties] public int P { get { return 1; } } }
+    [GCOptimize] public struct PrivateSet { public int X; [AdditionalProperties] public int P { get; private set; } }
+    [GCOptimize] public class NoConstructor { public int X; public NoConstructor(int x) { } }
+    [GCOptimize] public abstract class Abstract { public int X; }
+    [GCOptimize] public ref struct Window { public int X; }
+    [GCOptimize] public struct Good { public int X; }
+    [LuaCallCSharp] public class Player { public (int, float) Pair(ReadOnly r, Fixed f, GetOnly g, PrivateSet p, NoConstructor n, Good d) { return default; } }
+}");
+        Assert.Compiles(run);
+        var structs = ManifestType(run, null).GetProperty("structs").EnumerateArray().Select(s => s.GetProperty("type").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Same(new[] { "Game.Good", "System.ValueTuple`2[System.Int32,System.Single]" }, structs, "types with generated code");
+        foreach (var name in new[] { "ReadOnly", "Fixed", "GetOnly", "PrivateSet", "NoConstructor", "Abstract", "Window" })
+            Assert.True(run.Result.Diagnostics.Any(d => d.Id == "XLSG010" && d.GetMessage().Contains("'Game." + name + "'")), name + " is reported:\n" + string.Join("\n", run.Result.Diagnostics));
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,

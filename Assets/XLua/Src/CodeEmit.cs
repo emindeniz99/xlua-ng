@@ -235,8 +235,9 @@ namespace XLua
         {
             var paramElemType = type.IsByRef ? type.GetElementType() : type;
             var ldd = isArg ? OpCodes.Ldarg : OpCodes.Ldloc;
-            MethodInfo pusher;
-            if (fixPush.TryGetValue(paramElemType, out pusher))
+            MethodInfo pusher = null;
+            // byte[] is one Lua string, but a params byte[] is its elements.
+            if (!isParam && fixPush.TryGetValue(paramElemType, out pusher))
             {
                 il.Emit(OpCodes.Ldloc, L);
                 il.Emit(ldd, dataPos);
@@ -399,7 +400,9 @@ namespace XLua
         // or out value), not an argument: integers use xlua_get* (fixCaster).
         private void EmitGetObject(ILGenerator il, int offset, Type type, LocalBuilder L, LocalBuilder translator, LocalBuilder offsetBase, bool isParam = false, bool luaResult = false)
         {
-            if (!fixCaster.ContainsKey(type) && !typedCaster.ContainsKey(type))
+            // byte[] is one Lua string, but a params byte[] is the rest of the arguments.
+            bool isFix = !isParam && fixCaster.ContainsKey(type);
+            if (!isFix && !typedCaster.ContainsKey(type))
             {
                 il.Emit(OpCodes.Ldloc, translator); // translator
             }
@@ -421,8 +424,9 @@ namespace XLua
             {
                 il.Emit(OpCodes.Call, caster);
             }
-            else if (fixCaster.TryGetValue(type, out caster))
+            else if (isFix)
             {
+                caster = fixCaster[type];
                 il.Emit(OpCodes.Call, caster);
             }
             else if (typedCaster.TryGetValue(type, out caster))
@@ -1056,7 +1060,7 @@ namespace XLua
             bool hasParamArray = false;
             foreach (var pinfo in parameters)
             {
-                if (pinfo.IsOut) continue;
+                if (Utils.IsOutParameter(pinfo)) continue;
                 if (pinfo.IsDefined(typeof(ParamArrayAttribute), false)) hasParamArray = true;
                 else fixedPushes++;
             }
@@ -1139,12 +1143,12 @@ namespace XLua
             int in_param_count = 0;
             int out_param_count = 0;
             bool has_params = false;
-            bool guarded = beginGuardedPush(il, parameters.Where(p => !p.IsOut).Select(p => p.ParameterType).ToArray());
+            bool guarded = beginGuardedPush(il, parameters.Where(p => !Utils.IsOutParameter(p)).Select(p => p.ParameterType).ToArray());
             //translator.PushAny(L, param_in)
             for (int i = 0; i < parameters.Length; ++i)
             {
                 var pinfo = parameters[i];
-                if (!pinfo.IsOut)
+                if (!Utils.IsOutParameter(pinfo))
                 {
                     var ptype = pinfo.ParameterType;
                     bool isParam = pinfo.IsDefined(typeof(ParamArrayAttribute), false);
@@ -1955,7 +1959,7 @@ namespace XLua
 
             for (int j = 0; j < paramInfos.Length; j++)
             {
-                if (!paramInfos[j].IsOut)
+                if (!Utils.IsOutParameter(paramInfos[j]))
                 {
                     if (!paramInfos[j].IsOptional && (!hasParams || j != paramInfos.Length - 1))
                     {
@@ -1990,7 +1994,7 @@ namespace XLua
             for (int j = 0; j < paramInfos.Length; j++)
             {
                 var paramInfo = paramInfos[j];
-                if (!paramInfo.IsOut)
+                if (!Utils.IsOutParameter(paramInfo))
                 {
                     var rawParamType = paramInfo.ParameterType;
                     if (rawParamType.IsByRef)
@@ -2074,7 +2078,7 @@ namespace XLua
             for (int j = 0; j < paramInfos.Length; j++)
             {
                 var paramInfo = paramInfos[j];
-                if (paramInfo.IsOut)
+                if (Utils.IsOutParameter(paramInfo))
                 {
                     continue;
                 }
@@ -2222,7 +2226,7 @@ namespace XLua
                 var paramInfo = paramInfos[j];
                 var paramRawType = paramInfo.ParameterType.IsByRef ? paramInfo.ParameterType.GetElementType() :
                     paramInfo.ParameterType;
-                if (!paramInfo.IsOut)
+                if (!Utils.IsOutParameter(paramInfo))
                 {
                     Label endOfGetValue = il.DefineLabel();
                     if (paramInfo.IsOptional)
@@ -2338,12 +2342,12 @@ namespace XLua
                     var rawParamType = paramInfos[j].ParameterType.GetElementType();
                     emitPush(il, rawParamType,
                         (short)(argStoreStart + j), false, L, translator, false);
-                    if (!paramInfos[j].IsOut)
+                    if (!Utils.IsOutParameter(paramInfos[j]))
                     {
                         emitUpdateIfNeeded(il, L, translator, rawParamType, luaIndex, argStoreStart + j);
                     }
                 }
-                if (!paramInfos[j].IsOut)
+                if (!Utils.IsOutParameter(paramInfos[j]))
                 {
                     luaIndex++;
                 }

@@ -593,7 +593,7 @@ namespace XLua
             {
                 foreach (var pinfo in parameters)
                 {
-                    if (pinfo.ParameterType.IsValueType() || pinfo.IsOut || pinfo.ParameterType.IsByRef)
+                    if (pinfo.ParameterType.IsValueType() || pinfo.ParameterType.IsByRef)
                     {
                         genericDelegateCreator = (x) => null;
                         break;

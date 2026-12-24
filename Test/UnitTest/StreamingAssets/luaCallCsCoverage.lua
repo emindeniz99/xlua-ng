@@ -1968,3 +1968,58 @@ function CMyTestCaseLuaCallCSCoverage.CaseNulInPath(self)
     ASSERT_EQ(t.a, 1)
     ASSERT_EQ(next(t, "a"), nil)
 end
+
+-- Parameter and member shapes that the binding modes treated differently.
+local function shapes(T, Indexer, Struct, Plain)
+    local o, made = T(1, 2) -- (out int made, int a, int b)
+    ASSERT_EQ(o.Made, "1,2")
+    ASSERT_EQ(made, 12)
+    ASSERT_EQ(o:V(1), "int 1")
+    ASSERT_EQ(o:V(4294967297), "long 4294967297")
+    ASSERT_EQ(o:Marked({1, 2, 3}, 4), "3,4")
+    ASSERT_EQ(o:Marked(nil, 4), "null,4")
+    ASSERT_EQ(o:Bytes(), "")
+    ASSERT_EQ(o:Bytes(1, 200), "1,200")
+    local K = CS.Coverage.LongKind
+    for _, name in ipairs({"Big", "Negative", "One"}) do
+        ASSERT_EQ(tostring(o:Kind(K[name])):match("^%a+"), name)
+        o.KindField = K[name]
+        ASSERT_EQ(o.KindField, K[name])
+    end
+    ASSERT_EQ(o:Boxed(), 5)
+    ASSERT_EQ(o:Same(o:BoxedKind()), CS.Coverage.ParityKind.B)
+    ASSERT_EQ(o:Hidden("x"), "hidden x")
+    o.Item = 3
+    ASSERT_EQ(o.Item, 3)
+
+    local i = Indexer()
+    i[1] = 2
+    ASSERT_EQ(i[1], 2)
+    ASSERT_EQ(pcall(function() i[2] = "x" end), false)
+    ASSERT_EQ(i.Count, 1)
+
+    ASSERT_EQ(Struct().N, 5)
+    ASSERT_EQ(Struct(3):Get(), 3)
+    ASSERT_EQ(pcall(Struct(3).Get, nil), false) -- no self
+    ASSERT_EQ(Plain().N, 0)
+    ASSERT_EQ(pcall(Plain, 1), false)
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseShapes(self)
+    local C = CS.Coverage
+    shapes(C.Shapes, C.ShapesIndexer, C.ShapesStruct, C.ShapesPlain)
+    ASSERT_EQ(C.ShapesCalls.Bytes(function(...)
+        local n = select("#", ...)
+        ASSERT_EQ(type(... or 0), "number")
+        return n
+    end), "0,2,1")
+    -- A field that the class hides is set too, as reflection does.
+    ASSERT_EQ(C.ShapesCalls.Fill({Own = 1, Inherited = 2, Twice = 3, Hidden = 4}), "1,3,0 2,3,4")
+end
+
+function CMyTestCaseLuaCallCSCoverage.CaseShapesReflected(self)
+    local C = CS.Coverage
+    shapes(C.ShapesReflected, C.ShapesIndexerReflected, C.ShapesStructReflected, C.ShapesPlainReflected)
+    -- A key with the name of a static field does not change the static field.
+    ASSERT_EQ(C.ShapesCalls.FillReflected({Own = 1, Inherited = 2, Twice = 3, Hidden = 4, OwnShared = 3}), "1,3,0 2,3,4,1")
+end

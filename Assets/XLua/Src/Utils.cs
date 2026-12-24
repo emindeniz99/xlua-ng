@@ -419,8 +419,12 @@ namespace XLua
 			internal Type[] scoreTypes;
 			internal bool scored;
 
-			internal IndexerKeys(PropertyInfo[] props)
+			// The types of the values a setter takes, or null for a getter.
+			readonly Type[] values;
+
+			internal IndexerKeys(PropertyInfo[] props, bool setter)
 			{
+				if (setter) values = Array.ConvertAll(props, p => p.PropertyType);
 				types = new Type[props.Length];
 				kinds = new int[props.Length];
 				scoreTypes = new Type[props.Length];
@@ -441,6 +445,8 @@ namespace XLua
 				for (int i = 0; i < types.Length; i++)
 				{
 					int score;
+					// The value has to fit too, as in generated and emitted code.
+					if (values != null && !translator.Assignable(L, 3, values[i])) continue;
 					if (!scored)
 					{
 						if (translator.Assignable(L, 2, types[i])) return i;
@@ -481,7 +487,7 @@ namespace XLua
 			{
 				return null;
 			}
-			IndexerKeys keys = new IndexerKeys(props);
+			IndexerKeys keys = new IndexerKeys(props, false);
 			Type[] params_type = keys.types;
 			object[] arg = new object[1] { null };
 			return (RealStatePtr L) =>
@@ -529,7 +535,7 @@ namespace XLua
 			{
 				return null;
 			}
-			IndexerKeys keys = new IndexerKeys(props);
+			IndexerKeys keys = new IndexerKeys(props, true);
 			Type[] params_type = keys.types;
 			object[] arg = new object[1] { null };
 			return (RealStatePtr L) =>
@@ -1058,14 +1064,19 @@ namespace XLua
 				{
 					MethodKey method_key = pending_order[i];
 					MemberInfo[] group = pending_methods[method_key].ToArray();
+					Entry entry;
 					if (method_key.Name.StartsWith("op_")) // Operators
 					{
-						entries.Add(methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group));
+						entry = methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group);
 					}
 					else
 					{
-						entries.Add(methodEntry(Kind.Method, method_key.Name, method_key.IsStatic, type, method_key.Name, group));
+						entry = methodEntry(Kind.Method, method_key.Name, method_key.IsStatic, type, method_key.Name, group);
 					}
+					// No overload Lua can call (generic methods without a class constraint):
+					// not a member, so that one of the base class is found, as in generated
+					// and emitted code.
+					if (entry.overloads == null || entry.overloads.Length > 0) entries.Add(entry);
 				}
 
 				return new ReflectionMembers { entries = entries.ToArray(), itemGetters = itemGetters.ToArray(), itemSetters = itemSetters.ToArray(),
@@ -2483,13 +2494,20 @@ namespace XLua
 		// lacks it.
 		static string readOnlyByRefAttribute(ParameterInfo parameter)
 		{
-			if (!parameter.ParameterType.IsByRef || parameter.IsOut) return null;
+			if (!parameter.ParameterType.IsByRef || IsOutParameter(parameter)) return null;
 			foreach (var attribute in parameter.GetCustomAttributes(false))
 			{
 				string name = attribute.GetType().FullName;
 				if (name == IsReadOnlyAttributeName || name == RequiresLocationAttributeName) return name;
 			}
 			return null;
+		}
+
+		// A C# `out` parameter. [Out] on an array ([Out] byte[] buffer) or next to
+		// [In] on a `ref` is a marshaling hint: the method reads the argument.
+		internal static bool IsOutParameter(ParameterInfo parameter)
+		{
+			return parameter.ParameterType.IsByRef && parameter.IsOut && !parameter.IsIn;
 		}
 
 		// A C# `in` or `ref readonly` parameter (readonly by reference) is a
@@ -2536,7 +2554,7 @@ namespace XLua
 			for (int i = 0; i < delegateParams.Length; i++)
 			{
 				var bridgeParam = bridgeParams[i + bridgeOffset];
-				if (delegateParams[i].ParameterType != bridgeParam.ParameterType || delegateParams[i].IsOut != bridgeParam.IsOut)
+				if (delegateParams[i].ParameterType != bridgeParam.ParameterType || IsOutParameter(delegateParams[i]) != IsOutParameter(bridgeParam))
 				{
 					return false;
 				}
@@ -2629,7 +2647,9 @@ namespace XLua
 					}
 				}
 			}
-			return hasValidGenericParameter && returnTypeValid;
+			// A type parameter that only an array, by-ref or optional parameter has can
+			// lack the constraint, and the constraint the constructor new() asks for.
+			return hasValidGenericParameter && returnTypeValid && MakeGenericMethodWithConstraints(method) != null;
 		}
 
 		public static MethodInfo MakeGenericMethodWithConstraints(MethodInfo method)
