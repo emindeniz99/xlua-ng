@@ -1467,6 +1467,7 @@ def check_call_values(state):
         assert want != -1 or b"no bad" in lib.lua_tolstring(state, -1, None)
         lib.lua_settop(state, 1)
     lib.lua_settop(state, 0)
+    lib.luaL_unref.argtypes = [P, C.c_int, C.c_int]
     for ref in list(functions.values()) + [meta, cache]:
         lib.luaL_unref(state, REGISTRY, ref)
     run(state, "seen, record, fail, obj, result = nil")
