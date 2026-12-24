@@ -648,7 +648,9 @@ end
 
 function CMyTestCaseLuaCallCSCoverage.CaseNilToValueTypeKeepsStack(self)
     ASSERT_EQ(CS.Coverage.CSharpApi.NilToValueTypeKeepsStack(),
-        "can not assign nil to int;can not assign nil to double")
+        (string.gsub("can not assign nil to int: the table has no value for 'missing'HINT;"
+            .. "can not assign nil to double: the table has no value for 'inner.missing'HINT", "HINT", ". Check the name and that the Lua code"
+            .. " that sets it has run; if it may be missing, use ContainsKey first or read it as object")))
 end
 
 function CMyTestCaseLuaCallCSCoverage.CaseFailedCastKeepsStack(self)
@@ -1082,6 +1084,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityErrorTexts(self)
         expectErrorText("c# exception:XLua.LuaException:", function() o.Value = 1.5 end)
         expectErrorText("c# exception:XLua.LuaException:", o.Add, o, 1.5, 2)
     end
+end
+
+-- Typical beginner mistakes in C#: the error says what to do.
+function CMyTestCaseLuaCallCSCoverage.CaseBeginnerErrorsInCSharp(self)
+    CS.Coverage.CSharpApi.BeginnerErrors()
 end
 
 -- An event's handler is checked before anything else: nil or a number raised

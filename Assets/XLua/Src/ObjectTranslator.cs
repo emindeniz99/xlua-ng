@@ -824,14 +824,21 @@ namespace XLua
 
         public bool AllDelegateBridgeReleased()
         {
+            return LiveDelegateBridges() == 0;
+        }
+
+        // The Lua functions that C# still holds as delegates.
+        internal int LiveDelegateBridges()
+        {
+            int count = 0;
             foreach (var kv in delegate_bridges)
             {
                 if (kv.Value.IsAlive)
                 {
-                    return false;
+                    count++;
                 }
             }
-            return true;
+            return count;
         }
 
         public void ReleaseLuaBase(RealStatePtr L, int reference, bool is_delegate)
