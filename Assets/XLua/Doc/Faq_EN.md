@@ -380,31 +380,34 @@ The assembly names in that legacy example depend on the Unity/.NET version; use 
 
 ## Why does LuaEnv.Dispose report "try to dispose a LuaEnv with C# callback!"?
 
-C# still holds delegates referencing Lua functions. xLua refuses to dispose the VM because invoking those delegates afterward could cause an exception or crash.
+The rule: `Dispose` closes the environment when no C# object holds a Lua function as a delegate any more, and refuses otherwise. It runs a C# garbage collection first, so what is only garbage does not count. `LuaTable`, `LuaFunction` and Lua tables behind an interface do not count either: they never stop `Dispose`, and throw `ObjectDisposedException` when they are used afterwards.
 
-Before disposal, clear members holding delegates obtained with `LuaTable.Get`, unregister Lua functions from C# events, and remove hotfix callbacks with `xlua.hotfix(class, method, nil)`.
+The message names up to five of the functions, with the type of the delegate and the place in Lua where the function is defined, or `hotfix`:
 
-A delegate counts as released only after the .NET garbage collector has collected it. On WebGL, Unity collects garbage only between frames, when the stack is empty, so `GC.Collect()` and the collection `Dispose` runs itself do not free delegates that were dropped in the same frame. Dispose the `LuaEnv` in a later frame, for example after `yield return null` in a coroutine. The WebGL smoke player (`Test/MobileSmoke`) does this; disposing in the same frame failed there with this message on Unity 6000.6.4f1.
-
-To locate Lua functions still referenced by C#, use:
-
-```lua
-local util = require 'xlua.util'
-util.print_func_ref_by_csharp()
+```
+C# still holds 2 Lua function(s) as delegates: System.Action (ui/shop.lua:12), hotfix (patch.lua:3).
 ```
 
-Example output identifies source files and definition lines:
+What usually holds them, and what to do before `Dispose`:
 
-```bash
-LUA: main.lua:2
-LUA: main.lua:13
+- a field that you filled with `LuaTable.Get<Action>`: set it to null, as `OnDestroy` of the `LuaBehaviour` example does, also in objects that live on in the next scene and in static fields;
+- a C# event or a `UnityEvent`: remove the function with `"-"`, or `RemoveListener`. The function must be the same one that was added, so keep it in a local;
+- a hotfix: `xlua.hotfix(class, method, nil)`;
+- a local variable of a C# method that still runs: call `Dispose` from another method. The collector of IL2CPP takes everything on the stack for a reference, also a value that the method does not use any more.
+
+When it still refuses at a scene change, dispose one frame later, for example after `yield return null` in a coroutine: the stack is short then. On WebGL this is necessary, because Unity collects garbage there only between frames: a delegate that was dropped in the same frame still counts. After a refusal the environment works as before, and `Dispose` can be called again.
+
+To list all functions that C# holds, not only five:
+
+```lua
+require('xlua.util').print_func_ref_by_csharp()
 ```
 
 ## Why does LuaEnv.Dispose throw?
 
 `LuaEnv.Dispose` refuses in two cases:
 
-- "try to dispose a LuaEnv with C# callback!": a delegate bridge (a Lua function held as a C# delegate, or an installed hotfix) is still reachable. Release the delegates and remove hotfixes with `xlua.hotfix(class, method, nil)` first.
+- "try to dispose a LuaEnv with C# callback!": a Lua function is still held as a C# delegate, or a hotfix is installed ([what to do](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)).
 - "a LuaEnv cannot be disposed while one of its calls runs": `Dispose` was called from a C# function that Lua called, also from a coroutine or a `__gc` handler. Return to C# and dispose it after the call has finished. Before xLua-NG this closed the state under the running call and crashed the process.
 
 A bridge, `LuaTable` or `LuaFunction` used after `Dispose` throws `ObjectDisposedException`. A second `Dispose` does nothing.

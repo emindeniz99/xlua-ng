@@ -1166,6 +1166,7 @@ namespace XLua
             }
             CheckNotRunning();
             FullGc();
+            ClearStackBelow();
             System.GC.Collect();
             System.GC.WaitForPendingFinalizers();
 
@@ -1173,6 +1174,30 @@ namespace XLua
 
             System.GC.Collect();
             System.GC.WaitForPendingFinalizers();
+        }
+
+        // IL2CPP's collector (and Mono's, for the stack) takes every word on the
+        // stack for a reference, also what a call that has returned left there: a
+        // delegate that nothing holds any more made Dispose refuse. The calls of the
+        // collection below cover that part of the stack with frames that they do not
+        // fill. So it is overwritten first. What lies above, in the frames of the
+        // callers, stays: hence "until its C# method returns" in the message.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static unsafe void ClearStackBelow()
+        {
+            const int Size = 16 * 1024;
+            byte* stack = stackalloc byte[Size];
+            Overwrite((int*)stack, Size / sizeof(int));
+        }
+
+        // A method of its own, so that the compiler cannot see that nothing reads it.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static unsafe void Overwrite(int* p, int n)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                System.Threading.Volatile.Write(ref p[i], 0);
+            }
         }
 
         // Dispose from a C# function that Lua called (also from a coroutine or a
@@ -1209,11 +1234,11 @@ namespace XLua
                 if (!translator.AllDelegateBridgeReleased())
                 {
                     throw new InvalidOperationException("try to dispose a LuaEnv with C# callback! C# still holds "
-                        + translator.LiveDelegateBridges() + " Lua function(s) as delegates. Before Dispose, set the fields that hold them"
+                        + translator.LiveDelegateBridges() + " Lua function(s) as delegates: " + translator.DescribeLiveDelegateBridges(L, 5) + ". Before Dispose, set the fields that hold them"
                         + " to null, remove them from C# events, and remove hotfixes with xlua.hotfix(class, method, nil); a delegate in"
                         + " a local variable can live until its C# method returns."
 #if !XLUA_NO_UTIL
-                        + " In Lua, require('xlua.util').print_func_ref_by_csharp() prints where these functions are defined."
+                        + " In Lua, require('xlua.util').print_func_ref_by_csharp() prints where all these functions are defined."
 #endif
                         );
                 }

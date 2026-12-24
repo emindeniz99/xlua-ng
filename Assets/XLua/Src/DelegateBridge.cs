@@ -78,6 +78,16 @@ namespace XLua
             }
         }
 
+        // The types of its delegates. A bridge without one is what xlua.hotfix installs.
+        internal string DescribeDelegates()
+        {
+            if (firstKey != null) return firstKey.GetFriendlyName();
+            if (bindTo == null) return "hotfix";
+            var names = new List<string>();
+            foreach (Type type in bindTo.Keys) names.Add(type.GetFriendlyName());
+            return string.Join(" and ", names.ToArray());
+        }
+
         public virtual Delegate GetDelegateByType(Type type)
         {
             return null;

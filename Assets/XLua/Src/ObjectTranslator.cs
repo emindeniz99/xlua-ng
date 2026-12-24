@@ -910,6 +910,58 @@ namespace XLua
             return count;
         }
 
+        // The first of them for the error of LuaEnv.Dispose: the delegate types and
+        // where the function is defined, "Action (ui/shop.lua:12)". Who holds a
+        // delegate, only the C# heap knows.
+        internal string DescribeLiveDelegateBridges(RealStatePtr L, int most)
+        {
+            var text = new System.Text.StringBuilder();
+            int count = 0;
+            foreach (var kv in delegate_bridges)
+            {
+                var bridge = kv.Value.Target as DelegateBridgeBase;
+                if (bridge == null) continue;
+                if (count++ == most)
+                {
+                    text.Append(", ...");
+                    break;
+                }
+                if (count > 1) text.Append(", ");
+                text.Append(bridge.DescribeDelegates());
+                string where = WhereDefined(L, kv.Key);
+                if (where != null) text.Append(" (").Append(where).Append(')');
+            }
+            return text.ToString();
+        }
+
+        // source:line of the function that the registry has at reference, from
+        // debug.getinfo; null where the library or a script left that out.
+        static string WhereDefined(RealStatePtr L, int reference)
+        {
+            int top = LuaAPI.lua_gettop(L);
+            try
+            {
+                if (LuaAPI.xlua_getglobal(L, "debug") != 0 || !LuaAPI.lua_istable(L, -1)) return null;
+                LuaAPI.lua_pushstring(L, "getinfo");
+                LuaAPI.lua_rawget(L, -2);
+                LuaAPI.xlua_rawgeti(L, LuaIndexes.LUA_REGISTRYINDEX, reference);
+                LuaAPI.lua_pushstring(L, "S");
+                if (LuaAPI.lua_pcall(L, 2, 1, 0) != 0 || !LuaAPI.lua_istable(L, -1)) return null;
+                LuaAPI.lua_pushstring(L, "short_src");
+                LuaAPI.lua_rawget(L, -2);
+                string source = LuaAPI.lua_tostring(L, -1);
+                LuaAPI.lua_pop(L, 1);
+                LuaAPI.lua_pushstring(L, "linedefined");
+                LuaAPI.lua_rawget(L, -2);
+                int line = LuaAPI.xlua_tointeger(L, -1);
+                return line > 0 ? source + ":" + line : source;
+            }
+            finally
+            {
+                LuaAPI.lua_settop(L, top);
+            }
+        }
+
         public void ReleaseLuaBase(RealStatePtr L, int reference, bool is_delegate)
         {
             if(is_delegate)
