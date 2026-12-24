@@ -2422,6 +2422,20 @@
      ]
     },
     {
+     "name": "Glue",
+     "static": true,
+     "overloads": [
+      "Coverage.ScalarTarget::Glue(System.String,System.String,System.String)"
+     ]
+    },
+    {
+     "name": "Larger",
+     "static": true,
+     "overloads": [
+      "Coverage.ScalarTarget::Larger(System.Single,System.Single)"
+     ]
+    },
+    {
      "name": "Mix",
      "static": false,
      "overloads": [
