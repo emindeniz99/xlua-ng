@@ -113,11 +113,35 @@ memory before.
    `Assets/XLua` and the xLua libraries in `Assets/Plugins`. Leave
    `Assets/XLua/Gen/Resources` where it is if it holds hotfix id maps, because
    the injector writes them there.
-2. Download `com.xlua-ng.xlua-<version>.tgz` below and put it into your
-   project, for example into `Packages/`. `SHA256SUMS.txt` has its checksum.
-3. Window > Package Manager > "+" > "Add package from tarball...", and pick
-   the file.
+2. Download `com.xlua-ng.xlua-<version>.tgz` below. `SHA256SUMS.txt` has its
+   checksum.
+3. Extract it to `Packages/com.xlua-ng.xlua` of your project; Unity finds it
+   there by itself, and you commit the folder with your game. In bash:
+
+   ```sh
+   mkdir -p MyGame/Packages/com.xlua-ng.xlua
+   tar -xzf com.xlua-ng.xlua-<version>.tgz -C MyGame/Packages/com.xlua-ng.xlua --strip-components=1
+   ```
+
+   "Add package from tarball..." in the Package Manager works up to Unity 6.6.
+   Unity 6.7 blocks it by default, because the package has no signature.
 4. If you use hotfix, extract `xlua-tools_<tag>.tgz` into the project folder.
+
+### Update
+
+Close Unity, which keeps the native library open. Delete
+`Packages/com.xlua-ng.xlua`, extract the new version in its place, and delete
+the hotfix tools of the old version too: C#, native libraries and tools belong
+together, and a `LuaEnv` refuses a library whose interface is another. Compile Lua
+bytecode again. What changed is in this file, newest version first.
+
+### When something does not work
+
+**XLua > Validate Setup** and the
+[FAQ](https://github.com/emindeniz99/xlua-ng/blob/main/Assets/XLua/Doc/Faq_EN.md)
+first, then an [issue](https://github.com/emindeniz99/xlua-ng/issues/new/choose).
+Security problems go to a [private report](https://github.com/emindeniz99/xlua-ng/security/advisories/new),
+not into an issue.
 
 The [README](https://github.com/emindeniz99/xlua-ng#readme) has a first script,
 and the [documentation](https://emindeniz99.github.io/xlua-ng/) the guides.
@@ -129,13 +153,11 @@ and the [documentation](https://emindeniz99.github.io/xlua-ng/) the guides.
   Windows, x64 on Linux). The Windows x86 library passed the check of its
   exports only.
 - **An iPhone.** The iOS players ran in the iOS Simulator only.
-- **Unity 6.7 LTS and Unity 7.** No editor of either has run xLua. For
+- **Unity 6.7 LTS** (released on 9 December 2026) **and Unity 7.** No editor of either has run xLua. For
   Unity 7's CoreCLR editor, what plain .NET 10 can show was tested and fixed
   (code reloads, callbacks, emitted bridges).
 - **Android phones with 16 KB pages.** The emulator with 16 KB pages passed,
   and so did a phone with 4 KB pages.
-- **Unity 6.7 LTS**, released on 9 December 2026. No xLua-NG test has run with
-  it.
 - **The changes of December 2026** (more than 100 commits with fixes in the
   runtime, the source generator, the native library and the Lua sources) in any
   Unity version. The test suites outside Unity pass with them. The Unity editor

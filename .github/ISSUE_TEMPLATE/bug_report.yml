@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in xLua-NG does not work as the documentation says
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A script that gets around the limits of `LuaScript` is a security problem: use the private report instead.
+        **XLua > Validate Setup** and the [FAQ](https://github.com/emindeniz99/xlua-ng/blob/main/Assets/XLua/Doc/Faq_EN.md) answer many questions about errors at the start.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: With the whole error text from the Console.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: The smallest script and C# that show it
+      render: csharp
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: xLua-NG version
+      description: The version in the Package Manager, or the commit
+    validations:
+      required: true
+  - type: input
+    id: unity
+    attributes:
+      label: Unity version, platform and scripting backend
+      placeholder: 6000.3.21f1, Android ARM64, IL2CPP
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - In the Editor and in a player
+        - Only in the Editor
+        - Only in a player
+        - Outside Unity
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Anything that is not the default?
+      description: Another Lua version, a preset, scripting defines, Managed Stripping Level, hotfix
