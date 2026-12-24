@@ -16,6 +16,7 @@ copyright notices, and license obligations remain in force.
 | Converting upstream configuration lists | [Converting configuration lists](../Assets/XLua/Doc/Migrating_Configuration.md) |
 | API | [API reference](../Assets/XLua/Doc/XLua_API_EN.md) |
 | Loading Lua | [Loading Lua sources](../Assets/XLua/Doc/Lua_Loaders.md) |
+| A faster start | [Shipping Lua as bytecode](../Assets/XLua/Doc/Bytecode.md) |
 | Untrusted scripts | [LuaScript](../Assets/XLua/Doc/LuaScript.md) |
 | Troubleshooting | [FAQ](../Assets/XLua/Doc/Faq_EN.md) |
 | Hotfixing | [Hotfix guide](../Assets/XLua/Doc/Hotfix_EN.md) |
