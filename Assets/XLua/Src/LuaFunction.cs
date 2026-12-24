@@ -37,9 +37,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 // An argument that cannot be pushed (a disposed LuaTable, a type Lua
                 // cannot hold) raises here: take the values below it off the stack.
                 try
@@ -68,9 +67,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 try
                 {
                     translator.PushByType(L, a);
@@ -110,9 +108,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 try
                 {
                     translator.PushByType(L, a1);
@@ -140,9 +137,8 @@ namespace XLua
 #endif
                 var L = State;
                 var translator = luaEnv.translator;
-                int oldTop = LuaAPI.lua_gettop(L);
-                int errFunc = LuaAPI.load_error_func(L, luaEnv.errorFuncRef);
-                LuaAPI.lua_getref(L, luaReference);
+                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+                int oldTop = errFunc - 1;
                 try
                 {
                     translator.PushByType(L, a1);
