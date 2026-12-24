@@ -1206,13 +1206,13 @@ LUA_API int gen_obj_indexer(lua_State *L) {
 // called from C, so luaL_error would find no line: take that of the first Lua function.
 static int no_such_field(lua_State *L) {
 	const char *type = NULL;
+	lua_Debug ar;
 	int level;
-	for (level = 1; level < 100; level++) {
-		luaL_where(L, level);
-		if (*lua_tostring(L, -1) != '\0') break;
+	lua_pushliteral(L, "");
+	for (level = 1; *lua_tostring(L, -1) == '\0' && lua_getstack(L, level, &ar); level++) {
 		lua_pop(L, 1);
+		luaL_where(L, level);
 	}
-	if (level == 100) lua_pushliteral(L, "");
 	if (luaL_getmetafield(L, 1, "__name")) type = lua_tostring(L, -1); // the class; LuaJIT has none
 	if (type != NULL) {
 		lua_pushfstring(L, "%scannot set %s, no such field: %s has no public field or settable property of this name (upper and lower case count)",
