@@ -11,7 +11,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro08.exe $HERE/Repro08_BoxedStructAliasing.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro08.exe
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro08_BoxedStructAliasing.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro08_BoxedStructAliasing.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll
 // For reflection wrappers add FORCE_REFLECTION to the first -define (or -p:ExtraDefines=FORCE_REFLECTION).
 //

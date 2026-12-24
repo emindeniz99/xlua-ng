@@ -10,7 +10,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro09.exe $HERE/Repro09_SmallThreadStack.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro09.exe 256
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro09_SmallThreadStack.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro09_SmallThreadStack.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll 256
 //
 // Argument: the thread's stack size in KB (default 256).
