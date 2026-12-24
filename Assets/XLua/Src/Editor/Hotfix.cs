@@ -1399,16 +1399,52 @@ namespace XLua
             var baseType = typeDefinition.BaseType;
             if (typeReference.IsGenericInstance && baseType.IsGenericInstance)
             {
+                // The base as this instance closes it: the arguments the class
+                // gives to its base, with the class's own type parameters
+                // replaced by the instance's arguments. `class Mid<T, U> :
+                // Base<U>` as Mid<int, string> has the base Base<string>; the
+                // instance's own arguments (Base<int, string>) are another
+                // type, or none at all.
                 var genericType = typeReference as GenericInstanceType;
                 var baseGenericType = baseType as GenericInstanceType;
                 var genericInstanceType = new GenericInstanceType(tryImport(typeReference, baseGenericType.ElementType));
-                foreach (var genericArgument in genericType.GenericArguments)
+                foreach (var genericArgument in baseGenericType.GenericArguments)
                 {
-                    genericInstanceType.GenericArguments.Add(genericArgument);
+                    genericInstanceType.GenericArguments.Add(closeOver(genericArgument, genericType));
                 }
                 baseType = genericInstanceType;
             }
             return baseType;
+        }
+
+        // type, with each type parameter of instance's definition replaced by the instance's argument.
+        static TypeReference closeOver(TypeReference type, GenericInstanceType instance)
+        {
+            var parameter = type as GenericParameter;
+            if (parameter != null)
+            {
+                return parameter.Type == GenericParameterType.Type && parameter.Position < instance.GenericArguments.Count
+                    ? instance.GenericArguments[parameter.Position] : type;
+            }
+            var array = type as ArrayType;
+            if (array != null)
+            {
+                var closed = new ArrayType(closeOver(array.ElementType, instance), array.Rank);
+                if (!array.IsVector)
+                {
+                    closed.Dimensions.Clear();
+                    foreach (var dimension in array.Dimensions) closed.Dimensions.Add(dimension);
+                }
+                return closed;
+            }
+            var generic = type as GenericInstanceType;
+            if (generic != null)
+            {
+                var closed = new GenericInstanceType(generic.ElementType);
+                foreach (var argument in generic.GenericArguments) closed.GenericArguments.Add(closeOver(argument, instance));
+                return closed;
+            }
+            return type;
         }
 
         const string BASE_RPOXY_PERFIX = "<>xLuaBaseProxy_";

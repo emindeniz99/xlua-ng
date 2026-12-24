@@ -97,6 +97,29 @@ namespace HotfixFixture.SecondSG
         public virtual int RefReadonlyVirtual(ref readonly int x) { return x; }
     }
 
+    // Overrides under a generic base class chain: the base proxy that
+    // `base(self):Who()` calls must name the base as the class chain closes
+    // it, not with the type arguments of the class in between. The injector
+    // used to call GenBase<int>.Who for GenLeaf (a GenBase<string>), and
+    // GenBase<int, string>.Who, a type that does not exist, for GenLeaf2.
+    public class GenBase<X>
+    {
+        public virtual string Who() { return "GenBase<" + typeof(X).Name + ">"; }
+    }
+    public class GenMid<T> : GenBase<string> { }
+    public class GenMid2<T, U> : GenBase<U> { }
+    public class GenMid3<T> : GenBase<T[]> { }
+    public class GenMid4<T> : GenMid2<T, System.Collections.Generic.List<T>> { }
+
+    [Hotfix]
+    public class GenLeaf : GenMid<int> { public override string Who() { return "GenLeaf"; } }
+    [Hotfix]
+    public class GenLeaf2 : GenMid2<int, string> { public override string Who() { return "GenLeaf2"; } }
+    [Hotfix]
+    public class GenLeaf3 : GenMid3<int> { public override string Who() { return "GenLeaf3"; } }
+    [Hotfix]
+    public class GenLeaf4 : GenMid4<int> { public override string Who() { return "GenLeaf4"; } }
+
     [Hotfix(HotfixFlag.Inline)]
     public class RemoteReadonlyArgsInline
     {
