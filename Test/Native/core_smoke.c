@@ -2633,6 +2633,12 @@ static void check_memory_errors(void) {
             expect_run(L, 0, "return load(math.random)", LIMIT_INSTR, "instruction limit exceeded", "load with a C reader");
             CHECK(xlua_core_get_stats(L, &s) == 1);
             CHECK(s.memory_peak < 16 * 1024 * 1024);
+            /* A piece of more than 32 MB has the largest charge there is. */
+            CHECK(xlua_core_set_limits(L, 0, 0, 0) == 1);
+            expect_run(L, 0, "big = (' '):rep(2^25 + 64)", OK, NULL, "a long piece");
+            CHECK(xlua_core_set_limits(L, 100000, 0, SMALL_SLICES) == 1);
+            expect_run(L, 0, "return load(function() local s = big big = nil return s end)", LIMIT_INSTR,
+                       "instruction limit exceeded", "load of a long piece");
         }
         xlua_core_close(L);
     }

@@ -22,6 +22,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -298,7 +299,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -320,7 +321,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -345,7 +346,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -377,7 +378,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -515,11 +516,11 @@ namespace XLua
 					// As generated code reports a C# exception.
 					catch (TargetInvocationException e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				}
 
@@ -571,11 +572,11 @@ namespace XLua
 					}
 					catch (TargetInvocationException e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				}
 
@@ -1038,6 +1039,27 @@ namespace XLua
 					}
 				}
 
+				// The inherited overloads of the names declared here (InheritedOverloads),
+				// after the declared ones: with equal matches the derived class wins, as in C#.
+				HashSet<string> method_names = new HashSet<string>(StringComparer.Ordinal);
+				for (int i = 0; i < pending_order.Count; i++)
+				{
+					if (!((MethodBase)pending_methods[pending_order[i]][0]).IsSpecialName)
+					{
+						method_names.Add(pending_order[i].Name);
+					}
+				}
+				List<MethodInfo> inherited = InheritedOverloads(type, method_names);
+				for (int i = 0; inherited != null && i < inherited.Count; i++)
+				{
+					List<MemberInfo> overloads;
+					if (pending_methods.TryGetValue(new MethodKey { Name = inherited[i].Name, IsStatic = inherited[i].IsStatic }, out overloads)
+						&& !HasUnsupportedType(inherited[i]) && !isListedMethod(inherited[i], obsoleteOut))
+					{
+						overloads.Add(inherited[i]);
+					}
+				}
+
 				if (extend_methods != null)
 				{
 					foreach (var extend_method in extend_methods)
@@ -1475,7 +1497,7 @@ namespace XLua
 			}
 			catch (Exception e)
 			{
-				return LuaAPI.luaL_error(L, "c# exception in LazyReflectionCall:" + e);
+				return LuaAPI.luaL_error(L, "c# exception in LazyReflectionCall:" + XLua.Binding.BindingApi.ExceptionText(e));
 			}
 		}
 
@@ -1816,7 +1838,7 @@ namespace XLua
 				}
 				catch (Exception e)
 				{
-					return LuaAPI.luaL_error(LL, "c# exception:" + e);
+					return LuaAPI.luaL_error(LL, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 				}
 			});
 			LuaAPI.lua_rawset(L, -3);
@@ -1831,7 +1853,7 @@ namespace XLua
 				}
 				catch (Exception e)
 				{
-					return LuaAPI.luaL_error(LL, "c# exception:" + e);
+					return LuaAPI.luaL_error(LL, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 				}
 			});
 			LuaAPI.lua_rawset(L, -3);
@@ -2068,6 +2090,8 @@ namespace XLua
 			int getter_idx = abs_idx(top, GETTER_IDX);
 			int setter_idx = abs_idx(top, SETTER_IDX);
 
+			if (type != null) registerExtensionMethods(L, type, method_idx);
+
 			//begin index gen
 			LuaAPI.xlua_pushasciistring(L, "__index");
 			LuaAPI.lua_pushvalue(L, method_idx);
@@ -2201,6 +2225,31 @@ namespace XLua
 			LuaAPI.lua_pushboolean(L, isStatic);
 			LuaAPI.lua_pushstdcallcfunction(L, InternalGlobals.LazyReflectionWrap, 4);
 			LuaAPI.lua_rawset(L, idx);
+		}
+
+		// The extension methods of a type whose wrapper is in another assembly
+		// than they are: the wrapper has only those of its own assembly, and the
+		// others are in the map (AssemblyBindings.ExtensionMethods). A member of
+		// the wrapper keeps its name, as in C#.
+		static void registerExtensionMethods(RealStatePtr L, Type type, int method_idx)
+		{
+			var map = InternalGlobals.extensionMethodMap; // no scan: only what is registered
+			IEnumerable<MethodInfo> methods;
+			if (map == null || !map.TryGetValue(type, out methods)) return;
+			foreach (var m in methods)
+			{
+				if (isLeftOutOverload(m)) continue;
+				if (LuaAPI.lua_isnil(L, method_idx)) // BeginObjectRegister of a type without methods
+				{
+					LuaAPI.lua_newtable(L);
+					LuaAPI.lua_replace(L, method_idx);
+				}
+				LuaAPI.xlua_pushasciistring(L, m.Name);
+				LuaAPI.lua_rawget(L, method_idx);
+				bool free = LuaAPI.lua_isnil(L, -1);
+				LuaAPI.lua_pop(L, 1);
+				if (free) RegisterLazyFunc(L, method_idx, m.Name, type, LazyMemberTypes.Method, false);
+			}
 		}
 
 		public static void RegisterObject(RealStatePtr L, ObjectTranslator translator, int idx, string name, object obj)
@@ -2583,12 +2632,17 @@ namespace XLua
 		// emitted and reflection wrappers leave out members that use them: the
 		// rule of isUnsupportedType in Editor/Generator.cs (Tencent/xLua#1114,
 		// #1167). Type.IsByRefLike is missing from Unity's .NET Framework
-		// profile, so the attribute is checked by name.
+		// profile, so the attribute is checked by name. nuint (UIntPtr) has no
+		// Lua value (ObjectTranslator.PushAny): a constant of the type made
+		// its whole class fail to load.
 		internal static bool IsUnsupportedType(Type type)
 		{
 			if (type.IsByRef) type = type.GetElementType();
 			if (type.IsPointer) return true;
-			if (!type.IsValueType() || type.IsPrimitive) return false;
+			// A function pointer (Type.IsFunctionPointer, .NET 8) has no name.
+			if (!type.IsValueType()) return type.FullName == null && !type.ContainsGenericParameters;
+			if (type == typeof(UIntPtr) || type == typeof(UIntPtr?)) return true;
+			if (type.IsPrimitive) return false;
 			var attributes = type.GetCustomAttributes(false);
 			for (int i = 0; i < attributes.Length; i++)
 			{
@@ -2619,6 +2673,58 @@ namespace XLua
 			{
 				throw new LuaException("Lua stack overflow: no room for " + extra + " more values");
 			}
+		}
+
+		static string overloadKey(MethodBase method)
+		{
+			var text = new System.Text.StringBuilder(method.Name);
+			text.Append('`').Append(method.IsGenericMethodDefinition ? method.GetGenericArguments().Length : 0);
+			foreach (var parameter in method.GetParameters())
+			{
+				text.Append(',').Append(parameter.ParameterType);
+			}
+			return text.ToString();
+		}
+
+		// The public methods that the base classes of `type` add to the overloads
+		// of the names in `names`, nearest base first. A type's method table
+		// holds what the type declares, and a name found there is not looked up
+		// in the base class. C# sees more: an override is no new member of the
+		// derived class, and an inherited overload stays callable next to the
+		// declared ones. Without these, a class that overrides G(bytes, int, int)
+		// lost the inherited G(bytes), and Encoding.UTF8:GetString(bytes) ran
+		// the three-argument override with zeros (it returned "").
+		// Left out: a method that `type` or a nearer base redeclares with the same
+		// parameters (override or `new`), and property and event accessors and
+		// operators, which are not bound by overload.
+		internal static List<MethodInfo> InheritedOverloads(Type type, ICollection<string> names)
+		{
+			List<MethodInfo> found = null;
+			if (names.Count == 0 || type.IsInterface || type.BaseType == null)
+			{
+				return found;
+			}
+			const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Static;
+			HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var method in type.GetMethods(declared | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (names.Contains(method.Name))
+				{
+					taken.Add(overloadKey(method));
+				}
+			}
+			for (Type parent = type.BaseType; parent != null; parent = parent.BaseType)
+			{
+				foreach (var method in parent.GetMethods(declared | BindingFlags.Public))
+				{
+					if (!method.IsSpecialName && names.Contains(method.Name) && taken.Add(overloadKey(method)))
+					{
+						if (found == null) found = new List<MethodInfo>();
+						found.Add(method);
+					}
+				}
+			}
+			return found;
 		}
 
 		internal static bool HasUnsupportedType(MethodBase method)

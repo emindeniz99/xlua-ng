@@ -1076,7 +1076,22 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
 
 //upvalue --- [1]: methods, [2]:getters, [3]:csindexer, [4]:base, [5]:indexfuncs, [6]:arrayindexer, [7]:baseindex
 //param   --- [1]: obj, [2]: key
+/* StaticLuaCallbacks.LuaGC writes XLUA_COLLECTED over the pool index of an
+ * object's userdata when Lua collects it. Only a __gc handler of a script,
+ * run later in the same cycle, can still reach and keep such a userdata. Its
+ * slot belongs to another object by then, so every member access is an error
+ * instead of a read or write of that other object. */
+#define XLUA_COLLECTED (-2)
+
+static void check_collected(lua_State *L) {
+	int *udata = (int *)lua_touserdata(L, 1);
+	if (udata != NULL && userdata_size(L, 1) >= sizeof(int) && *udata == XLUA_COLLECTED) {
+		luaL_error(L, "attempt to use a C# object after Lua collected it (a __gc handler kept its userdata)");
+	}
+}
+
 LUA_API int obj_indexer(lua_State *L) {	
+	check_collected(L);
 	if (!lua_isnil(L, lua_upvalueindex(1))) {
 		lua_pushvalue(L, 2);
 		lua_gettable(L, lua_upvalueindex(1));
@@ -1141,6 +1156,7 @@ LUA_API int gen_obj_indexer(lua_State *L) {
 //upvalue --- [1]:setters, [2]:csnewindexer, [3]:base, [4]:newindexfuncs, [5]:arrayindexer, [6]:basenewindex
 //param   --- [1]: obj, [2]: key, [3]: value
 LUA_API int obj_newindexer(lua_State *L) {
+	check_collected(L);
 	if (!lua_isnil(L, lua_upvalueindex(1))) {
 		lua_pushvalue(L, 2);
 		lua_gettable(L, lua_upvalueindex(1));

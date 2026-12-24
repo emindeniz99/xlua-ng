@@ -120,8 +120,9 @@ namespace XLua.SourceGenerator
                 if (!typed.TryGetValue(e.LuaName, out symbol)) symbol = compilation.GetTypeByMetadataName(e.LuaName);
                 var named = symbol as INamedTypeSymbol;
                 if (named == null) continue;
-                // Generator.cs GetGenConfig: public and not obsolete.
-                if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly)) continue;
+                // An internal type too: its bridge is an internal class of the
+                // same assembly (Config reports a type out of reach, XLSG002).
+                if (Names.IsObsolete(named, ctx.ObsoleteErrorsOnly)) continue;
                 string why = null;
                 List<ISymbol> members = null;
                 if (named.TypeKind == TypeKind.Delegate) why = DelegateProblem(named, ctx);
@@ -160,6 +161,8 @@ namespace XLua.SourceGenerator
             // use these members at all (CS0570).
             if (ctx.RefReadOnlyUnusable(m)) return "'" + m.Name + "' has ref readonly parameters, which this C# compiler cannot use (CS0570)";
             if (m.ReturnsByRef || m.ReturnsByRefReadonly) return "'" + m.Name + "' returns by reference";
+            string unbindable = MemberContext.Unbindable(m);
+            if (unbindable != null) return "'" + m.Name + "': " + unbindable;
             if ((!m.ReturnsVoid && MemberContext.IsUnsupported(m.ReturnType)) || m.Parameters.Any(p => MemberContext.IsUnsupported(p.Type)))
                 return "'" + m.Name + "' uses a pointer or ref struct, which cannot cross the bridge";
             return null;
@@ -208,6 +211,7 @@ namespace XLua.SourceGenerator
                             if (p.IsIndexer && p.Parameters.Length != 1) return "an indexer with " + p.Parameters.Length + " parameters";
                             if (HasAccessor(p.SetMethod) && p.SetMethod.IsInitOnly) return "'" + p.Name + "' has an init-only setter";
                             if (p.ReturnsByRef || p.ReturnsByRefReadonly) return "'" + p.Name + "' returns by reference";
+                            if (MemberContext.Unbindable(p) != null) return "'" + p.Name + "': " + MemberContext.Unbindable(p);
                             if (MemberContext.IsUnsupported(p.Type) || p.Parameters.Any(x => MemberContext.IsUnsupported(x.Type)))
                                 return "'" + p.Name + "' uses a pointer or ref struct, which cannot cross the bridge";
                             if (ctx.RefReadOnlyUnusable(p.GetMethod) || ctx.RefReadOnlyUnusable(p.SetMethod))

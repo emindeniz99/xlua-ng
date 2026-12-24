@@ -828,6 +828,12 @@ an `XLUA_GENERAL` tool and keeps the whole library, so the reduced default
 itself is only compiled here (`editor_compile_check.py`'s `*-minimal*` player
 configurations), not run.
 
+`run_managed.py --define XLUA_PRESET_MINIMAL --native-modules ''` with the
+default library is the pair the package ships on desktop. `CaseStdLibrariesFollowTheBuild`,
+`CaseLibraryPartsFollowTheBuild` and `CaseNativeModulesFollowTheBuild` then
+hold `XLUA_REDUCED_LIBS` to what a minimal library contains; before 2026-12-24
+these three failed there.
+
 ### Beginner mistakes
 
 ```sh
@@ -847,6 +853,29 @@ message names the fix. It runs one process per library, with a timeout
 `mcs`, and for `--runtime dotnet` the .NET SDK. A library cut off in the middle
 is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
 before any C# code can report it.
+
+### Bridge regressions in their own processes
+
+```sh
+python3 Test/Native/bridge_regression.py --plugin /absolute/path/libxlua.so --output /absolute/path/output --runtime both
+```
+
+Each file of `Test/Native/BridgeRegression` (except `Program.cs`) is one case
+that the managed suite cannot hold, because its bug ended the process, damaged
+the Lua stack or needs a `LuaEnv` of its own. The script compiles xLua and the
+cases into one program and runs each case alone, on Mono and, with
+`--runtime dotnet` or `both`, on .NET. `--define FORCE_REFLECTION` runs them
+without emitted wrappers. A timeout (`--timeout`, 300 s) kills the process
+group and fails the case. It needs Mono with `mcs`, and for .NET the .NET SDK.
+
+| Case | What it keeps fixed |
+|---|---|
+| `NullChunk` | `DoString(null)` and `LoadString(null)` throw `ArgumentNullException` and leave no value on the Lua stack |
+| `DisposableInterfaceBridge` | an emitted interface bridge for `IDisposable` and `IEnumerator<T>` loads on CoreCLR, and `Dispose` reaches the Lua table |
+| `ResurrectedUserdata` | a userdata that a Lua `__gc` handler kept is an error to use, not another object |
+| `ExceptionTextThrows` | an exception whose `Message` throws becomes a Lua error in nine kinds of member |
+| `TableKeysEnumerators` | `LuaTable.GetKeys` advanced in turn, from Lua, with other calls in between, and left unfinished |
+| `OverrideKeepsBaseOverloads` | a class that overrides or adds one overload keeps the inherited ones (classes, a struct, a generic base, static methods) |
 
 ### The core preset
 
@@ -1284,6 +1313,27 @@ It covers Type objects, overloads, events, delegates, interfaces and a second
 `typeof(T):GetField(name)`. All eight builds (with a minimal player since then) pass on Linux x64 with .NET 10.0.401
 and Mono 6.8. It is no replacement for a Unity editor: no engine, no IL2CPP,
 and .NET instead of Unity's own CoreCLR.
+
+## Members at the edge of what the source generator binds
+
+`Test/Native/source_gen_edges.py` compiles `Test/Native/SourceGenEdges` with
+C# 14 (extension operators, `nuint`, `[OverloadResolutionPriority]`,
+`__arglist`, ref structs, tuples, internal bridges, `[GCOptimize]` structs with
+fields that are not public) and runs it with the source generator, with
+`GEN_CODE_MINIMIZE`, with the minimal preset and without the generator:
+
+```sh
+python3 Test/Native/source_gen_edges.py --plugin BUILD/libxlua.so --output DIR
+```
+
+Each member gives Lua the value that C# has, or a diagnostic says why not; the
+script checks both, and that the generated code has no warnings. It also runs
+the cases of `Test/Native/BridgeRegression` about inherited overloads and
+exceptions whose text throws with generated wrappers. Before the
+fixes of 2026-12-24 the generated builds did not compile and the build without
+the generator ended in the first `LuaEnv`. It needs the .NET SDK and runs on
+.NET only; `build_source_generator.py --test` covers the same rules with C# 9
+and the compiler of Unity 2021.3.
 
 ## Lua's official test suites
 

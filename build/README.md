@@ -360,6 +360,17 @@ locally on two `make_osx_silicon_lua55.sh` checkouts (same, exit 0), and both
 jobs passed on hosted runners on 2026-12-22 (run 51135058714). Windows (MSVC)
 is not checked.
 
+## What a library contains
+
+Each build puts its preset and options into the library. `xlua_build_info()`
+returns them, `LuaEnv` and `LuaScript` name them in their errors about a wrong
+library, and so does the text itself:
+
+```sh
+strings libxlua.so | grep ',preset='
+# Lua 5.5.1,preset=legacy,libs=all,os_full=on,loadlib=on,dofile=on,luasocket=on,mime=on,luascript=off,buffer=off,bytecode_only=off
+```
+
 ## LuaSocket and mime
 
 LuaSocket's C core (`build/luasocket`) is compiled into the library by default,

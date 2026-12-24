@@ -87,6 +87,9 @@ if not a.report_only:
     # The LuaCATS generator in the same tool, on the source-generated test assembly (its manifest).
     runs = json.loads((cov / "runs.json").read_text())
     tools = out / "tools"
+    # It asks the native library for the Lua version. run_managed.py leaves the library out of the
+    # tools' folder, because --migrate must work without one.
+    shutil.copy2(a.plugin.resolve(), tools / a.plugin.name)
     xml = cov / "xluagenerate-luacats.xml"
     runs.append({"name": "xluagenerate-luacats", "xml": str(xml),
                  "assemblies": [str(tools / "XLua.Mini.dll"), str(tools / "XLuaGenerate.exe")]})

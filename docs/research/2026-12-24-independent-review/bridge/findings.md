@@ -107,8 +107,9 @@ project for the .NET runs.
 - **Smallest fix:** keep no stack values between steps: hold the current key in a registry
   reference and push table and key again at each step. Or collect the keys first and yield from
   a list.
-- **Mono or .NET, THREAD_SAFE:** neither matters. With `THREAD_SAFE` the iterator also holds
-  the env lock across `yield` (read in the code, not run).
+- **Mono or .NET:** the same on both. With `THREAD_SAFE` or `HOTFIX_ENABLE` both `GetKeys`
+  overloads are `[Obsolete("not thread safe!", true)]`, so a program that calls them does not
+  compile (read in the code, not run).
 
 ### 5. An overridden overload hides the base overloads
 
@@ -148,8 +149,11 @@ project for the .NET runs.
   (`FindType`) splits generic arguments at every comma. The syntax is documented in
   `Assets/XLua/Doc/Faq_EN.md:308-320`.
 - **Smallest fix:** when the call's arguments are all types and a generic definition with that
-  arity exists, close it before trying the constructor. Split arguments with bracket depth and
-  trim spaces. Look for nested generic definitions too.
+  arity exists, close it before trying the constructor. Split arguments with bracket depth.
+  Look for nested generic definitions too. For the space after the comma, `FindType` already
+  trims each argument (`ObjectTranslator.cs`, `generic_params[i].Trim()`) and finds the type;
+  the `CS` metatable then reads the result back under the key as written, while the type was
+  registered under the name from `Type.ToString()`. Read it back by the resolved type's name.
 - **Mono or .NET, THREAD_SAFE:** neither matters.
 
 ### 7. No interface bridge for `IDisposable` on .NET

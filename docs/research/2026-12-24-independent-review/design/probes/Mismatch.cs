@@ -9,7 +9,10 @@
 //   cmake -S build -B ../nat-core -DXLUA_PRESET=core;    cmake --build ../nat-core
 //   cmake -S build -B ../nat-l54  -DLUA_VERSION=5.4.9;   cmake --build ../nat-l54
 //   mcs -r:../mm/<defines>/XLua.Mini.dll -out:../mm/<defines>/Mismatch.exe <this file>
-//   (add -define:LUASCRIPT for the luascript row)
+// The luascript row cannot be built this way: mcs stops at LuaScript.cs with CS1644, so the
+// build_tools.py line with XLUA_LUASCRIPT above fails. Build that row with the .NET SDK as
+// LuaScriptProbe.cs describes (SourceBuild.csproj.txt, this file as the program,
+// -p:XLuaDefines="XLUA_LUASCRIPT%3BLUASCRIPT") and run it with dotnet.
 // Run each pair in its own folder: copy one libxlua.so next to Mismatch.exe, then
 //   timeout 60 mono Mismatch.exe
 using System;

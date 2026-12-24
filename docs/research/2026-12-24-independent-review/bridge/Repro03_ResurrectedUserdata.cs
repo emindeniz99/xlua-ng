@@ -9,7 +9,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro03.exe $HERE/Repro03_ResurrectedUserdata.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro03.exe
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro03_ResurrectedUserdata.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro03_ResurrectedUserdata.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll
 //
 // Expected: 'saved' stays an invalid object (or stays alice); bob.balance stays 5.

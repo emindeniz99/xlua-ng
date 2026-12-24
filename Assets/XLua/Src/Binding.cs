@@ -36,6 +36,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -315,8 +316,43 @@ namespace XLua.Binding
         public static int InstanceException(RealStatePtr L, Exception e)
         {
             string hint = NoSelfHint(L);
-            return LuaAPI.luaL_error(L, "c# exception:" + (hint.Length == 0 ? e.ToString()
-                : e.GetType() + ": " + e.Message + hint + Environment.NewLine + e.StackTrace));
+            return LuaAPI.luaL_error(L, "c# exception:" + (hint.Length == 0 ? ExceptionText(e)
+                : e.GetType() + ": " + ExceptionText(e, hint + Environment.NewLine)));
+        }
+
+        // The text of an exception for a Lua error: e.ToString(). An exception
+        // class may throw from its Message, StackTrace or ToString; each callback
+        // builds its error inside a catch block, and that second exception would
+        // leave the callback through Lua's C frames (the process ends on CoreCLR
+        // and IL2CPP; on Mono the LuaEnv stays "in a call" for good). Such an
+        // exception is described by its type.
+        public static string ExceptionText(Exception e)
+        {
+            if (e == null)
+            {
+                return "";
+            }
+            try
+            {
+                return e.ToString();
+            }
+            catch (Exception)
+            {
+                return e.GetType() + ": (its message is not available: reading it threw)";
+            }
+        }
+
+        // Message, the separator and StackTrace, with the same guard.
+        public static string ExceptionText(Exception e, string separator)
+        {
+            try
+            {
+                return e.Message + separator + e.StackTrace;
+            }
+            catch (Exception)
+            {
+                return ExceptionText(e);
+            }
         }
 
         // The error of an event without a handler: message is "#3 need

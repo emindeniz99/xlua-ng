@@ -7,7 +7,7 @@
  * Build the library from the repository root (out of tree), then this file:
  *   cmake -S build -B out55 -DLUA_VERSION=5.5.1 -DXLUA_LUASCRIPT=ON -DXLUA_BUFFER=ON -DCMAKE_BUILD_TYPE=Release
  *   cmake --build out55
- *   cc result_handle_leak.c -Lout55 -lxlua -Wl,-rpath,$PWD/out55 -o result_handle_leak && ./result_handle_leak
+ *   cc docs/research/2026-12-24-independent-review/native/result_handle_leak.c -Lout55 -lxlua -Wl,-rpath,$PWD/out55 -o result_handle_leak && ./result_handle_leak
  * Use -DLUA_VERSION=5.4.9 for Lua 5.4. With -DXLUA_SANITIZE=address,undefined in the
  * library, add -fsanitize=address,undefined to the cc line and run with
  * ASAN_OPTIONS=detect_leaks=0.

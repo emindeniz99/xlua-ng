@@ -638,6 +638,26 @@ if (XLUA_TRUSTED_BYTECODE)
     endif ()
 endif ()
 message (STATUS "Bytecode only: ${XLUA_BYTECODE_ONLY}, trusted bytecode: ${XLUA_TRUSTED_BYTECODE}")
+# xlua_build_info(): what the library contains, for the errors of the C# side.
+# Without spaces, quotes or semicolons, which generators escape differently.
+set (xlua_build_info "preset=${XLUA_PRESET}")
+if (XLUA_LIBS_REDUCED)
+    list (JOIN XLUA_LIBS_SELECTED "+" xlua_build_info_libs)
+    string (APPEND xlua_build_info ",libs=${xlua_build_info_libs}")
+else ()
+    string (APPEND xlua_build_info ",libs=all")
+endif ()
+foreach (xlua_build_option OS_FULL LOADLIB DOFILE LUASOCKET MIME LUASCRIPT BUFFER BYTECODE_ONLY)
+    if (XLUA_${xlua_build_option})
+        set (xlua_build_value on)
+    else ()
+        set (xlua_build_value off)
+    endif ()
+    string (TOLOWER "${xlua_build_option}" xlua_build_option)
+    string (APPEND xlua_build_info ",${xlua_build_option}=${xlua_build_value}")
+endforeach ()
+set_property( SOURCE xlua_core.c APPEND PROPERTY COMPILE_DEFINITIONS "XLUA_BUILD_INFO=\"${xlua_build_info}\"" )
+message (STATUS "Build info: ${xlua_build_info}")
 # With a reduced XLUA_LIBS, xlua_libs.c defines luaL_openlibs (Lua 5.5:
 # luaL_openselectedlibs) for the libraries the build contains. The core preset
 # opens its libraries in xlua_core_sandbox.c and has no luaL_openlibs.

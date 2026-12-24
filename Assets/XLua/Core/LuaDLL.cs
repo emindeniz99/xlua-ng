@@ -27,13 +27,48 @@ namespace XLua
         const string GetMatching = " Use the library built from the build folder of the same xLua version (build/README.md); the libraries of"
             + " Tencent/xLua and of older versions do not work. The Unity Editor keeps a loaded plugin until it restarts.";
 
+        // What the native library says it was built with (build/xlua_core.c, xlua_build_info),
+        // such as "Lua 5.5.1,preset=legacy,libs=all,...", or null for a library before
+        // that export or none at all.
+        internal static string BuildInfo()
+        {
+            try
+            {
+                return System.Runtime.InteropServices.Marshal.PtrToStringAnsi(XLua.LuaDLL.Lua.xlua_build_info());
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        // The same as a sentence for an error text.
+        internal static string Describe()
+        {
+            string info = BuildInfo();
+            if (info == null)
+            {
+                return "";
+            }
+            return " The library is " + info + "."
+#if !XLUA_CORE_ONLY
+                + (IsPreset(info, "core") ? " The core preset has LuaScript only: LuaEnv needs a library built with XLUA_PRESET=legacy or minimal." : "")
+#endif
+                ;
+        }
+
+        internal static bool IsPreset(string info, string preset)
+        {
+            return info != null && (info + ",").Contains(",preset=" + preset + ",");
+        }
+
         // An exception of the same type as e, which the import threw, with e as the inner exception.
         internal static Exception LoadError(Exception e)
         {
             if (e is EntryPointNotFoundException)
             {
                 return new EntryPointNotFoundException("the native library xlua was found, but it lacks a function that this xLua needs,"
-                    + " so it is another library or another version." + GetMatching + " (" + e.Message + ")", e);
+                    + " so it is another library, another version or another preset." + Describe() + GetMatching + " (" + e.Message + ")", e);
             }
             string message = "cannot load the native library xlua: it is missing, built for another platform or CPU (this process is "
                 + (IntPtr.Size == 8 ? "64" : "32") + "-bit), damaged, or a library it needs is missing. Build or download it for this"
@@ -49,7 +84,7 @@ namespace XLua
         internal static InvalidProgramException WrongVersion(string what, int expected, int actual)
         {
             return new InvalidProgramException("wrong " + what + " version expect:" + expected + " but got:" + actual
-                + ". The native library xlua does not match this xLua's C# code." + GetMatching);
+                + ". The native library xlua does not match this xLua's C# code." + Describe() + GetMatching);
         }
     }
 }
@@ -200,6 +235,10 @@ namespace XLua.LuaDLL
         // limit and a hash seed, for LuaEnv(LuaOptions).
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern int xlua_core_version();
+
+        // "Lua 5.5.1,preset=legacy,libs=all,...": NativePlugin.BuildInfo reads it.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr xlua_build_info();
 
 #if !XLUA_CORE_ONLY  // LuaEnv(LuaOptions)
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]

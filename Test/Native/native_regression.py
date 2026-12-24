@@ -4129,6 +4129,18 @@ def check_core_state(state):
     # luaCallCsCoverage.lua (CaseLuaOptions*).
     lib.xlua_core_version.restype = C.c_int
     assert lib.xlua_core_version() == 6
+    # What the library contains, which the errors of the C# side name.
+    lib.xlua_build_info.restype = C.c_char_p
+    info = lib.xlua_build_info().decode()
+    runtime, *options = info.split(",")
+    options = dict(o.split("=") for o in options)
+    print("build info:", info)
+    assert runtime.startswith(("Lua 5.", "LuaJIT 2.1")) and options["preset"] in ("legacy", "minimal"), info
+    for name, script in [("dofile", "return dofile"), ("loadlib", "return package.loadlib"), ("os_full", "return os.getenv"),
+                         ("luasocket", "return package.preload['socket.core']"), ("mime", "return package.preload['mime.core']")]:
+        push_results(state, script, 1)
+        assert (options[name] == "on") == (lib.lua_type(state, -1) == 6), (name, info)
+        lib.lua_settop(state, 0)
     lib.xlua_core_close.argtypes = [P]
     lib.xlua_core_set_memory_limit.argtypes = [P, C.c_int64]
     lib.xlua_core_set_memory_limit.restype = C.c_int

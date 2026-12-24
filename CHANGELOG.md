@@ -37,7 +37,8 @@ version. The API can still change, so read the changelog before each update.
   is in MIGRATING.md. The define `XLUA_PRESET_MINIMAL` leaves out parts such
   as LuaSocket, `io` and the reflection fallback, and locks down what Lua can
   reach in the bridge. The package has native libraries for it for Android and
-  iOS; elsewhere the default library runs, with LuaSocket and `io` in it.
+  iOS; elsewhere the default library runs, and each `LuaEnv` takes LuaSocket,
+  `io` and the like away when it starts.
 - **`LuaScript` (preview)**: runs scripts you do not trust, with memory,
   instruction and time limits. They reach only the C# functions you register.
 - **LuaCATS definitions** of your bound types for lua-language-server, and an

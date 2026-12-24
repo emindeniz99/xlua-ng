@@ -1139,7 +1139,7 @@ namespace Game
     [GCOptimize] public struct V3 { public float x, y, z; }
     [GCOptimize] public struct Seven { public float a, b, c, d, e, f, g; }
     public struct Inner { public byte c; }
-    [GCOptimize] public struct Mixed { public int i; public decimal m; public Inner inner; public double @class; static int ignored; int hidden; }
+    [GCOptimize] public struct Mixed { public int i; public decimal m; public Inner inner; public double @class; static int ignored; }
     public struct Ray { public V3 origin; public float Length { get; set; } }
     [GCOptimize(OptimizeFlag.PackAsTable)] public struct Tabled { public int a; public V3 v; }
     [GCOptimize] public struct Named { public string name; public int n; }
@@ -1185,7 +1185,7 @@ namespace Lib
         Func<string, string> kind = n => structs[n].GetProperty("kind").GetString() + " " + structs[n].GetProperty("size").GetInt32()
             + (structs[n].GetProperty("pushed").GetBoolean() ? " pushed" : "");
         Assert.Equal("value 12 pushed", kind("Game.V3"), "V3");
-        Assert.Equal("value 29 pushed", kind("Game.Mixed"), "Mixed: int, decimal, Inner (byte), double; no static or private fields");
+        Assert.Equal("value 29 pushed", kind("Game.Mixed"), "Mixed: int, decimal, Inner (byte), double; no static fields");
         Assert.Equal("value 16 pushed", kind("Game.Ray"), "Ray with its additional property");
         Assert.Equal("table -1", kind("Game.Named"), "a struct with a string field is read from tables only");
         Assert.Equal("table -1", kind("Game.Settings"), "a class");
@@ -2036,6 +2036,126 @@ namespace Game
             Assert.True(run.Result.Diagnostics.Any(d => d.Id == "XLSG010" && d.GetMessage().Contains("'Game." + name + "'")), name + " is reported:\n" + string.Join("\n", run.Result.Diagnostics));
     }
 
+    // [GCOptimize] structs with state that Pack and UnPack do not carry, which
+    // gave Lua and C# default values without a word: they are pushed boxed. Not
+    // when [AdditionalProperties] or an explicit layout hold the state, as in
+    // UnityEngine's Ray and Color32, here also from metadata.
+    public static void GCOptimizeOfHiddenState()
+    {
+        const string library = Usings + @"
+using System.Runtime.InteropServices;
+namespace Engine
+{
+    public struct Vec { public float x, y, z; }
+    public struct Ray { Vec m_Origin; Vec m_Direction; public Vec origin { get { return m_Origin; } set { m_Origin = value; } } public Vec direction { get { return m_Direction; } set { m_Direction = value; } } }
+    [StructLayout(LayoutKind.Explicit)] public struct Color32 { [FieldOffset(0)] int rgba; [FieldOffset(0)] public byte r; [FieldOffset(1)] public byte g; [FieldOffset(2)] public byte b; [FieldOffset(3)] public byte a; }
+    [StructLayout(LayoutKind.Explicit)] public struct Half { [FieldOffset(0)] int all; [FieldOffset(0)] public byte r; [FieldOffset(1)] public byte g; }
+    public struct Secret { public int X; int y; }
+    public struct Auto { public int X { get; set; } }
+}";
+        const string game = Usings + @"
+[assembly: GCOptimize(typeof(Engine.Vec))]
+[assembly: GCOptimize(typeof(Engine.Ray))]
+[assembly: AdditionalProperties(typeof(Engine.Ray), ""origin"", ""direction"")]
+[assembly: GCOptimize(typeof(Engine.Color32))]
+[assembly: GCOptimize(typeof(Engine.Half))]
+[assembly: GCOptimize(typeof(Engine.Secret))]
+[assembly: GCOptimize(typeof(Engine.Auto))]
+[assembly: GCOptimize(typeof(DateTime))]
+[assembly: GCOptimize(typeof(TimeSpan))]
+namespace Game
+{
+    [GCOptimize] public struct Level { public int Id; public int? Best; }
+    [GCOptimize] public struct Outer { public Engine.Secret Inner; }
+    [GCOptimize] public struct Two { [AdditionalProperties] public int X { get; set; } public int Y { get; set; } }
+    [GCOptimize] public struct One { [AdditionalProperties] public int X { get; set; } }
+    [GCOptimize] public struct Empty { }
+    [LuaCallCSharp] public class Player { public Engine.Secret Pass(Engine.Secret s, Engine.Auto a, DateTime d, Level l) { return s; } }
+}";
+        var reference = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("Engine", new[] { library })));
+        foreach (var run in new[] { Harness.Generate(Harness.Compile("Game", new[] { game }, new[] { Harness.Runtime, reference })), Harness.Generate("Game", library, game.Replace(Usings, "using System; using XLua;\n")) })
+        {
+            Assert.Compiles(run);
+            Same(new[] { "Engine.Color32", "Engine.Ray", "Engine.Vec", "Game.Empty", "Game.One" }, ManifestType(run, null).GetProperty("structs").EnumerateArray()
+                .Where(s => s.GetProperty("kind").GetString() == "value").Select(s => s.GetProperty("type").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray(), "packed structs");
+            Assert.Diagnostics(run, Enumerable.Repeat("XLSG010:Warning", 8).ToArray());
+            var text = string.Join("\n", run.Result.Diagnostics.Select(d => d.GetMessage()));
+            foreach (var expected in new[] { "'Engine.Secret' has the field 'y', which is not public", "'Engine.Half' has the field 'all'", "'Engine.Auto' keeps the property 'X'", "'System.DateTime' keeps its value",
+                "'System.TimeSpan' has the field '_ticks'", "'Game.Level' has the public field 'Best' of type System.Nullable`1[System.Int32]", "'Game.Outer' has the public field 'Inner' of type Engine.Secret", "'Game.Two' keeps the property 'Y'" })
+                Contains(text, expected);
+            // A project with warnings as errors: no counter that nothing reads (CS0219).
+            Assert.True(!run.Output.GetDiagnostics().Any(d => d.Id == "CS0219"), "CS0219 in the generated code");
+        }
+    }
+
+    // Members that are not what their name says, or that C# has no way to call
+    // from a wrapper: the generated code did not compile, the generator threw,
+    // or the runtime failed on them.
+    public static void MembersAtTheEdgeOfCSharp()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+[assembly: LuaCallCSharp(typeof(ValueTuple<int, string>))]
+[assembly: LuaCallCSharp(typeof(UIntPtr))]
+[assembly: LuaCallCSharp(typeof(IntPtr))]
+namespace Game
+{
+    [LuaCallCSharp] public class Named { public static Named op_Addition(Named a, Named b) { return a; } public static int op_Division(int a) { return a; } public int op_UnaryNegation() { return 1; } public static Named operator -(Named a, Named b) { return a; } }
+    [LuaCallCSharp] public class Edge
+    {
+        public Edge(int a) { }
+        public Edge(string s, __arglist) { }
+        public static int Write(string s, __arglist) { return 1; }
+        public int Ok(int a) { return a; }
+        public const nuint Page = 1;
+        public nuint? Maybe;
+        public nuint Size { get; set; }
+        public int Take(ref nuint n) { return 1; }
+        public int this[nuint i] { get { return 1; } }
+        public List<nuint> Many(nuint[] a) { return null; }
+        [BlackList] public nuint Listed;
+        [System.Diagnostics.Conditional(""NOT_DEFINED"")] public void Trace(int a) { }
+    }
+    [Hotfix] public ref struct Cursor { public int At; public int Next() { return 1; } public static int Zero(int a) { return 0; } }
+    [Hotfix] public class Log { public static int Write(string s, __arglist) { return 1; } public int Read(int n) { return 1; } }
+    [CSharpCallLua] internal delegate int Inner(int a);
+    [CSharpCallLua] internal interface IInner { int F(int a); }
+    [CSharpCallLua] public delegate nuint Grow(int n);
+    [CSharpCallLua] public interface IGrow { nuint Size { get; } }
+}");
+        Assert.Compiles(run);
+        Func<string, string, string[]> names = (type, kind) => ManifestType(run, type).GetProperty(kind).EnumerateArray().Select(o => o.GetProperty("name").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Same(new[] { "op_Addition", "op_Division", "op_UnaryNegation" }, names("Game.Named", "methods"), "methods named like operators");
+        Same(new[] { "op_Subtraction" }, names("Game.Named", "operators"), "operators");
+        Same(new[] { "Many", "Ok", "Trace" }, names("Game.Edge", "methods"), "methods of Edge");
+        Assert.Equal(0, names("Game.Edge", "getters").Length, "getters of Edge");
+        var text = string.Join("\n", run.Result.Diagnostics.Select(d => d.GetMessage()));
+        const string uintPtr = "it uses nuint (System.UIntPtr), which xLua does not convert";
+        foreach (var expected in new[] { "'Game.Edge': .ctor: it takes __arglist", "'Game.Edge': Write: it takes __arglist", "'Game.Edge': Page: " + uintPtr, "'Game.Edge': Maybe: " + uintPtr,
+            "'Game.Edge': Size: " + uintPtr, "'Game.Edge': Take: " + uintPtr, "'Game.Edge': this[]: " + uintPtr, "'System.UIntPtr': xLua does not convert nuint",
+            "'Game.Edge': Trace: a [Conditional] method, and NOT_DEFINED is not defined", "'Game.Cursor': a ref struct", "'Game.Grow': no bridge is generated: 'Invoke': " + uintPtr, "'Game.IGrow': no bridge is generated: 'Size': " + uintPtr })
+            Contains(text, expected);
+        Assert.True(!text.Contains("Listed"), "a [BlackList] member is not reported:\n" + text);
+        Assert.Equal(12, run.Result.Diagnostics.Length, "diagnostics:\n" + text);
+        // Internal types get their bridges, in this assembly's internal classes.
+        var bindings = run.Source(Emitter.BindingsFile);
+        Contains(bindings, "b.Delegate(typeof(global::Game.Inner)");
+        Contains(bindings, "typeof(global::Game.IInner)");
+        // The hotfix bridges: Zero(int) and Log.Read(int), none that takes a Cursor.
+        Assert.True(!run.Source(Emitter.HotfixBridgesFile).Contains("Cursor"), "no bridge takes a ref struct");
+    }
+
+    // An extension method of this assembly on a type that a referenced assembly
+    // wraps: the wrapper there cannot have it, so the map does.
+    public static void ExtensionMethodOfATypeWrappedElsewhere()
+    {
+        var lib = MetadataReference.CreateFromImage(Harness.Emit((CSharpCompilation)Harness.Generate("Lib", Usings + "namespace Lib { [LuaCallCSharp] public class Shared { public int X; } }").Output));
+        var run = Harness.Generate(Harness.Compile("Game", new[] { Usings + @"
+[assembly: LuaCallCSharp(typeof(Lib.Shared))]
+[LuaCallCSharp] public static class SharedExtensions { public static int Thrice(this Lib.Shared s) { return s.X * 3; } }" }, new[] { Harness.Runtime, lib }));
+        Assert.Compiles(run);
+        Contains(run.Source(Emitter.BindingsFile), "b.ExtensionMethods(typeof(global::Lib.Shared)");
+    }
+
     // What the LuaCATS definitions read from the manifest besides the wrapped
     // types (milestone M10): the [ReflectionUse] types by Type.ToString() name,
     // and the BlackList entries by type in the legacy list form (type, member,
@@ -2405,6 +2525,9 @@ namespace Game
             { "System.Collections.Immutable", new Version(6, 0, 0, 0) },
             { "netstandard", new Version(2, 0, 0, 0) },
         };
+        // The field layout table (Wrappers.FieldOffset): Roslyn 4.3.1 itself
+        // needs this version, so every host of the generator has it.
+        allowed.Add("System.Reflection.Metadata", typeof(Compilation).Assembly.GetReferencedAssemblies().Single(r => r.Name == "System.Reflection.Metadata").Version);
         foreach (var reference in typeof(XLuaBindingGenerator).Assembly.GetReferencedAssemblies())
         {
             Assert.True(allowed.ContainsKey(reference.Name), "unexpected reference " + reference.FullName);
