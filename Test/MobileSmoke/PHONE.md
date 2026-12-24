@@ -75,6 +75,8 @@ run the other.
 
 A check that ends the app counts as FAIL: the app starts again, leaves that
 check out and runs the others. The BENCH lines are the time of one call from Lua
-to C#: the median, then the lowest and highest of 7 runs. To print the commands
+to C#: the median, then the lowest and highest of 7 runs. Since 2026-12-24 the app has
+`XLUA_STRICT_ARGUMENTS`, as the quick start sets it, which checks the arguments of each call: do
+not compare with older results. To print the commands
 without running them, add `--dry-run`. To clean up, delete the two apps and
 `../xlua-phone`.

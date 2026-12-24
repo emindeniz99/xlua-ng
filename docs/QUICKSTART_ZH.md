@@ -116,8 +116,9 @@ public class HelloLua : MonoBehaviour
   [assembly: XLua.LuaCallCSharp(typeof(UnityEngine.Transform))]
   ```
 
-- 新项目建议添加脚本宏 `XLUA_STRICT_ARGUMENTS`（Project Settings > Player），至少在编辑器和
-  开发版本中使用。这样漏传或传错参数（例如 `player:Hit()`）会报错，而不是悄悄传入 0。
+- 新项目请启用 `XLUA_STRICT_ARGUMENTS`：在 `Assets/csc.rsp`（没有就新建）中加一行
+  `-define:XLUA_STRICT_ARGUMENTS`，对编辑器和所有平台都有效。这样漏传或传错参数
+  （例如 `p:Hit('x')`）会报错，而不是悄悄传入 0。
   见 [XLUA_STRICT_ARGUMENTS](../Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments)。
 - `LuaEnv` 不是沙盒，其中的脚本可以访问 C#。不可信的脚本请用
   [LuaScript](../Assets/XLua/Doc/LuaScript.md)（预览）。
@@ -136,6 +137,9 @@ public class HelloLua : MonoBehaviour
    如果 `Assets/XLua/Gen/Resources` 里有热修复（hotfix）的 id 映射文件，请保留它。
 5. **检查 asmdef 引用：** 使用 xLua 的 asmdef 需要引用 `XLua` 和 `XLua.Core`。
 6. **运行 XLua > Validate Setup。** 它会报告残留文件、缺少的引用和没有绑定的类型。
+
+从 Tencent/xLua 迁移的项目不会自动启用 `XLUA_STRICT_ARGUMENTS`，漏传的参数仍然是 0。准备好之后再启用，步骤见
+[Switching on XLUA_STRICT_ARGUMENTS](MIGRATING.md#switching-on-xlua_strict_arguments)。
 
 常见的行为变化：
 

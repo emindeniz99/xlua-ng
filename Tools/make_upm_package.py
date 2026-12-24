@@ -434,6 +434,9 @@ signature, and Unity 6.7 blocks such tarballs by default. Remove an `Assets/XLua
 `Assets/Plugins` first: the package keeps their GUIDs, and two copies
 conflict.
 
+In a new project, add the line `-define:XLUA_STRICT_ARGUMENTS` to `Assets/csc.rsp`: a wrong or forgotten argument
+in Lua, such as `p:Hit('x')`, then raises an error instead of passing 0.
+
 The native plugins are Lua 5.5.1 builds. The guides are in `Documentation~`;
 the examples and tutorials are samples you import from the Package Manager
 window. Third-party licences are in `Third Party Notices.md`.

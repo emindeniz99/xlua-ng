@@ -46,7 +46,9 @@ version. The API can still change, so read the changelog before each update.
 - **LuaCATS definitions** of your bound types for lua-language-server, and an
   Editor window that shows what holds Lua memory.
 - **`XLUA_STRICT_ARGUMENTS`**, an optional define: a missing argument, or a wrong
-  one for a number or `bool`, raises an error instead of passing 0 or `true`.
+  one for a number or `bool`, raises an error instead of passing 0 or `true`. The
+  quick start switches it on for new projects; a project that comes from
+  Tencent/xLua stays as it is.
 - **Fixes** for upstream issues, listed in
   [UPSTREAM.md](https://github.com/emindeniz99/xlua-ng/blob/main/UPSTREAM.md),
   and 17 fixes from Lua's development branch that are not in Lua 5.5.1, 5.4.9
