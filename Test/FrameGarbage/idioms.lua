@@ -11,6 +11,7 @@ local function add(x) return x + 1 end
 local co = coroutine.create(function() while true do coroutine.yield(1.5) end end)
 local next_value = coroutine.wrap(function() while true do coroutine.yield(1.5) end end)
 local forward = Vec3(0, 0, 1)
+local get_x = xlua.genaccessor(0, 8) -- 8 is a float
 local names, long = {}, ("n"):rep(40)
 for i = 1, 4000 do names[i] = "score " .. (10000 + i) end
 
@@ -21,6 +22,8 @@ idioms = {
 	{ "local x, y, z = thing:GetPosition()", function(n) for i = 1, n do local x, y, z = thing:GetPosition() end end },
 	{ "thing.Position = Vec3(i, 2, 3)", function(n) for i = 1, n do thing.Position = Vec3(i, 2, 3) end end },
 	{ "thing.Position = { X = i, Y = 2, Z = 3 }", function(n) for i = 1, n do thing.Position = { X = i, Y = 2, Z = 3 } end end },
+	{ "local x = pos.X", function(n) for i = 1, n do local x = pos.X end end },
+	{ "local x = get_x(pos), xlua.genaccessor", function(n) for i = 1, n do local x = get_x(pos) end end },
 	{ "pos.X = i", function(n) for i = 1, n do pos.X = i end end },
 	{ "thing.Position = pos", function(n) for i = 1, n do thing.Position = pos end end },
 	{ "thing:SetPosition(i, 2, 3)", function(n) for i = 1, n do thing:SetPosition(i, 2, 3) end end },
@@ -46,6 +49,31 @@ idioms = {
 	{ "world:Each(function(x) end), a delegate", function(n) for i = 1, n do world:Each(function(x) return i end) end end },
 	{ "world:Each(kept), a delegate", function(n) for i = 1, n do world:Each(nothing) end end },
 	{ "world:Closed('+', kept) world:Closed('-', kept)", function(n) for i = 1, n do world:Closed("+", nothing) world:Closed("-", nothing) end end },
+	{ "local m = world.Mood", function(n) for i = 1, n do local m = world.Mood end end },
+	{ "world.Mood = CS.Mood.Angry", function(n) for i = 1, n do world.Mood = CS.Mood.Angry end end },
+	{ "local m = world:Next(world.Mood)", function(n) for i = 1, n do local m = world:Next(world.Mood) end end },
+	{ "if world.Mood == CS.Mood.Calm then end", function(n) for i = 1, n do if world.Mood == CS.Mood.Calm then end end end },
+	{ "CS.World.Add(i, 1)", function(n) for i = 1, n do CS.World.Add(i, 1) end end },
+	{ "world.OnNumber(i), a delegate of C#", function(n) for i = 1, n do world.OnNumber(i) end end },
+	{ "local v = world.Numbers[3], a List", function(n) for i = 1, n do local v = world.Numbers[3] end end },
+	{ "local v = world.Floats[3], a List with [LuaCallCSharp]", function(n) for i = 1, n do local v = world.Floats[3] end end },
+	{ "world.OnFloat(i), a delegate with [LuaCallCSharp]", function(n) for i = 1, n do world.OnFloat(i) end end },
+	{ "local ok, v = world.Costs:TryGetValue('a'), [LuaCallCSharp]", function(n) for i = 1, n do local ok, v = world.Costs:TryGetValue("a") end end },
+	{ "for i = 0, floats.Count - 1 do local v = floats[i] end, [LuaCallCSharp]", function(n) local floats = world.Floats for i = 1, n do for k = 0, floats.Count - 1 do local v = floats[k] end end end },
+	{ "local v = world.Array[3], an array", function(n) for i = 1, n do local v = world.Array[3] end end },
+	{ "local v = world.Points[3], an array of structs", function(n) for i = 1, n do local v = world.Points[3] end end },
+	{ "for i = 0, numbers.Count - 1 do local v = numbers[i] end", function(n) local numbers = world.Numbers for i = 1, n do for k = 0, numbers.Count - 1 do local v = numbers[k] end end end },
+	{ "local ok, v = world.Prices:TryGetValue('a')", function(n) for i = 1, n do local ok, v = world.Prices:TryGetValue("a") end end },
+	{ "world:Pick(i) world:Pick('a'), overloads", function(n) for i = 1, n do world:Pick(i) world:Pick("a") end end },
+	{ "world:Many(1, 2, 3), params", function(n) for i = 1, n do world:Many(1, 2, 3) end end },
+	{ "local v = world:Maybe(i), int?", function(n) for i = 1, n do local v = world:Maybe(i) end end },
+	{ "local c = world:GetComponent(typeof(CS.Thing))", function(n) for i = 1, n do local c = world:GetComponent(typeof(CS.Thing)) end end },
+	{ "local t = world.Ticks, a long", function(n) for i = 1, n do local t = world.Ticks end end },
+	{ "local s = world:Label2(i), a string of C#", function(n) for i = 1, n do local s = world:Label2(i) end end },
+	{ "local s = tostring(thing)", function(n) for i = 1, n do local s = tostring(thing) end end },
+	{ "if thing == player then end", function(n) for i = 1, n do if thing == player then end end end },
+	{ "local f = thing.DistanceTo f(thing, player)", function(n) for i = 1, n do local f = thing.DistanceTo f(thing, player) end end },
+	{ "local f = util.bind(nothing, thing)", function(n) for i = 1, n do local f = util.bind(nothing, thing) end end },
 	{ "for i, v in ipairs(list) do end", function(n) for i = 1, n do for k, v in ipairs(list) do end end end },
 	{ "for k, v in pairs(map) do end", function(n) for i = 1, n do for k, v in pairs(map) do end end end },
 	{ "local t = {}", function(n) for i = 1, n do local t = {} end end },
@@ -61,6 +89,14 @@ idioms = {
 	{ "util.cs_generator(nothing)", function(n) for i = 1, n do util.cs_generator(nothing) end end },
 	{ "CS.WaitFor(0.5)", function(n) for i = 1, n do CS.WaitFor(0.5) end end },
 }
+
+-- LuaJIT has no pairs for C# objects.
+if not jit then
+	idioms[#idioms + 1] = { "for k, v in pairs(world.Numbers) do end, 10 in a List", function(n) for i = 1, n do for k, v in pairs(world.Numbers) do end end end }
+	idioms[#idioms + 1] = { "for k, v in pairs(world.Array) do end, 10 in an array", function(n) for i = 1, n do for k, v in pairs(world.Array) do end end end }
+	idioms[#idioms + 1] = { "for k, v in pairs(world.Prices) do end, 2 in a Dictionary", function(n) for i = 1, n do for k, v in pairs(world.Prices) do end end end }
+	idioms[#idioms + 1] = { "for k, v in pairs(world.Floats) do end, 10 in a List with [LuaCallCSharp]", function(n) for i = 1, n do for k, v in pairs(world.Floats) do end end end }
+end
 
 -- For the lines of C#.
 function update(self, dt) end
