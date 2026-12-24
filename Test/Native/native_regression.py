@@ -4589,7 +4589,7 @@ def check_core_limits(state):
     done = threading.Event()
 
     def watchdog():
-        # No sleep: the owner thread also meets the lock taken (the spin loop).
+        # No sleep: the owner thread also meets the lock taken (LOCK_CONTENTION).
         while not done.is_set():
             lib.xlua_core_watch(L)
 
@@ -4598,6 +4598,7 @@ def check_core_limits(state):
     try:
         stopped("while true do end", XLUA_LIMIT_TIME, time_ns=20 * 10 ** 6)
         stopped("coroutine.wrap(function() while true do end end)()", XLUA_LIMIT_TIME, time_ns=20 * 10 ** 6)
+        stopped(core_regression.LOCK_CONTENTION.decode(), XLUA_LIMIT_TIME, time_ns=200 * 10 ** 6)
         stopped("local s = ('a'):rep(1e5) s:find('.-.-.-.-b')", XLUA_LIMIT_TIME, time_ns=50 * 10 ** 6)
         for _ in range(200):  # back-to-back short calls under a tiny limit are never hit by a stale deadline
             status, message, stats = call("return 1", time_ns=50 * 10 ** 6)
