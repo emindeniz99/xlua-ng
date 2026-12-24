@@ -231,7 +231,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `XLUA_RESTRICT_PRIVATE_ACCESS` | Without `HOTFIX_ENABLE`: no `xlua.access`, `xlua.private_accessible` or `xlua.hotfix`. With it: `xlua.access` reaches only `__Hotfix` fields. Always: `xlua.tofunction` and `xlua.get_generic_method` take public methods only. Since 2026-10-29 `xlua.get_generic_method` raises `xlua.get_generic_method: T has no public generic method 'M'.` when the type has none of that name, instead of returning `nil` for a later "attempt to call a nil value"; in an IL2CPP player the error adds that stripping may have removed it and how to keep it (`[ReflectionUse]` or a link.xml). Code that tested the result for `nil` must use `pcall`. Legacy without the define still returns `nil` | [XLua_API_EN.md](../Assets/XLua/Doc/XLua_API_EN.md#xlua_restrict_private_access) |
 | `XLUA_NO_LOAD_ASSEMBLY` | No `xlua.load_assembly` | [XLua_API_EN.md](../Assets/XLua/Doc/XLua_API_EN.md#xlua_no_load_assembly) |
 | `XLUA_STRICT_INT_RANGE` | An integral Lua number outside the range of an `sbyte`, `byte`, `short`, `ushort`, `char`, `int` or `uint` slot raises `value out of range` (`bad argument #1 to 'Foo' (value out of range)` for an argument) instead of wrapping: `Byte(300)`, `UInt(-1)`, `arr[2^32]`. `long` and `ulong` keep their bit patterns. Not part of any preset yet | [bridge-audit.md](research/bridge-audit.md#c4-part-2-the-other-integer-slots-changed) |
-| `XLUA_STRICT_ARGUMENTS` | A missing argument without a default value, and a value of another type for a number or `bool` parameter, field or property, raise `bad argument #1 to 'Hit' (number expected, got no value)`. Without the define a method with one overload reads them as 0, `false`, `true` or null, as upstream does. Numeric strings, `nil` for a `bool`, a reference type or `Nullable<T>`, and extra arguments stay allowed. Not part of any preset; recommended for new projects and development builds | [XLua_API_EN.md](../Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments) |
+| `XLUA_STRICT_ARGUMENTS` | A missing argument without a default value, and a value of another type for a number or `bool` parameter, field or property, raise `bad argument #1 to 'Hit' (number expected, got no value)`. Without the define a method with one overload reads them as 0, `false`, `true` or null, as upstream does. Numeric strings, `nil` for a `bool`, a reference type or `Nullable<T>`, and extra arguments stay allowed. Not part of any preset. The quick start switches it on for new projects; yours does not get it, see [below](#switching-on-xlua_strict_arguments) | [XLua_API_EN.md](../Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments) |
 | `XLUA_NO_SIGNATURE_LOADER` | `SignatureLoader` is not compiled, and with it the RSA/SHA-256 code it pulls in (−239 KB on an Android APK at Minimal stripping; nothing at Medium, which already strips it) | [signature.md](../Assets/XLua/Doc/signature.md) |
 | `XLUA_NO_TEMPLATE` | Players do not open the `template` Lua library and do not compile `XLua.TemplateEngine`. The Editor (`UNITY_EDITOR`) and the command-line tools keep both, for code generation and custom templates | [Custom_Generate_EN.md](../Assets/XLua/Doc/Custom_Generate_EN.md) |
 | `XLUA_NO_UTIL` | Leaves out the embedded `xlua.util`; `require 'xlua.util'` then fails unless a loader or `Resources` provides it | [XLua_API_EN.md](../Assets/XLua/Doc/XLua_API_EN.md#xlua_no_util) |
@@ -245,6 +245,21 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `XLUA_REFLECTION` | With `XLUA_PRESET_MINIMAL`: keeps the reflection fallback and CodeEmit, which the preset turns off (`XLUA_NO_REFLECTION`). No effect without the preset | [presets.md](design/presets.md#reflection-fallback-and-codeemit-as-implemented) |
 | `XLUA_NO_GCM` | With `XLUA_PRESET_MINIMAL`: keeps the plain wrappers (a native callback per wrapped member) instead of the `GEN_CODE_MINIMIZE` wrappers the preset selects since 2026-10-19. No effect without the preset, and none when `GEN_CODE_MINIMIZE` is defined too | [presets.md](design/presets.md#the-minimal-column-as-implemented) |
 | `XLUA_MEMORY_DIAGNOSTICS` | Compiles the Lua memory diagnostics (`LuaEnv.TakeMemorySnapshot()`, `LuaMemoryDiagnostics.Diff()`, the `xlua.memory` module) into a release player. The Editor and Development Builds (`UNITY_EDITOR`, `DEVELOPMENT_BUILD`) always have them; other release players carry none of their code | [Performance_Analysis.md](../Assets/XLua/Doc/Performance_Analysis.md#memory-snapshots) |
+
+### Switching on XLUA_STRICT_ARGUMENTS
+
+A project that comes from Tencent/xLua does not get this define: scripts that ran for years can rely on a missing argument
+being 0. xLua-NG's quick start switches it on for new projects (owner decision of 2026-12-24). When you are ready:
+
+1. Work on a branch. Add `-define:XLUA_STRICT_ARGUMENTS` as a line of its own to `Assets/csc.rsp`; make the file if there is
+   none. It then holds for the Editor and every platform. If you replaced xLua's plugins and C#, nothing else is needed: the
+   source generator follows xLua.
+2. Play through the game in the Editor. Each mistake raises `bad argument #1 to 'Hit' (number expected, got no value)` with the
+   script and line, when that line runs and not before. So search the scripts too for calls that leave out the last arguments.
+3. Write what C# got until now: `p:Hit(0)` for `p:Hit()`, `obj:Find(name, nil)` for `obj:Find(name)`, `x ~= nil` for
+   an object passed as a `bool`. A `nil` for a `bool` and a numeric string need no change.
+4. Release with it when the errors have stopped. To go back, delete the line: no script needs the define, so all your
+   corrections stay right without it.
 
 ## Presets
 
