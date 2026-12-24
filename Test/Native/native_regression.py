@@ -2021,6 +2021,160 @@ def check_ref_table_values(state):
     assert checked == len(keys) * 3
 
 
+def check_ref_fields(state):
+    """xlua_ref_getfield and xlua_ref_setfield (LuaTable.Get, Set and their paths in the plain case): what they
+    give is what xlua_getref_getfield, xlua_pgettable_bypath and the setters give, and in every other case they
+    say so and do nothing."""
+    I, I64, U16 = C.POINTER(C.c_int), C.POINTER(C.c_int64), C.POINTER(C.c_uint16)
+    for name, args, result in [
+            ("xlua_ref_getfield", [P, C.c_int, U16, C.c_int, C.c_int, C.c_int, I64, I], C.c_int),
+            ("xlua_ref_setfield", [P, C.c_int, U16, C.c_int, C.c_int, C.c_int, C.c_int64], C.c_int),
+            ("xlua_getref_getfield", [P, C.c_int, C.c_char_p, C.c_int, I], C.c_int),
+            ("xlua_pgettable_bypath", [P, C.c_int, C.c_char_p], C.c_int), ("xlua_tointeger64", [P, C.c_int, I], C.c_int64),
+            ("xlua_getref_setfield", [P, C.c_int, C.c_char_p, C.c_int, I], C.c_int), ("lua_tonumber", [P, C.c_int], C.c_double),
+            ("luaL_unref", [P, C.c_int, C.c_int], None), ("lua_pushvalue", [P, C.c_int], None), ("lua_topointer", [P, C.c_int], P)]:
+        getattr(lib, name).argtypes, getattr(lib, name).restype = args, result
+    run(state, """
+calls = 0
+local long = ("n"):rep(41)
+plain = {hp = 5, half = 2.5, whole = 3.0, text = "12", word = "x", yes = true, no = false, [""] = 8, [("s"):rep(40)] = 9, [long] = 10,
+    ["\\195\\169"] = 11, ["a.b"] = 12, ["a\\0b"] = 13, nan = 0/0, big = 2^53, f = print, a = {b = {c = 6, [""] = 7}, n = 1, s = "str"},
+    [1] = 14, ["1"] = 15}
+plain.a.up = plain
+class = {hp = 50, kind = "orc", stats = {str = 4}}
+class.__index = class
+object = setmetatable({name = "grub", own = {x = 1}}, class)
+middle = setmetatable({mid = 1}, {__index = object})
+computed = setmetatable({hp = 1}, {__index = function(t, k) calls = calls + 1 return k == "none" and nil or k .. "!" end,
+    __newindex = function(t, k, v) calls = calls + 1 rawset(t, k, v) end})
+through = setmetatable({}, {__index = computed})
+bare = setmetatable({hp = 2}, {__len = function() return 1 end})
+cycle = {} setmetatable(cycle, {__index = cycle})
+short = setmetatable({}, {__index = "text"})
+holder = {class = class, object = object, computed = computed, through = through, bare = bare, middle = middle, short = short}
+number, word = 5, "a string"
+""")
+    tables = ["plain", "class", "object", "middle", "computed", "through", "bare", "cycle", "short", "holder", "number", "word"]
+    refs = {}
+    for name in tables:
+        push_results(state, "return " + name, 1)
+        refs[name] = lib.luaL_ref(state, REGISTRY)
+    names = ["hp", "half", "whole", "text", "word", "yes", "no", "", "s" * 40, "n" * 41, "\u00e9", "\u4e2d", "a.b", "a\0b", "nan", "big", "f", "a",
+             "1", "kind", "stats", "name", "own", "mid", "none", "missing", "len", "rep", "\ud800"]
+    paths = ["a.b.c", "a.b.", "a.n", "a.n.x", "a.s.x", "a.up.a.b.c", "missing.x", ".", "..", "class.hp", "object.kind", "object.stats.str", "middle.hp",
+             "middle.stats.str", "computed.hp", "computed.other", "through.other", "bare.hp", "bare.no", "a.b.c.d", "short.len", "stats.str"]
+    top, valid, value = C.c_int(-1), C.c_int(-1), C.c_int64(-1)
+    lib.lua_pushboolean(state, 1)  # something below, which every call leaves alone
+
+    def wide(text):
+        units = text.encode("utf-16-le", "surrogatepass")
+        return (C.c_uint16 * (len(units) // 2 + 1)).from_buffer_copy(units + b"\0\0"), len(units) // 2
+
+    def converted(conv):
+        ok = C.c_int(1)
+        if conv == 1:
+            return lib.xlua_tointeger64(state, -1, C.byref(ok)), ok.value
+        if conv == 2:
+            return struct.pack("<d", lib.lua_tonumber(state, -1)), 1
+        return lib.lua_toboolean(state, -1), 1
+
+    def push_old(table, text, path):
+        """The value of the other way on the top; its type, or -1."""
+        data = text.encode("utf-8", "replace")
+        if not path:
+            return lib.xlua_getref_getfield(state, refs[table], data, len(data), C.byref(top))
+        lib.xlua_rawgeti(state, REGISTRY, refs[table])
+        return -1 if lib.xlua_pgettable_bypath(state, -1, data) else lib.lua_type(state, -1)
+
+    def calls():
+        push_results(state, "return calls", 1)
+        n = lib.lua_tonumber(state, -1)
+        lib.lua_settop(state, 1)
+        return n
+
+    plain = other = 0
+    for table in tables:
+        for text, path in [(n, 0) for n in names] + [(n, 1) for n in names + paths]:
+            key, length = wide(text)
+            for conv in (-1, 0, 1, 2, 3):
+                before = calls()
+                kind = lib.xlua_ref_getfield(state, refs[table], key, length, path, conv, C.byref(value), C.byref(valid))
+                here = (table, text, path, conv)
+                if kind < 0:
+                    assert kind == -2 and lib.lua_gettop(state) == 1, here
+                    other += 1
+                    continue
+                plain += 1
+                assert lib.lua_gettop(state) == (2 if conv == 0 else 1), here
+                assert "\0" not in text or not path, here  # C# refuses such a path
+                old = push_old(table, text, path)
+                assert old == kind, (here, kind, old)
+                if conv == 0:
+                    assert value.value == 1, here
+                    lib.lua_pushvalue(state, 2)
+                    push = lib.lua_gettop(state)
+                    text_new, text_old = lib.lua_topointer(state, push), lib.lua_topointer(state, push - 1)
+                    assert (text_new == text_old and lib.lua_tonumber(state, push) == lib.lua_tonumber(state, push - 1)) or "nan" in text, here
+                elif conv > 0:
+                    want, ok = converted(conv)
+                    got = struct.pack("<q", value.value) if conv == 2 else value.value
+                    assert (got, valid.value) == (want, ok) or text == "nan" and conv == 2, (here, got, valid.value, want, ok)
+                lib.lua_settop(state, 1)
+                assert calls() == before, here  # nothing with a side effect ran, in either way
+    # Which cases are plain: all but the odd keys, __index functions and the values that are no tables.
+    def takes(table, text, path=0):
+        key, length = wide(text)
+        return lib.xlua_ref_getfield(state, refs[table], key, length, path, -1, C.byref(value), C.byref(valid)) != -2
+    for table, text, path in [("plain", "hp", 0), ("plain", "s" * 40, 0), ("plain", "missing", 0), ("plain", "a\0b", 0), ("object", "hp", 0), ("middle", "kind", 0),
+                              ("object", "missing", 0), ("bare", "missing", 0), ("computed", "hp", 0), ("holder", "middle.stats.str", 1), ("plain", "a.n.x", 1)]:
+        assert takes(table, text, path), (table, text)
+    for table, text, path in [("plain", "n" * 41, 0), ("plain", "\u00e9", 0), ("computed", "missing", 0), ("through", "x", 0), ("cycle", "x", 0), ("short", "len", 0),
+                              ("number", "x", 0), ("word", "len", 0), ("plain", "a\0b", 1), ("holder", "computed.other.x", 1), ("plain", "n" * 41 + ".x", 1)]:
+        assert not takes(table, text, path), (table, text)
+    assert plain > 2000 and other > 500, (plain, other)
+
+    # Writes: over a number, a string or a boolean, never a new field, and as the setters write.
+    def write(table, text, path, conv, bits):
+        key, length = wide(text)
+        done = lib.xlua_ref_setfield(state, refs[table], key, length, path, conv, bits)
+        assert lib.lua_gettop(state) == 1
+        return done
+    bits = lambda d: struct.unpack("<q", struct.pack("<d", d))[0]
+    for table, text, path, read in [("plain", "hp", 0, "plain.hp"), ("plain", "text", 0, "plain.text"), ("plain", "no", 0, "plain.no"), ("plain", "a.b.c", 1, "plain.a.b.c"),
+                                    ("computed", "hp", 0, "computed.hp"), ("holder", "middle.stats.str", 1, "class.stats.str"), ("class", "kind", 0, "object.kind")]:
+        for conv, raw, wanted in [(1, -7, "-7"), (1, 2**31 - 1, "2147483647"), (2, bits(2.5), "2.5"), (2, bits(3.0), "3.0"), (2, bits(-0.0), "-0.0"),
+                                  (3, 1, "true"), (3, 0, "false")]:
+            assert write(table, text, path, conv, raw) == 1, (table, text)
+            run(state, "local v = %s assert(rawequal(v, %s) and tostring(v) == tostring(%s), tostring(v))" % (read, wanted, wanted))
+        assert write(table, text, path, 2, bits(float("nan"))) == 1
+        run(state, "local v = %s assert(v ~= v and type(v) == 'number')" % read)
+        # Bits of a NaN that would be another type inside LuaJIT.
+        assert write(table, text, path, 2, -1) == 1
+        run(state, "local v = %s assert(v ~= v and type(v) == 'number')" % read)
+    before = calls()
+    for table, text, path in [("plain", "missing", 0), ("object", "hp", 0), ("computed", "fresh", 0), ("plain", "a.fresh", 1), ("plain", "a.n.x", 1), ("plain", "missing.x", 1),
+                              ("plain", "n" * 41, 0), ("plain", "\u00e9", 0), ("number", "x", 0), ("plain", "a\0b", 1)]:
+        assert write(table, text, path, 1, 1) == 0, (table, text)
+    assert calls() == before
+    run(state, "assert(plain.missing == nil and rawget(object, 'hp') == nil and rawget(computed, 'fresh') == nil and plain.a.fresh == nil and plain['a\\0b'] == 13)")
+
+    # Keys that Lua has not seen are garbage of these calls alone: the collector still runs.
+    run(state, "collectgarbage()")
+    push_results(state, "return collectgarbage('count')", 1)
+    start = lib.lua_tonumber(state, -1)
+    lib.lua_settop(state, 1)
+    for i in range(60000):
+        key, length = wide("a key made by C# %d" % i)
+        lib.xlua_ref_getfield(state, refs["plain"], key, length, 0, 1 + i % 3, C.byref(value), C.byref(valid))
+    push_results(state, "return collectgarbage('count')", 1)
+    grown = lib.lua_tonumber(state, -1) - start
+    assert grown < 1500, "%d KB of keys were not collected" % grown  # 60,000 of them are 3 to 4 MB
+    lib.lua_settop(state, 0)
+    for ref in refs.values():
+        lib.luaL_unref(state, REGISTRY, ref)
+    run(state, "plain, class, object, middle, computed, through, bare, cycle, short, holder, number, word, calls = nil")
+
+
 def check_call_values(state):
     """The native calls that do the steps of a call between C# and Lua at once
     (2026-12-24): xlua_to_values (self and number or boolean arguments), xlua_method_prepare,
@@ -5761,7 +5915,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

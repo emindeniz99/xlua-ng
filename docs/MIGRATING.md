@@ -604,6 +604,14 @@ alike:
   still goes through C#. A script that reads the getter tables of a type with the
   `debug` library finds a userdata there in place of a function. Rebuild the
   plugins with the C# update.
+- **Native bridge version 118 (2026-12-24):** the plugin adds `xlua_ref_getfield` and
+  `xlua_ref_setfield`. `LuaTable.Get`, `Set`, `ContainsKey`, `GetInPath` and
+  `SetInPath` with a text key, and the properties of `[CSharpCallLua]` interfaces,
+  read and write the table itself when no Lua function has to run, in half the time or
+  less ([research/2026-12-24-table-reads.md](research/2026-12-24-table-reads.md)).
+  Values, errors, `__index` and `__newindex` are as before. A `debug.sethook` hook with
+  "c" no longer sees the helper of a protected call where an `__index` table gives the
+  value. Rebuild the plugins with the C# update.
 - **Native bridge version 117 (2026-12-24):** the plugin adds
   `xlua_struct_maths`. With source-generated code, the operators of
   `UnityEngine.Vector2`, `Vector3`, `Vector4` and `Quaternion`, their

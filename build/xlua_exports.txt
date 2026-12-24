@@ -139,6 +139,8 @@ xlua_pushstruct_checked
 xlua_pushuint
 xlua_rawgeti
 xlua_rawseti
+xlua_ref_getfield
+xlua_ref_setfield
 xlua_running
 xlua_set_csharp_wrapper_caller
 xlua_setglobal

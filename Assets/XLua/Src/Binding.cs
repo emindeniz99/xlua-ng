@@ -213,15 +213,27 @@ namespace XLua.Binding
         {
             int oldTop;
             long value;
+            if (PlainProperty(bridge, L, name, conv, out value, out valid)) return value;
             LuaAPI.xlua_pushasciistring(L, name);
             if (LuaAPI.xlua_getref_getvalue(L, bridge.LuaReference, conv, out oldTop, out value, out valid) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
             return value;
         }
 
+        // The property when no metamethod can run (LuaTable.GetPlain).
+        static unsafe bool PlainProperty(LuaBase bridge, RealStatePtr L, string name, int conv, out long value, out int valid)
+        {
+            fixed (char* text = name)
+            {
+                return LuaAPI.xlua_ref_getfield(L, bridge.LuaReference, text, name.Length, 0, conv, out value, out valid) >= 0;
+            }
+        }
+
         // Any other property: its value on the top of the stack. Returns the top below it.
         public static int GetProperty(LuaBase bridge, RealStatePtr L, string name)
         {
-            int oldTop;
+            int oldTop, valid;
+            long top;
+            if (PlainProperty(bridge, L, name, 0, out top, out valid)) return (int)top;
             LuaAPI.xlua_pushasciistring(L, name);
             if (LuaAPI.xlua_getref_get(L, bridge.LuaReference, out oldTop) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
             return oldTop;
