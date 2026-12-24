@@ -931,6 +931,8 @@ return setters, A, indexfuncs
     for index, name in [(-2, b"collected"), (7, b"alive")]:
         C.cast(push_userdata(state, 4), C.POINTER(C.c_int))[0] = index
         lib.lua_setglobal(state, name)
+    C.memset(push_userdata(state, 2), 0xFE, 2)  # -2, but too small for a pool index
+    lib.lua_setglobal(state, b"small")
     run(state, """
 local function raises(text, f, ...)
     local ok, err = pcall(f, ...)
@@ -989,8 +991,9 @@ raises("no static field nope", cn_empty, cls, "nope", 1)
 
 raises("after Lua collected it", oi, collected, "m")
 raises("after Lua collected it", on, collected, "s", 1)
-assert(oi(alive, "m") == "method")
-collected, alive = nil
+assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
+assert(select("#", oi_none()) == 0)
+collected, alive, small = nil
 oi, oi_keys, long, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
