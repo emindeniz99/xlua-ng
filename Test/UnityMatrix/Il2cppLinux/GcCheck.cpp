@@ -79,7 +79,7 @@ static Word* Shadow(Word address)
 }
 
 // What was found, by the place in the class. With the threads stopped nothing here may allocate or take a lock.
-struct Finding { const char* what; const Il2CppClass* holder; const Il2CppClass* target; size_t offset; long count; };
+struct Finding { const char* what; const Il2CppClass* holder; const Il2CppClass* target; size_t offset; long count; char text[300]; };
 static Finding s_Findings[1000];
 static int s_FindingCount;
 
@@ -131,13 +131,29 @@ static void Report(const char* what, const Il2CppClass* holder, size_t offset, c
     if (s_FindingCount == 1000)
         return;
 
-    Finding f = { what, holder, target, offset, 1 };
-    s_Findings[s_FindingCount++] = f;
-    char text[500];
-    int length = snprintf(text, sizeof(text), "GC_CHECK %s: %s%s%s at %zu -> %s%s%s\n", what,
-        holder ? holder->namespaze : "", holder ? "." : "", holder ? holder->name : "memory of the runtime", offset,
+    // The text now: the runtime frees its classes before the program ends.
+    const char* field = "";
+
+    for (const Il2CppClass* k = holder; k && !*field; k = k->parent)
+    {
+        const Il2CppClass* owner = k->element_class != k ? k->element_class : k;
+
+        if (owner != k && !owner->byval_arg.valuetype)
+            break; // an array of references: the place is the element
+
+        // 0x10: static
+        for (int j = 0; owner->fields && j < owner->field_count; j++)
+            if (!(owner->fields[j].type->attrs & 0x10) && owner->fields[j].offset == (int)(offset + (owner != k ? sizeof(Il2CppObject) : 0)))
+                field = owner->fields[j].name;
+    }
+
+    Finding& f = s_Findings[s_FindingCount++];
+    f = Finding();
+    f.what = what; f.holder = holder; f.target = target; f.offset = offset; f.count = 1;
+    snprintf(f.text, sizeof(f.text), "%s: %s%s%s at %zu %s -> %s%s%s\n", what,
+        holder ? holder->namespaze : "", holder ? "." : "", holder ? holder->name : "memory of the runtime", offset, field,
         target ? target->namespaze : "", target ? "." : "", target ? target->name : "?");
-    if (write(2, text, length < (int)sizeof(text) ? length : sizeof(text) - 1) < 0) return;
+    if (write(2, "GC_CHECK ", 9) < 0 || write(2, f.text, strlen(f.text)) < 0) return;
 }
 
 // A thread can be stopped between a store and its barrier. So look again when it had the time to go on.
@@ -284,22 +300,7 @@ static void Finish()
         s_Dropped.load(), s_Searches, s_Objects, s_References, s_Unmarked, s_NoBarrier);
 
     for (int i = 0; i < s_FindingCount; i++)
-    {
-        const Finding& f = s_Findings[i];
-        const char* field = "";
-
-        for (const Il2CppClass* k = f.holder; k && !*field; k = k->parent)
-        {
-            const Il2CppClass* owner = k->element_class != k ? k->element_class : k;
-            // 0x10: static
-            for (int j = 0; owner->fields && j < owner->field_count; j++)
-                if (!(owner->fields[j].type->attrs & 0x10) && owner->fields[j].offset == (int)(f.offset + (owner != k ? sizeof(Il2CppObject) : 0)))
-                    field = owner->fields[j].name;
-        }
-
-        fprintf(stderr, "GC_CHECK %8ld times %s: %s.%s at %zu %s -> %s\n", f.count, f.what, f.holder ? f.holder->namespaze : "",
-            f.holder ? f.holder->name : "memory of the runtime", f.offset, field, f.target ? f.target->name : "?");
-    }
+        fprintf(stderr, "GC_CHECK %8ld times %s", s_Findings[i].count, s_Findings[i].text);
 
     fflush(NULL);
 
