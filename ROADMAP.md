@@ -353,6 +353,12 @@ secret scanning, push protection and private vulnerability reporting are on
   package opened in Unity (release.md, step 5), then the owner's version bump
   and release run. The release notes are the first section of
   [CHANGELOG.md](CHANGELOG.md).
+- Open (owner): Unity 6.7 blocks tarballs without a signature by default
+  ([first-phone-build.md](docs/research/2026-12-24-first-phone-build.md)).
+  Either publish the `upm` branch with the first release (`upm_branch`), so
+  that users have a git URL, which is not in Unity's list of what it checks,
+  or sign the package, which needs a Unity organization. Until then the README
+  puts the package into `Packages` as a folder.
 - Left out of the first package, each written up in release.md: UWP (its
   scripts need Visual Studio 2019), the hotfix tools inside the package (a
   separate release file for now), `LuaScript` in the Editor from the package

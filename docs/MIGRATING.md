@@ -939,7 +939,7 @@ What to do once, in a project that used Generate Code:
    `make_upm_package.py --source-gen`). Asmdefs of yours that use xLua need
    `"XLua"` and `"XLua.Core"` in their references (`XLSG012` otherwise). On
    Windows and Linux it needs Unity 2022.3 or later
-   ([README](../README.md#3-install-the-source-generator)). Without
+   ([README](../README.md#install-the-source-generator)). Without
    the generator every type is bound through reflection, and in IL2CPP players
    Lua functions cannot become `[CSharpCallLua]` delegates.
 2. **Convert the configuration lists** (`[LuaCallCSharp] static List<Type>
@@ -1353,6 +1353,9 @@ Installing and using the package:
 - **`Packages/manifest.json`:** a tarball install is
   `"com.xlua-ng.xlua": "file:../com.xlua-ng.xlua-<version>.tgz"` (relative to
   `Packages`). A tarball install is read-only, like a registry install.
+  Unity 6.7 blocks a tarball without a signature by default; the package
+  folder as `Packages/com.xlua-ng.xlua` needs no entry and no signature
+  ([README](../README.md#1-put-the-package-into-your-project)).
 - **Plugins:** the release package (`publish.yml`, since 2026-10-19) has
   the Lua 5.5.1 plugins of Android, iOS, macOS, Windows and Linux, with the
   `minimal` and `core` variants for Android and iOS and the iOS Simulator

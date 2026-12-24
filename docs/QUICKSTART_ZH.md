@@ -23,7 +23,10 @@ xLua-NG 是 [Tencent/xLua](https://github.com/Tencent/xLua) 的独立社区分�
 
 ## 安装
 
-以下命令都在本仓库的根目录运行。
+最快的方法是 README 的 [Quick start](../README.md#quick-start)：下载最近一次 CI 编译好的库，生成包文件夹并放进项目的
+`Packages`。Unity 6.7 起默认拒绝没有签名的 tarball，所以不要用 “Add package from tarball”。
+
+下面是放进 `Assets` 的方法。以下命令都在本仓库的根目录运行。
 
 1. **编译原生库。** 仓库不包含编译好的库。各平台的脚本和所需工具见
    [build/README.md](../build/README.md)。
