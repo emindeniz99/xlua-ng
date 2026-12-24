@@ -106,7 +106,8 @@ for runtime, framework in runtimes.items():
         for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
             env[key] = str(work) + os.pathsep + env.get(key, "")
         if runtime == "dotnet":
-            version = sorted(sdk.glob("shared/Microsoft.NETCore.App/*"))[-1].name
+            versions = [d.name for d in sdk.glob("shared/Microsoft.NETCore.App/*")]
+            version = max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])  # 10.0 is newer than 8.0
             test.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
                 "tfm": framework[0].parent.name, "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
             cmd = [dotnet, "exec", test]
