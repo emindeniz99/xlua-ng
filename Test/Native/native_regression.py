@@ -1296,7 +1296,8 @@ def check_call_values(state):
     for name, args in [("pcall_prepare", [P, C.c_int, C.c_int]), ("xlua_method_prepare", [P, C.c_int, C.c_int, I]),
                        ("xlua_pcall_value", [P, C.c_int, C.c_int, C.c_int, I64, I]),
                        ("xlua_call_values", [P, C.c_int, C.c_int, C.c_int, C.c_int64, C.c_int64, C.c_int64, I64, I]),
-                       ("xlua_to_values", [P, C.c_int, I, I64, I64, I64]), ("get_error_func_ref", [P]),
+                       ("xlua_to_values", [P, C.c_int, C.POINTER(P), I, I64, I64, I64]), ("xlua_toself", [P, C.c_int, C.POINTER(P)]),
+                       ("get_error_func_ref", [P]),
                        ("xlua_tocsobj_safe", [P, C.c_int]), ("xlua_tocsobj_fast", [P, C.c_int])]:
         getattr(lib, name).argtypes = args
         getattr(lib, name).restype = C.c_int
@@ -1306,6 +1307,9 @@ def check_call_values(state):
     lib.lua_tonumber.restype = C.c_double
     error_ref = lib.get_error_func_ref(state)
     value, valid, kind = C.c_int64(-7), C.c_int(-7), C.c_int(-7)
+    lib.xlua_gl.argtypes = [P]
+    lib.xlua_gl.restype = P
+    gl = P()
 
     def bits(d):
         return struct.unpack("<q", struct.pack("<d", d))[0]
@@ -1331,12 +1335,16 @@ def check_call_values(state):
                 first = 2 if mode else 1
                 for convs in [(1, 2, 3), (2, 3, 1), (3, 1, 2), (1, 1, 1), (2,), (1, 3), ()]:
                     code = mode | sum(conv << 4 * (n + 1) for n, conv in enumerate(convs))
-                    got = lib.xlua_to_values(state, code, C.byref(self_index), *refs)
+                    gl.value = None
+                    got = lib.xlua_to_values(state, code, C.byref(gl), C.byref(self_index), *refs)
                     want = [single(first + n, conv) for n, conv in enumerate(convs)]
                     assert got == sum(ok << n for n, (_, ok) in enumerate(want)), (picked, mode, convs, got)
                     assert [a.value for a in args] == [v for v, _ in want] + [0] * (3 - len(want)), (picked, mode, convs)
                     assert self_index.value == [-1, lib.xlua_tocsobj_fast(state, 1), lib.xlua_tocsobj_safe(state, 1)][mode]
-                    assert lib.lua_gettop(state) == 4
+                    assert lib.lua_gettop(state) == 4 and gl.value == lib.xlua_gl(state)
+                if mode:
+                    gl.value = None
+                    assert lib.xlua_toself(state, mode - 1, C.byref(gl)) == self_index.value and gl.value == lib.xlua_gl(state)
             lib.lua_settop(state, 0)
     # A C# object as self.
     lib.lua_createtable(state, 0, 0)
@@ -1346,8 +1354,10 @@ def check_call_values(state):
     lib.xlua_pushcsobj.argtypes = [P, C.c_int, C.c_int, C.c_bool, C.c_int]
     lib.xlua_pushcsobj(state, 42, meta, True, cache)
     lib.xlua_pushinteger(state, 9)
-    lib.xlua_to_values(state, 0x11, C.byref(self_index), *refs)
+    lib.xlua_to_values(state, 0x11, C.byref(gl), C.byref(self_index), *refs)
     assert (self_index.value, args[0].value) == (42, 9)
+    assert [lib.xlua_toself(state, safe, C.byref(gl)) for safe in (0, 1)] == [
+        lib.xlua_tocsobj_fast(state, 1), lib.xlua_tocsobj_safe(state, 1)]
     lib.lua_settop(state, 0)
 
     run(state, """seen = {}

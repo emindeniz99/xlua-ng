@@ -148,6 +148,7 @@ xlua_tocsobj_fast
 xlua_tocsobj_safe
 xlua_tointeger
 xlua_tointeger64
+xlua_toself
 xlua_tostructbuffer
 xlua_touint
 xlua_tryget_cachedud

@@ -63,7 +63,7 @@ LUA_API int xlua_get_registry_index(void) {
 }
 
 LUA_API int xlua_get_lib_version(void) {
-	return 114;
+	return 115;
 }
 
 #if LUA_VERSION_NUM >= 505
@@ -494,12 +494,23 @@ static int read_value(lua_State *L, int idx, int conv, int64_t *value) {
 	return 1;
 }
 
+LUA_API void *xlua_gl(lua_State *L);
+
+/* What generated C# needs first in an instance method: the pool index of
+ * argument 1, as xlua_tocsobj_safe or _fast gives it, and in *gl xlua_gl, by
+ * which it finds the environment, without a P/Invoke of its own. */
+LUA_API int xlua_toself(lua_State *L, int safe, void **gl) {
+	*gl = xlua_gl(L);
+	return safe ? xlua_tocsobj_safe(L, 1) : xlua_tocsobj_fast(L, 1);
+}
+
 /* What generated C# reads at the start of a call, in one P/Invoke instead of
  * one for each value: self's pool index (bits 0 to 3 of convs: 1
  * xlua_tocsobj_fast, 2 xlua_tocsobj_safe, 0 a static function) and up to three
  * arguments after it that are numbers or booleans, with read_value's conv in 4
- * bits each, 0 after the last. Returns read_value's results, one bit each. */
-LUA_API int xlua_to_values(lua_State *L, int convs, int *self, int64_t *a, int64_t *b, int64_t *c) {
+ * bits each, 0 after the last. *gl is xlua_gl's result. Returns read_value's
+ * results, one bit each. */
+LUA_API int xlua_to_values(lua_State *L, int convs, void **gl, int *self, int64_t *a, int64_t *b, int64_t *c) {
 	int64_t *values[3];
 	int first = 1;
 	int valid = 0;
@@ -507,6 +518,7 @@ LUA_API int xlua_to_values(lua_State *L, int convs, int *self, int64_t *a, int64
 	values[0] = a;
 	values[1] = b;
 	values[2] = c;
+	*gl = xlua_gl(L);
 	*self = -1;
 	*a = *b = *c = 0;
 	if ((convs & 15) != 0) {

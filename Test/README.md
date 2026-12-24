@@ -661,7 +661,7 @@ slots (36 with `XLUA_EXPORTS=managed`). `native_regression.py`'s
 `_getfieldvalue` against those reads followed by `xlua_tointeger64`,
 `lua_tonumber` or `lua_toboolean` and `lua_settop`: every value kind, raw and
 through `__index`, a failing `__index`, and the 64-bit integers.
-`call_values` (2026-12-24) checks `xlua_to_values`, `xlua_method_prepare`,
+`call_values` (2026-12-24) checks `xlua_toself`, `xlua_to_values`, `xlua_method_prepare`,
 `xlua_pcall_value` and `xlua_call_values` in the same way against the single
 calls they stand for.
 `native_regression.py` also calls exports that `LuaDLL.cs` does not import
