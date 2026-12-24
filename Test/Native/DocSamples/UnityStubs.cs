@@ -194,6 +194,16 @@ namespace UnityEngine
         public static float deltaTime { get { return 0.02f; } }
         public static float time { get; internal set; }
         public static float timeScale { get; set; }
+        static readonly System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        static double last;
+        public static float realtimeSinceStartup { get { return (float)watch.Elapsed.TotalSeconds; } }
+        public static float unscaledDeltaTime { get; private set; }
+        public static void Next()
+        {
+            double now = watch.Elapsed.TotalSeconds;
+            unscaledDeltaTime = (float)(now - last);
+            last = now;
+        }
     }
 
     public enum RuntimePlatform

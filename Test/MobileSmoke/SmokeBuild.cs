@@ -90,6 +90,7 @@ public static class SmokeBuild {
 #else
   PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel25;
 #endif
+  if(Env("XLUA_SMOKE_INCREMENTAL_GC")!=null) PlayerSettings.gcIncremental=Env("XLUA_SMOKE_INCREMENTAL_GC")=="1";
   if(Env("XLUA_SMOKE_STRIPPING")!=null) PlayerSettings.SetManagedStrippingLevel(named,EnvEnum("XLUA_SMOKE_STRIPPING",ManagedStrippingLevel.Minimal));
 #if UNITY_2022_1_OR_NEWER
   if(Env("XLUA_SMOKE_IL2CPP_CODEGEN")!=null) PlayerSettings.SetIl2CppCodeGeneration(named,EnvEnum("XLUA_SMOKE_IL2CPP_CODEGEN",UnityEditor.Build.Il2CppCodeGeneration.OptimizeSpeed));
@@ -121,7 +122,7 @@ public static class SmokeBuild {
   new GameObject("XluaSmoke").AddComponent<App>();
   EditorSceneManager.SaveScene(scene,"Assets/Smoke.unity");
   Debug.Log("XLUA_NG_BUILD_SETTINGS: "+target+" unity="+Application.unityVersion+" release="+release+
-   " stripping="+PlayerSettings.GetManagedStrippingLevel(named)+" stripEngineCode="+PlayerSettings.stripEngineCode+
+   " stripping="+PlayerSettings.GetManagedStrippingLevel(named)+" stripEngineCode="+PlayerSettings.stripEngineCode+" incrementalGC="+PlayerSettings.gcIncremental+
    " android="+PlayerSettings.Android.targetArchitectures+" aab="+EditorUserBuildSettings.buildAppBundle+
    " webgl="+PlayerSettings.WebGL.compressionFormat+webglMemory+" il2cppCodeGen="+codeGen+
    " il2cppConfig="+PlayerSettings.GetIl2CppCompilerConfiguration(named)+" il2cppArgs="+PlayerSettings.GetAdditionalIl2CppArgs()+

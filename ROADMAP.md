@@ -335,7 +335,7 @@ prerelease), the package name (`com.xlua-ng.xlua`) and Unity 2021.3 are decided.
 
 | # | What | Time | Without it |
 |---|---|---|---|
-| 1 | **The phone run**, [PHONE.md](Test/MobileSmoke/PHONE.md), on a Mac with an iPhone and an Android phone. `phone.py doctor` first: it says what is missing and builds nothing. Send the result files | Half a day with installing Unity, else 1 to 2 hours | The owner's own condition for a release |
+| 1 | **The phone run**, [PHONE.md](Test/MobileSmoke/PHONE.md), on a Mac with an iPhone and an Android phone. `phone.py doctor` first: it says what is missing and builds nothing. Send the two files that it names | Half a day with installing Unity, else 1 to 2 hours | The owner's own condition for a release |
 | 2 | **A new dry run** of `publish.yml` (release.md, step 1): Actions, Publish, Run workflow on `main`, inputs as they are. The last one was on 2026-12-22, and most of the native and C# code has changed since | 5 minutes, then 20 of waiting | Nobody knows that a release builds |
 | 3 | **Its package in a Unity editor** (release.md, step 5), on macOS with the script and once by hand on Windows, where no Unity process has loaded the library yet | 1 to 2 hours | The first user on Windows tests it |
 | 4 | **Version and texts** (release.md, step 2): we prepare the commit, the owner reads the changelog and merges | 20 minutes | |
