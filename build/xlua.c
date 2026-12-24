@@ -2625,21 +2625,6 @@ LUA_API void *xlua_newstruct(lua_State *L, int size, int meta_ref) {
 	return css->data;
 }
 
-LUA_API void *xlua_tostruct(lua_State *L, int idx, int meta_ref) {
-	CSharpStruct *css = (CSharpStruct *)lua_touserdata(L, idx);
-	if (NULL != css) {
-		if (lua_getmetatable (L, idx)) {
-			lua_rawgeti(L, -1, 1);
-			if (lua_type(L, -1) == LUA_TNUMBER && (int)lua_tointeger(L, -1) == meta_ref) {
-				lua_pop(L, 2);
-				return css->data; 
-			}
-			lua_pop(L, 2);
-		}
-	}
-	return NULL;
-}
-
 LUA_API int xlua_gettypeid(lua_State *L, int idx) {
 	int type_id = -1;
 	if (lua_type(L, idx) == LUA_TUSERDATA) {
@@ -2664,6 +2649,13 @@ static CSharpStruct *struct_block(lua_State *L, int idx) {
 		return NULL;
 	}
 	return css;
+}
+
+/* The data of the struct at idx whose metatable has meta_ref at [1], for native plugins;
+ * NULL for any other value, also for a userdata with that metatable that is no struct. */
+LUA_API void *xlua_tostruct(lua_State *L, int idx, int meta_ref) {
+	CSharpStruct *css = xlua_gettypeid(L, idx) == meta_ref ? struct_block(L, idx) : NULL;
+	return css != NULL ? css->data : NULL;
 }
 
 /* The struct userdata at idx for the pack and unpack helpers below, or NULL
