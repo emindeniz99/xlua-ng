@@ -965,7 +965,7 @@ alike:
   (`xlua/util`, `perf/profiler`, `perf/memory`, `tdr/tdr`) when an in-place
   upgrade left them in any `Resources` folder, and says whether each one is
   unchanged from a shipped version; see
-  [LuaCATS.md](../Assets/XLua/Doc/LuaCATS.md#validate-setup).
+  [Configure_EN.md](../Assets/XLua/Doc/Configure_EN.md#validate-setup).
   Since 2026-12-24 it leaves a list alone whose types all have the attribute
   too, names `.lua` files in Resources folders (Unity loads only `.lua.txt`
   or `.lua.bytes` from there), says what is wrong with a missing or wrong

@@ -11,7 +11,7 @@ An attribute on a type and an assembly-level attribute that names the type confi
 
 **Tagging**
 
-xLua uses a whitelist to indicate which code is to be generated, and the whitelist is configured via attributes. For example, if you want to call a C# type from Lua or you want to generate the adaptation code, you can add a LuaCallCSharp tag for this type:
+xLua generates code only for the types that you name with an attribute. For a C# type that Lua calls, that is `LuaCallCSharp`:
 
 ~~~csharp
 [LuaCallCSharp]
@@ -48,7 +48,7 @@ Rules for the assembly-level form:
 
 **Configuration lists are not read**
 
-Upstream xLua also read static fields and properties marked with a configuration attribute, such as `[LuaCallCSharp] public static List<Type> mymodule_lua_call_cs_list` or a property that computes its types with LINQ. The source generator does not read them; it reports each with info `XLSG011`, and **XLua > Validate Setup** lists them. Convert them once with **XLua > Migrate Configuration to Attributes** (or `XLuaGenerate --migrate` outside Unity), which evaluates them, computed lists and `Func<MemberInfo, bool>` filters included, and writes the same configuration as assembly-level attributes, one `XLuaConfig.cs` per assembly. Then delete the lists. See [Converting configuration lists](Migrating_Configuration.md).
+Upstream xLua also read static fields and properties marked with a configuration attribute, such as `[LuaCallCSharp] public static List<Type> mymodule_lua_call_cs_list` or a property that computes its types with LINQ. The source generator does not read them; it reports each with info `XLSG011`, the Editor warns after each compilation, and **XLua > Validate Setup** lists them. **A project with such lists works in the Editor and fails in a player:** the Editor still reads `[CSharpCallLua]` lists and makes the delegates and interfaces itself, and a player cannot. Convert the lists once with **XLua > Migrate Configuration to Attributes** (or `XLuaGenerate --migrate` outside Unity), which evaluates them, computed lists and `Func<MemberInfo, bool>` filters included, and writes the same configuration as assembly-level attributes, one `XLuaConfig.cs` per assembly. Then delete the lists. See [Converting configuration lists](Migrating_Configuration.md).
 
 The reflection and emitted wrappers in the Editor and outside Unity still apply `[BlackList]` lists and filters, for types without generated bindings; the source generator and the reflection wrappers in players apply only the `BlackList` attributes (on members and at assembly level).
 
@@ -60,11 +60,11 @@ Adding this configuration to a static class of extension methods will also gener
 
 On a delegate type this configuration makes Lua call its delegates (`world.OnHurt(who, 5)`) without reflection and without garbage for the arguments: `[assembly: XLua.LuaCallCSharp(typeof(System.Action<int>))]` for a type you cannot change. It is separate from `CSharpCallLua`, which is for the other direction, a Lua function that C# calls through a delegate.
 
-XLua will only generate the type loaded with this configuration. It will not automatically generate the adaptation code of its parent type. When accessing the parent type method of the child type object, if the parent type has the LuaCallCSharp configuration, the parent type's adaptation code will be executed. Otherwise it will try to gain access using the reflection mode. A player build keeps the public members that a configured class inherits, such as `GetComponent` of a `MonoBehaviour`, so that they are there for reflection; configure `MonoBehaviour` and `Component` too if scripts call them often.
+The code covers the type itself, not its base classes. A method of a base class goes through the base class's generated code if that has LuaCallCSharp too, and through reflection otherwise. A player build keeps the public members that a configured class inherits, such as `GetComponent` of a `MonoBehaviour`, so that they are there for reflection; configure `MonoBehaviour` and `Component` too if scripts call them often.
 
 In an IL2CPP player generated code is much faster than reflection. Five kinds of call measured took five to eleven times as long through reflection: 718 against 63 ns for a method with two `int`s, 614 against 59 ns for setting an `int` property ([the measurement](https://github.com/emindeniz99/moonsharp/blob/next/src/DevTools/Research/WhichOne/README.md), Linux x64, not a phone). A development build with IL2CPP, and play mode of a project that builds with IL2CPP, log one warning for the first type that Lua uses without generated bindings. Add LuaCallCSharp to the type, or ReflectionUse if reflection is meant; the define `NOT_GEN_WARNING` names every such type.
 
-The reflection mode access not only has poor performance, but also may cause failed access on the il2cpp due to code stripping. This problem can be avoided through the ReflectionUse tag, which is described below.
+Reflection is not only slow. In an IL2CPP player it also fails for a member that was stripped, unless the type has ReflectionUse (below).
 
 Code stripping and LuaCallCSharp types: the generated code calls the members it binds, so il2cpp keeps them. In the legacy preset, and in the [minimal preset](#presets) with `HOTFIX_ENABLE`, the source generator also lists every LuaCallCSharp type for `link.xml` with `preserve="all"`, as upstream xLua's `link.xml` did, so members that only reflection reaches stay too: private members through `xlua.private_accessible` or `xlua.access`, and members your own C# reflects on. The minimal preset without `HOTFIX_ENABLE` keeps only what the generated code calls (and the `DoNotGen` members), since Lua cannot reach the others there; add ReflectionUse for a bound type whose other members your C# reaches by reflection. See [MIGRATING.md](../../../docs/MIGRATING.md#source-generator-preview), "Stripping (M5)".
 
@@ -76,7 +76,7 @@ When adding this configuration to a C# type, the source generator lists the type
 
 For extension methods, you must add LuaCallCSharp or ReflectionUse to make them accessible.
 
-It is recommended that all types to be accessed in Lua have the LuaCallCSharp or ReflectionUse tag, to insure their proper operation on all platforms.
+Give every type that Lua uses LuaCallCSharp or ReflectionUse, so that it works on all platforms.
 
 In the [minimal preset](#presets), ReflectionUse only writes `link.xml` entries. It does not let Lua reach its type through reflection: using a member of a ReflectionUse type without LuaCallCSharp still raises `has no generated bindings`. The entries keep the type for the reflection APIs that a script calls by name, which the preset keeps: `xlua.get_generic_method` and `xlua.tofunction`, and with `HOTFIX_ENABLE` `xlua.private_accessible` and `xlua.access`. To reach types without bindings through reflection in the minimal preset, define `XLUA_REFLECTION`, which turns the reflection fallback back on for the whole project; there is no per-type switch.
 
@@ -149,11 +149,11 @@ The source generator (`XLua.SourceGenerator.dll`, from [General/SourceGenerator]
 
    The `.meta` it writes gives the DLL the `RoslynAnalyzer` label, which makes Unity hand it to the compiler. A UPM package built with `python3 Tools/make_upm_package.py --source-gen <build folder>` has it in `Runtime/Analyzers`.
 2. Unity runs it in every assembly that references `XLua`: Assembly-CSharp, Assembly-CSharp-Editor, and each asmdef of yours that lists `XLua` in its references. Such an asmdef also needs `XLua.Core`, or it gets error `XLSG012`, with the line to add, and no bindings. After **XLua > Project Layout > Use Assembly-CSharp (no asmdefs)** no asmdef scopes the analyzer, so Unity runs it in every assembly, and the bindings go into Assembly-CSharp, which then holds xLua.
-3. Configure the types with the attributes above and let Unity compile. The compiler reports configuration problems as `XLSG` diagnostics with file and line.
+3. Configure the types with the attributes above and let Unity compile. The compiler reports configuration problems as `XLSG` diagnostics with file and line ([all of them](../../../docs/design/source-generator.md#58-diagnostics)).
 
 `GEN_CODE_MINIMIZE` (Player Settings > Other Settings > Scripting Define Symbols) selects minimized wrappers: each wrapped member becomes a C# method that one native trampoline calls, instead of a native callback of its own, which makes an IL2CPP player with many wrapped types smaller and each call into C# a few nanoseconds slower. Set it in the Player Settings, so that xLua and every assembly with bindings compile with it; an assembly whose define differs from xLua's gets warning `XLSG013`, and its wrappers follow xLua's mode. The minimal preset (`XLUA_PRESET_MINIMAL`) selects the same mode, unless `XLUA_NO_GCM` is defined too, which keeps the plain wrappers ([MIGRATING.md](../../../docs/MIGRATING.md#presets)).
 
-When the generator did not run for an assembly with configuration (for example warning CS9057, a compiler older than the one it needs, or CS8032, which can also mean another load error: read the full warning), the Editor logs an error after each domain reload, **XLua > Validate Setup** names the assembly and the likely cause, and an IL2CPP player build with `CSharpCallLua` configuration in it fails. What the generator writes, and what it leaves to reflection, is in [MIGRATING.md](../../../docs/MIGRATING.md#source-generator-preview).
+When the generator did not run for an assembly with configuration (for example warning CS9057, a compiler older than the one it needs, or CS8032, which can also mean another load error: read the full warning), the Editor logs an error after each domain reload, [**XLua > Validate Setup**](#validate-setup) names the assembly and the likely cause, and an IL2CPP player build with `CSharpCallLua` configuration in it fails. What the generator writes, and what it leaves to reflection, is in [MIGRATING.md](../../../docs/MIGRATING.md#source-generator-preview).
 
 Output of the removed **XLua > Generate Code** (`Assets/XLua/Gen/*.cs`: `XLuaGenAutoRegister.cs`, `DelegatesGensBridge.cs`, `WrapPusher.cs`, `PackUnpack.cs`, `EnumWrap.cs`, the `*Wrap.cs` and `*Bridge.cs` files, and its `link.xml`) no longer compiles. Delete it, but keep `Assets/XLua/Gen/Resources` if it holds hotfix id maps. **XLua > Validate Setup** reports such files. The steps for a project that used Generate Code are in [MIGRATING.md](../../../docs/MIGRATING.md#generate-code-removed).
 
@@ -175,6 +175,20 @@ Further LuaCATS options: the ending of the file names (a string, default &quot;.
 
 `CSObjectWrapEditor.GenCodeMenu`, which marked methods for the Generate Code menu to run, was removed with that menu; see [Custom code generation](Custom_Generate_EN.md).
 
+## Validate Setup
+
+**XLua > Validate Setup** looks for faults of the setup and changes nothing. Each fault is a warning in the Console with what to do; without one it says `xLua setup: no problems found.` It sees the project, not what a script does. It checks:
+
+* **The native library**: the Editor's loads and fits the C# (if not, the configuration is not checked); a library with `xlua` in its file name is enabled for the active build target; on Android there is one for each CPU of the player (ARM64, ARMv7), aligned to 16 KB.
+* **The source generator**: it is installed with its `RoslynAnalyzer` label, and every assembly with configuration has generated bindings. If one has none, the message gives the likely cause.
+* **Your assembly definitions**: those under `Assets` whose scripts use xLua reference `XLua`, and `XLua.Core` too if they hold configuration.
+* **Configuration lists** of Tencent's xLua: those with types that lack the attribute, those whose code throws, and entries of `[BlackList]` lists that name a type or member that does not exist. A list whose types all have the attribute too, for a package that also supports Tencent's xLua, is no fault.
+* **Files of an older xLua**: output of Generate Code in the `GenPath` folder, and Lua modules that xLua once shipped in `Assets/XLua/Resources`. A copy of `xlua/util.lua.txt` in any `Resources` folder replaces the module built into xLua; the warning says whether you or xLua wrote it.
+* **Lua files in a `Resources` folder** that end in `.lua`: Unity loads only `.lua.txt` and `.lua.bytes` from there.
+* **Hotfix**, with `HOTFIX_ENABLE`: the injector and Mono.Cecil are there and belong to this version of xLua.
+* **LuaCATS**: the [output folder](LuaCATS.md#options) can be written, the file suffix ends in `.lua`, and a `.luarc.json` of your own has the settings that the definitions need.
+
+In a script, `CSObjectWrapEditor.SetupValidator.Validate()` returns the messages. Outside Unity, `XLuaGenerate.exe --validate` prints them and exits with 1; it does not check what only Unity knows (import settings, assembly definitions, the label, `.lua` files in `Resources`), and old modules only in folders given with `--resources-root`.
 
 ## Presets
 
@@ -187,7 +201,8 @@ options of the native build. A preset sets many of them at once.
   lookup back: `luaenv.AddLoader(StreamingAssetsLoader.Load)`, see
   [Loading Lua sources](Lua_Loaders.md#streamingassets)), `SignatureLoader`, the
   `template` library in players, `xlua.util`, `perf.profiler` in release
-  players, `xlua.load_assembly`, LuaSocket and the `io` library, turns on
+  players, `xlua.load_assembly`, LuaSocket, `io`, most of `os`, `dofile` and
+  C modules loaded at run time, turns on
   the [opt-in bridge hardening](Security.md#opt-in-bridge-hardening), and
   turns off the reflection fallback and the Editor's CodeEmit: Lua reaches only
   the C# types and members the source generator binds, in the Editor as in
@@ -202,7 +217,7 @@ the process. Run scripts you do not trust in [`LuaScript`](LuaScript.md).
 **minimal uses the minimized wrappers (GCM, `GEN_CODE_MINIMIZE`) by default:
 a smaller player, each Lua-to-C# call a little slower.** Define `XLUA_NO_GCM`
 next to `XLUA_PRESET_MINIMAL` to keep the plain wrappers and the rest of the
-preset. Measured with Unity 6000.3.21f1, Android ARM64 IL2CPP release players
+preset. Measured in October 2026 with Unity 6000.3.21f1, Android ARM64 IL2CPP release players
 ([descriptor-wrappers.md](../../../docs/research/descriptor-wrappers.md)):
 with a game-sized configuration (264 wrapped engine types) GCM made the APK
 about 628 KB smaller than the plain wrappers, and on a moto g play 2024 phone

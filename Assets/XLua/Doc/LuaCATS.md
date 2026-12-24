@@ -131,65 +131,12 @@ work through reflection are reported too, as are generic type definitions such
 as `CS.System.Collections.Generic.List(CS.System.Int32)`. Configure the types
 you use, or silence a line with `---@diagnostic disable-next-line: undefined-field`.
 
-## Validate Setup
+## Check the setup
 
-**XLua > Validate Setup** reports configuration problems as warnings in the
-console and changes nothing. Scripts and tests call
-`CSObjectWrapEditor.SetupValidator.Validate()`, which returns the messages, and
-`XLuaGenerate.exe --validate` prints them and exits with 1. It checks:
-
-- the native plugin loads and its `xlua_get_lib_version` matches the version
-  the C# code expects;
-- every copy of `XLua.SourceGenerator.dll` has the `RoslynAnalyzer` label
-  (Unity only);
-- every assembly with xLua configuration (`[LuaCallCSharp]`,
-  `[CSharpCallLua]`, `[GCOptimize]` or `[ReflectionUse]` on a type or at
-  assembly level) has generated bindings. The message gives the likely
-  cause: the source generator is not installed (with the command that
-  installs it), or it did not run for that assembly (warning CS8032 or CS9057, a lost
-  `RoslynAnalyzer` label, an assembly that does not reference `XLua`);
-- the `GenPath` folder holds no output of the removed Generate Code
-  (`XLuaGenAutoRegister.cs`, `DelegatesGensBridge.cs` or `WrapPusher.cs`),
-  which no longer compiles;
-- a plugin with `xlua` in its file name is enabled for the active build target;
-  for Android also for each CPU of the player (ARM64, ARMv7), and aligned to
-  16 KB (Unity only);
-- no configuration list is left whose types lack the attribute, and no list's
-  code throws;
-- no `.lua` file is in a `Resources` folder, where Unity loads only `.lua.txt`
-  and `.lua.bytes` (Unity only);
-- asmdefs under `Assets` whose scripts use xLua reference `XLua`, and
-  `XLua.Core` too when the source generator is installed and they hold
-  configuration (Unity only);
-- the LuaCATS output folder can be created and written (it creates and deletes
-  a temporary file), the file suffix ends in `.lua`, and an existing
-  `.luarc.json` you wrote has the settings for the plugin;
-- with `HOTFIX_ENABLE`, `Tools/XLuaHotfixInject.exe` and `Mono.Cecil.dll` exist;
-- no `Resources` folder under `Assets` or `Packages` holds a Lua module that
-  earlier xLua versions shipped in `Assets/XLua/Resources` and an in-place
-  upgrade left behind: `xlua/util.lua.*` and `perf/profiler.lua.*`, which
-  would replace the modules now embedded in xLua because the Resources
-  searcher runs first, and `perf/memory.lua.*` and `tdr/tdr.lua.*`, whose
-  modules were removed (see [MIGRATING.md](../../../docs/MIGRATING.md)). The
-  warning says whether the file is unchanged from a version xLua shipped
-  (delete it and its `.meta`) or differs (keep it only if you edited it on
-  purpose). Folders Unity does not import (names starting with `.` or ending
-  in `~`) are skipped. With `XLUA_NO_UTIL` a `Resources` copy of `xlua.util`
-  is how the module is provided, so it is not reported.
-  `XLuaGenerate.exe --validate` checks this only for the folders given with
-  `--resources-root` (repeatable);
-- every configuration list (a static field or property with a configuration
-  attribute) is reported once: the source generator does not read it, so
-  convert it with **XLua > Migrate Configuration to Attributes** and delete it
-  ([Converting configuration lists](Migrating_Configuration.md));
-- the entries of `BlackList` lists, which the Editor's reflection wrappers
-  still read, name a type that exists and a member, or an overload, that the
-  type declares. These entries are strings, so after a rename they silently
-  stop working. For the attribute forms the compiler reports such entries as
-  warning `XLSG003`, with file and line.
-
-The configuration checks run only when the plugin passed, since reading the
-configuration starts a Lua state.
+**XLua > Validate Setup** also checks that the output folder can be written, that
+the file suffix ends in `.lua`, and that a `.luarc.json` you wrote has the settings
+for the plugin. Everything else it looks at is in
+[Configuration](Configure_EN.md#validate-setup).
 
 ## What gets declared
 
