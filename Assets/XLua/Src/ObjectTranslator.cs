@@ -93,6 +93,10 @@ namespace XLua
 	{
         // Per-translator values of the generated bindings' struct and enum slots
         // (XLua.Binding.BindingApi.TypeId and EnumCacheRef); -1 when not set yet.
+        // The closures this env pushed as Lua functions, on runtimes where C# must
+        // keep them alive (LuaDLL.Bridge.keepCallbacks).
+        internal readonly Dictionary<LuaCSFunction, LuaCSFunction> callbacks = new Dictionary<LuaCSFunction, LuaCSFunction>();
+
         internal int[] bindingTypeIds = new int[0];
         internal int[] bindingEnumRefs = new int[0];
 
