@@ -13,7 +13,8 @@ needs on top of it.
 | Native bridge and vendored Lua/LuaJIT | `build/` (`xlua.c`, `i64lib.c`, `CMakeLists.txt`, `lua-*`, `luajit-2.1`) |
 | Command-line generator and tools | `General/`, `Tools/` |
 | Tests | `Test/` ([Test/README.md](Test/README.md) lists every suite) |
-| Plans, not implemented yet | [docs/design/presets.md](docs/design/presets.md), [docs/design/backlog.md](docs/design/backlog.md) |
+| Design decisions, most of them implemented (each page says how far) | [docs/design/](docs/design/), for example [presets.md](docs/design/presets.md) and [source-generator.md](docs/design/source-generator.md) |
+| Open items from the research | [docs/design/backlog.md](docs/design/backlog.md) |
 | Research behind decisions | [docs/research/](docs/research/README.md) |
 | Measurements | `build/SIZE.md`, `build/FLAGS.md`, `build/UNITY_SPIKE.md`, `build/SOURCEGEN_SPIKE.md`, `build/ENV_CREATE.md` |
 | Upstream issues and their status | [UPSTREAM.md](UPSTREAM.md) |
@@ -71,7 +72,7 @@ needs on top of it.
   | `native` | `build/xlua.c`, `i64lib.c`, `memory_leak_checker.c`, CMake, the `make_*` scripts |
   | `lua` | Vendored Lua and LuaJIT trees and their patches (`build/LUA_PATCHES.md`) |
   | `runtime` | `Assets/XLua/Src` and `Assets/XLua/Core` outside `Editor` |
-  | `generator` | Code generation: `Editor/Generator.cs`, templates, `General/`, the source generator |
+  | `generator` | Code generation: `Editor/Generator.cs`, `General/`, the source generator |
   | `hotfix` | Hotfix injection and its runtime parts |
   | `luacats` | LuaCATS definitions and their checks |
   | `editor` | Other Editor tools, such as setup validation |
@@ -107,8 +108,10 @@ needs on top of it.
   branches with a real `--no-ff` merge commit. Amend only unpushed commits,
   and prefer a new commit.
 - **Releases:** no tags, releases or visibility changes without the owner.
-- **CI:** workflows are manual (`workflow_dispatch`) while the repository is
-  private. Do not start costly workflows without the owner's approval.
+- **CI:** the repository is public since 2026-10-19, and most workflows run on
+  pushes and pull requests ([.github/CI.md](.github/CI.md)); `publish.yml`,
+  `renovate.yml` and `unity-matrix.yml` are manual. Do not start costly workflows
+  without the owner's approval.
 
 ## Tests
 

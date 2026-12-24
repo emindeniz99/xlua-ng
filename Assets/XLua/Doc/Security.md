@@ -74,9 +74,10 @@ Keep these limits in mind:
 - Shared tables such as `string` are the real library tables. A script can
   change them for every other script in the same `LuaEnv`. Use a separate
   `LuaEnv` for untrusted code, or give it copies.
-- An environment table does not limit CPU or memory. xLua has no built-in
-  time limit, so an endless loop blocks the calling thread. You can watch
-  memory with `LuaEnv.Memroy` (the property name keeps upstream's spelling).
+- An environment table does not limit CPU or memory: an endless loop blocks the
+  calling thread. `new LuaEnv(new LuaOptions { ... })` sets a memory, an
+  instruction and a time limit for the whole `LuaEnv` (Lua 5.4 and 5.5;
+  [options](XLua_API_EN.md#luaenv-luaenvluaoptions-options)).
 - C# objects you expose keep their full API, and every object's
   `GetType()` leads to reflection over all of .NET (see below). Expose Lua
   functions that call C#, not C# objects.
@@ -141,8 +142,8 @@ None of them limits what `CS` reaches. A script that holds any C# object
 can call its `GetType()` and use reflection to read private fields and call
 any method of any type, for example
 `obj:GetType():GetDeclaredField("secret"):GetValue(obj)`; `typeof(CS.Foo)`
-does the same. A type allowlist is planned for the minimal preset. Until
-then, give a sandbox no C# objects at all: expose Lua functions, defined in
+does the same. There is no list of allowed types, and none is planned for now.
+So give a sandbox no C# objects at all: expose Lua functions, defined in
 trusted code, that call C# for it.
 
 A sandbox built this way reduces risk. It is not a security boundary you
@@ -152,10 +153,9 @@ a separate process.
 ## LuaScript
 
 [`LuaScript`](LuaScript.md) is the sandbox of xlua-ng. Unlike everything
-above, it is meant to run code you do not trust. It is a preview: what this
-section promises covers what is implemented today (loading and calling, C#
-functions registered for Lua, the `buffer` library and the limits); table
-handles and C#-driven coroutines will come under the same terms.
+above, it is meant to run code you do not trust. It is a preview: its API can
+still change before the first release. What this section promises covers what is
+implemented, table handles and coroutines included.
 
 **Scope.** `LuaScript` running Lua 5.4 or 5.5 source text, on the core
 library (`XLUA_PRESET=core`) or on a bridge library built with

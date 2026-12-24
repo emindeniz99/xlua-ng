@@ -401,7 +401,7 @@ rebuilt macOS plugins. Hosted native run
 [`37694199598`](https://github.com/emindeniz99/xlua-ng/actions/runs/37694199598)
 completed with all 15 matrix jobs passing, including Android NDK builds, and
 its Lua 5.5.1 Android artifact was downloaded and checked for all four ABIs.
-The Unity editor matrix is still pending because the private repository has no
+The Unity editor matrix is still pending because the repository has no
 `UNITY_LICENSE`, `UNITY_EMAIL`, or `UNITY_PASSWORD` secrets yet.
 
 References: [manual workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
@@ -593,11 +593,10 @@ Unity editor matrix:
 
 Docs site:
 
-1. GitHub Pages on a private repository needs a paid plan (Pro, Team or
-   Enterprise); otherwise wait until the repository is public.
-2. Enable Pages with the Actions source:
+1. Enable Pages with the Actions source (a fork that is private needs a paid
+   GitHub plan for it):
    `gh api -X POST repos/emindeniz99/xlua-ng/pages -f build_type=workflow`
-3. `gh workflow run docs.yml -R emindeniz99/xlua-ng --ref main`
+2. `gh workflow run docs.yml -R emindeniz99/xlua-ng --ref main`
 
 Renovate (dependency updates, `renovate.yml`, policy in `.github/renovate.json`):
 

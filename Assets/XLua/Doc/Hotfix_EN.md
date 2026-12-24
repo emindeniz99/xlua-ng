@@ -4,8 +4,8 @@ Hotfixes replace or augment C# behavior with Lua implementations. The target ass
 
 ## Usage
 
-0. The injector: a released UPM package has it in its `Tools~` folder, and there is nothing to do. With the sources in `Assets/`, or with a package you built yourself without `--hotfix-tools`, extract `xlua-tools_<tag>.tgz` of the xLua release you use into the project folder, or build it once from the project root with `python3 Tools/build_tools.py` (requires Mono's `mcs`). The Editor runs the project's `Tools/XLuaHotfixInject.exe` when there is one, else the package's; the repository does not ship a prebuilt copy. The script downloads Mono.Cecil 0.11.6 from nuget.org, checks its SHA-512 and copies it next to the injector; set `XLUA_TOOLS_CACHE` (or `--cache`) to reuse one download. Without access to nuget.org, `--cecil-dir <folder>` takes the DLLs from Unity's `com.unity.nuget.mono-cecil` 1.11.5 or 1.11.6 package instead (for example `Library/PackageCache/com.unity.nuget.mono-cecil@...`); only that build is accepted, by SHA-256. It is Cecil 0.11.5, which can write wrong line numbers into portable PDBs for methods whose `#line` numbers go back by 8192 or more, so the NuGet default is preferred.
-1. Enable `HOTFIX_ENABLE` in Unity's scripting define symbols for each relevant build target before compilation. The original guide calls this **File → Build Settings → Scripting Define Symbols**; the exact location depends on Unity's version. Its automated-build warning is that setting the symbol too late through an API does not affect assemblies already compiled. Configure the editor/build target in advance and wait for compilation.
+0. **The injector.** A released UPM package has it, and there is nothing to do. Otherwise build it once, in a clone of this repository of the same commit as your xLua: `python3 Tools/build_tools.py --output <project>/Tools` (it needs Mono's `mcs`; [more](#building-the-injector)). `Tools` stands next to `Assets`.
+1. Add `HOTFIX_ENABLE` to **Player Settings > Other Settings > Scripting Define Symbols** of each platform you build, and wait until Unity has compiled. A build script that sets the define and builds in the same launch of Unity comes too late: the build stops with `xLua: this player build's scripting defines differ from the ones the Editor's scripts were compiled with`. Set it in one launch and build in the next.
 2. Install the xLua source generator ([Configuration](Configure_EN.md#the-source-generator)) and configure the types to patch with `[Hotfix]` on the type or `[assembly: Hotfix(typeof(T), flags)]` in the assembly that defines `T` (see [Configure types to patch](#configure-types-to-patch)). When Unity compiles that assembly, the generator writes its hotfix bridges into it (a `HotfixBridges` class); there is no generation step.
 3. Instrument the assemblies. The standard mobile build integration performs injection during the build. When developing a patch in the editor, run **XLua/Hotfix Inject In Editor** manually. Success is indicated by `hotfix inject finish!` or `had injected!`; otherwise inspect the reported errors.
 
@@ -15,17 +15,23 @@ The injector keeps debug symbols: it rewrites the `.pdb` or `.mdb` file next to 
 
 `Test/Native/hotfix_check.py` runs this workflow outside Unity with Mono, from injection to patching and removing patches; see [Test/README.md](../../../Test/README.md).
 
-If `xlua.hotfix` still reports `xlua.access, no field __Hitfix0_Update` after a success message, check that the type is in the `Hotfix` configuration and that no subsequent compilation overwrote the instrumented assembly. Verify the assembly used by the final player, not just an earlier build artifact. See the [FAQ](Faq_EN.md) for related diagnostics.
+If `xlua.hotfix` still reports `xlua.access, no field __Hotfix0_Update` after a success message, check that the type is in the `Hotfix` configuration and that no subsequent compilation overwrote the instrumented assembly. Verify the assembly used by the final player, not just an earlier build artifact. See the [FAQ](Faq_EN.md) for related diagnostics.
+
+### Building the injector
+
+A release will also have it as `xlua-tools_<tag>.tgz`, to extract into the project folder. The Editor runs the project's `Tools/XLuaHotfixInject.exe` when there is one, else the package's.
+
+`build_tools.py` downloads Mono.Cecil 0.11.6 from nuget.org, checks its SHA-512 and copies it next to the injector; set `XLUA_TOOLS_CACHE` (or `--cache`) to reuse one download. Without access to nuget.org, `--cecil-dir <folder>` takes the DLLs from Unity's `com.unity.nuget.mono-cecil` 1.11.5 or 1.11.6 package instead (for example `Library/PackageCache/com.unity.nuget.mono-cecil@...`); only that build is accepted, by SHA-256. It is Cecil 0.11.5, which can write wrong line numbers into portable PDBs for methods whose `#line` numbers go back by 8192 or more, so the default is preferred.
 
 ## Constraints
 
 Static constructors are not supported.
 
-The standard Unity workflow described here patches project code under `Assets`, not engine or .NET system libraries. xLua itself compiles into `XLua.dll` (its asmdefs, the default; [MIGRATING.md](../../../docs/MIGRATING.md#xlua-in-its-own-assemblies-asmdefs-the-default)), and the injector injects `Assembly-CSharp` and every other project assembly with hotfix types; see [Several hotfix assemblies](#several-hotfix-assemblies). Do not infer engine-library support from that capability.
+The standard Unity workflow described here patches project code under `Assets`, not engine or .NET system libraries. xLua itself compiles into `XLua.dll` (its asmdefs, the default; [MIGRATING.md](../../../docs/MIGRATING.md#xlua-in-its-own-assemblies-asmdefs-the-default)), and the injector injects `Assembly-CSharp` and every other project assembly with hotfix types; see [Several hotfix assemblies](#several-hotfix-assemblies).
 
 ## Cost and threads
 
-`HOTFIX_ENABLE` turns on the same locking as `THREAD_SAFE`: every call from C# into a `LuaEnv` takes the env's lock, so a patched method may run on any thread. It also costs code that is never patched. Measured on 2026-10-28 ([hotfix.md](../../../docs/research/hotfix.md#measured-cost-2026-10-28)), in an Android ARM64 IL2CPP player:
+`HOTFIX_ENABLE` turns on the same locking as `THREAD_SAFE`: every call from C# into a `LuaEnv` takes the env's lock, so a patched method may run on any thread. It also costs code that is never patched. Measured on 2026-10-28 ([hotfix.md](../../../docs/research/hotfix.md#measured-cost-2026-10-28)), in an Android ARM64 IL2CPP player on an emulator:
 
 - An unpatched method in a `[Hotfix]` type costs about 0.8 ns more per call, and a small method is no longer inlined. With `IntKey` it costs about 4.6 ns more.
 - Every C# -> Lua entry (a delegate, `LuaTable`, `LuaFunction`) costs 16 to 34 ns more, the lock. A Lua string read from C# allocates.
@@ -55,7 +61,7 @@ xlua.hotfix(CS.BaseTest, 'Foo', function(self, p)
 end)
 ```
 
-The older website guide said base calls were unsupported. That is historical: this source includes base proxies. `NoBaseProxy` explicitly disables their generation.
+The flag `NoBaseProxy` leaves the code for it out.
 
 ### xlua.private_accessible(class)
 
@@ -98,7 +104,7 @@ Convert the lists once with **XLua > Migrate Configuration to Attributes**, whic
 
 `Stateless` is the default (`0`) and passes the C# instance as `self`. `Stateful` is obsolete and rejected by the current attribute definition; use `xlua.util.state` instead. See [HotfixTest2.cs](../Examples/08_Hotfix/HotfixTest2.cs).
 
-The old website's Stateful mode stored a Lua table per instance, returned by the patched constructor. Objects constructed before the patch had no initialized Lua state, so patches needed to run before object creation. This describes the removed mode, not a current configuration option. With `util.state`, initialize the Lua-side state explicitly for each object that needs it; the entire-type example below does so in the constructor patch.
+With `util.state`, initialize the Lua-side state explicitly for each object that needs it; the entire-type example below does so in the constructor patch.
 
 ### ValueTypeBoxing
 
@@ -203,7 +209,7 @@ A method cannot be patched when its signature has a pointer, a function pointer 
 
 `[Hotfix]` on a type and `[assembly: Hotfix(typeof(T), flags)]` work in every assembly (before 2026-10-18 the injector saw a `[Hotfix]` attribute only inside the xLua assembly). `Inline` types and generic methods are injected in every assembly too; outside the xLua assembly they used to be skipped without a warning.
 
-`Test/UnityMatrix/hotfix_intkey.py --source-gen` checks this layout: `Assembly-CSharp` and an asmdef `Game`, each IntKey type configured with `[assembly: Hotfix(typeof(T), HotfixFlag.IntKey)]` in its own assembly, Hotfix Inject In Editor, then `auto_id_map()` and `xlua.hotfix` in play mode. It passed in Unity 2021.3.45f2 and 6000.3.26f1 on 2026-10-18, before the legacy generator was removed. Build-time injection into a player was not run.
+`Test/UnityMatrix/hotfix_intkey.py --source-gen` checks this layout: `Assembly-CSharp` and an asmdef `Game`, each IntKey type configured with `[assembly: Hotfix(typeof(T), HotfixFlag.IntKey)]` in its own assembly, Hotfix Inject In Editor, then `auto_id_map()` and `xlua.hotfix` in play mode. It passed in Unity 2021.3.45f2 on 2026-10-18, and so did the injection during a build: `hotfix_player.py` with a Mono player on macOS, and `hotfix_il2cpp.py` with an IL2CPP player of Unity 6000.3.21f1 on an Android emulator. A hotfix on a phone was not tried ([ROADMAP.md](../../../ROADMAP.md#verification-that-needs-hardware-an-editor-or-a-licence)).
 
 Before xlua-ng, `hotfix_id_map.lua.txt` was not written when there were several hotfix assemblies, so `auto_id_map()` failed with "module 'hotfix_id_map' not found", or loaded a stale map left by an earlier single-assembly build (see [MIGRATING.md](../../../docs/MIGRATING.md#tooling)).
 
@@ -425,24 +431,3 @@ xlua.hotfix(CS.StatefullTest, {
     end
 })
 ```
-
-
-## Historical tooling notes
-
-The older website guide describes an embedded injector selected by `INJECT_WITHOUT_TOOL`, rather than the separate injection tool. Later FAQ guidance discourages this debugging mode because editor/library conflicts can occur. The current editor injector has evolved; do not assume the historical macro is a supported switch in every checkout.
-
-That old mode required matching `Mono.Cecil.dll`, `Mono.Cecil.Pdb.dll`, and `Mono.Cecil.Mdb.dll` from the installed Unity version in `Assets/XLua/Src/Editor`. Its example commands were:
-
-```sh
-# Historical macOS Unity installation layout
-cp /Applications/Unity/Unity.app/Contents/Managed/Mono.Cecil.* Project/Assets/XLua/Src/Editor/
-```
-
-```bat
-rem Historical Windows Unity installation layout
-copy UnityPath\Editor\Data\Managed\Mono.Cecil.* Project\Assets\XLua\Src\Editor\
-```
-
-For old Unity installations missing the PDB/MDB libraries, the historical fallback copied only that installation's `Mono.Cecil.dll` and defined `HOTFIX_SYMBOLS_DISABLE`. This disabled C# debugging information and could produce incorrect source paths and line numbers in logs. Copying Cecil libraries from an unrelated Unity version could destabilize the editor. These notes preserve the original troubleshooting context; prefer the injector and matching dependencies supplied by the checkout you actually use.
-
-The older site guide also used the CLR name `CS['GenericClass`1[System.Double]']` for a closed generic type. The type-argument syntax shown above is the newer supported expression; see the [FAQ](Faq_EN.md#how-do-i-construct-a-closed-generic-type) for both forms.

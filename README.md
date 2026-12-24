@@ -125,7 +125,7 @@ public class HelloLua : MonoBehaviour
 
     void Update()
     {
-        luaEnv.Tick();   // releases C# objects that Lua no longer uses, and the reverse
+        luaEnv.Tick();   // lets go of the Lua values that C# no longer uses
     }
 
     void OnDestroy()
@@ -141,6 +141,8 @@ Press Play. The Console shows `LUA: gold: 5` and `bonus: 30`.
 - **Types that are not yours** go into a list, in any file: `[assembly: LuaCallCSharp(typeof(GameObject), typeof(Transform))]`
   ([Configuration](Assets/XLua/Doc/Configure_EN.md)). A type without the attribute works through reflection, which is much
   slower in a player, and the player can lose members that only Lua uses.
+- **Something does not work:** **XLua > Validate Setup** in Unity's menu names faults of the setup, and the
+  [FAQ](Assets/XLua/Doc/Faq_EN.md#common-errors) lists the error messages with what to do.
 - **"This type must add to CSharpCallLua"** in a player: the delegate or interface lacks `[CSharpCallLua]`.
 - **Code in an assembly definition of its own** lists `XLua` and `XLua.Core` in its references.
 
@@ -173,11 +175,11 @@ A test of xLua itself on your own phones is one command for each phone: [PHONE.m
 
 `LuaScript` needs the scripting define `XLUA_LUASCRIPT` and a native library
 built with `XLUA_LUASCRIPT=ON`, or the `core` preset for a project without the
-C# bridge ([setting up](Assets/XLua/Doc/LuaScript.md#setting-up)). The UPM
-package has only the `core` library, for Android and iOS (define
-`XLUA_CORE_ONLY`). For `LuaScript` next to `LuaEnv`, and for the Editor and
-desktop players, build the library yourself, on Linux for example with
-`(cd build && XLUA_LUASCRIPT=ON ./make_linux_lua55.sh)`:
+C# bridge ([setting up](Assets/XLua/Doc/LuaScript.md#setting-up)). The
+libraries of the quick start do not have it, so build the library yourself, on
+Linux for example with `(cd build && XLUA_LUASCRIPT=ON ./make_linux_lua55.sh)`.
+A released package will have the `core` library for Android and iOS, not for the
+Editor and desktop players. WebGL has no `LuaScript` yet.
 
 ```csharp
 using System;
@@ -209,7 +211,7 @@ throws a `LuaException` with the Lua traceback.
 
 | | Supported | Notes |
 | --- | --- | --- |
-| Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
+| Lua | 5.5.1 (default), 5.4.9, 5.3.6, LuaJIT 2.1 | `LuaScript` needs Lua 5.4 or 5.5, and is not on WebGL; WebGL builds Lua 5.5.1 only. [Which version to use](Assets/XLua/Doc/Faq_EN.md#which-lua-version-should-i-use) |
 | Unity | 2021.3 LTS to 6000.6; the source generator on Windows and Linux from 2022.3 | On Windows and Linux, Unity 2021.3.45f2 compiles scripts with Roslyn 3.9, which cannot load the source generator; on macOS the same version has Roslyn 4.3.1, which can ([below](#install-the-source-generator)). Built and run as IL2CPP code with 2021.3, 2022.3 and 6000.0, without the engine, on Linux ([results](docs/research/2026-12-24-il2cpp-older-unity.md)). Editor tests run locally on macOS arm64; the hosted matrix (`unity-matrix.yml`) has not run yet. Unity 6.7 LTS has not been tested. Details in [Test/README.md](Test/README.md#unity-editor-tests) and [ROADMAP.md](ROADMAP.md) |
 | Scripting backends | IL2CPP and Mono | Players need the source generator for `[CSharpCallLua]` delegates and interfaces; only the Editor creates them without it |
 | Outside Unity | .NET and Mono applications | [General/README.md](General/README.md) |
@@ -369,16 +371,19 @@ the player ([Unity WebGL](build/README.md#unity-webgl)).
 
 ### In Assets instead of a package
 
-Upstream's layout, which also takes Lua 5.4, 5.3 and LuaJIT:
+Upstream's layout, which also takes Lua 5.4, 5.3 and LuaJIT.
 
-Copy `Assets/XLua` (at least `Core` and `Src`) and `Assets/Plugins` from this
-repository into your project's `Assets` folder, then copy the built
-`Plugins` folder over `Assets/Plugins`:
+1. **The native libraries.** Download them as in step 1 of the [quick start](#1-put-the-package-into-your-project), up to
+   the loop; for Lua 5.4.9 or 5.3.6 write that version in place of `5.5.1` in the loop. Or [build them](#build-the-native-library-yourself),
+   as you must for LuaJIT.
+2. **Copy** `Assets/XLua` (at least `Core` and `Src`) and `Assets/Plugins` from this repository into your project's `Assets`
+   folder, then the `Plugins` folder of the libraries over `Assets/Plugins`:
 
-```sh
-cp -R Assets/XLua Assets/Plugins <project>/Assets/
-cp -R build/plugin_lua55/Plugins <project>/Assets/   # macOS: ../xlua-build/plugin_lua55/Plugins
-```
+   ```sh
+   cp -R xlua-ng/Assets/XLua xlua-ng/Assets/Plugins <project>/Assets/
+   cp -R xlua-libraries/Plugins <project>/Assets/   # or build/plugin_lua55/Plugins, if you built them
+   ```
+3. **[Install the source generator](#install-the-source-generator).**
 
 The committed `.meta` files carry the plugins' import settings. Unity deletes a `.meta` whose library is missing,
 so when you add a platform later, copy its `.meta` files from this repository
@@ -441,6 +446,9 @@ built from the Markdown in this repository ([index](docs/README.md)).
   [FAQ](Assets/XLua/Doc/Faq_EN.md)
 - [Loading Lua sources](Assets/XLua/Doc/Lua_Loaders.md): Resources,
   StreamingAssets, downloads, AssetBundles, Addressables
+- [Shipping Lua as bytecode](Assets/XLua/Doc/Bytecode.md),
+  [profiling, garbage and memory](Assets/XLua/Doc/Performance_Analysis.md),
+  [completion for `CS.*` in your editor](Assets/XLua/Doc/LuaCATS.md)
 - [LuaScript](Assets/XLua/Doc/LuaScript.md),
   [Security and sandboxing](Assets/XLua/Doc/Security.md),
   [Hotfix guide](Assets/XLua/Doc/Hotfix_EN.md),

@@ -26,13 +26,17 @@ integration patches so reviewers can inspect their provenance.
 
 Contributions from developers of all nationalities are welcome. English is
 preferred for issues and pull requests and is the sole maintained documentation
-language. Consult the [documentation index and language policy](docs/README.md).
+language. The one exception is the short [Chinese page](docs/QUICKSTART_ZH.md), which says only what
+the English pages say. The [documentation index](docs/README.md) lists the guides.
 
 Translate useful Chinese-only content and merge missing technical details before
 removing redundant documents. We do not maintain synchronized multilingual
 copies. Translate comments in context; do not remove functional strings, Unicode
 fixtures, identifiers, or required notices to eliminate Chinese characters.
 Original sources remain accessible through the historical references in the index.
+
+After a change, run `python3 Tools/check_doc_links.py`, and `Test/Native/doc_samples.py` if you
+changed a code sample ([Test/README.md](Test/README.md#code-samples-in-the-guides)).
 
 Edit the canonical Markdown guides only. The website is built from them; see the
 [site build instructions](docs/source/README.md). Generated site files are not committed.

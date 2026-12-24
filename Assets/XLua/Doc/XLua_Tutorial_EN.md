@@ -1,58 +1,44 @@
-## xLua Tutorial
+# xLua tutorial
+
+The [quick start](../../../README.md#quick-start) installs xLua and runs a first script. This page goes through the rest, topic by topic.
+
+The scripts of this page are in `Assets/XLua/Tutorial`, each with a scene. With the package, import the sample "Tutorial" in the Package Manager; it lands in `Assets/Samples/xLua-NG`.
 
 ### Load Lua files
 
-1. Execute strings
-
-   The most basic way to execute a string is to use LuaEnv.DoString. The string must be compliant with Lua syntax.
-For example:
+1. **A string.** `LuaEnv.DoString` runs Lua code:
 
    ```csharp
    luaenv.DoString("print('hello world')");
    ```
 
-   See the full code in the XLua\Tutorial\LoadLuaScript\ByString directory.
+   See `LoadLuaScript/ByString`. For more than a line, use files.
 
-   > However, this mode is not recommended. We recommend the following mode:
-
-2. Load Lua files.
-
-   Use Lua's require function.
+2. **A file.** Lua's `require` loads it:
 
    ```csharp
    luaenv.DoString("require 'byfile'");
    ```
 
-   See the full code in the XLua\Tutorial\LoadLuaScript\ByFile directory.
+   See `LoadLuaScript/ByFile`. `require` asks one searcher after the other until one has the file; if none has it, the error lists where they looked. xLua adds a searcher for `Resources`, where a Lua file must end in `.lua.txt`.
 
-   The require actually calls the loaders one by one to load the file. The loading process stops if one loader succeeds. If all loaders fail, no file found will be reported.
-In addition to native loaders, xLua also adds loaders loaded from the Resource. Note that because the Resource supports only  limited numbers of extensions, the Lua file under Resources must be added the txt extension (see the attached example).
+   Best run one line from C#, `DoString("require 'main'")`, and load the other scripts from `main.lua`.
 
-   The recommended way to load Lua scripts is as follows: Ensure the entire program is a DoString ("require 'main'"). Then, load other scripts in main.lua (like executing the Lua script's command line: lua main.lua).
-
-   Someone may ask: What should I do if my Lua file is downloaded, is extracted from a file in a custom format, or needs to be decrypted? Good question. XLua's custom loader can meet your needs.
-
-3. Customized loaders
-
-   It’s simple to customize loaders on xLua. `LuaEnv` has a method `AddLoader(CustomLoader loader)`, and a loader is this delegate (`LuaEnv.CustomLoader`):
+3. **From anywhere else**: downloaded, encrypted or in a format of your own. Write a loader, which is this delegate (`LuaEnv.CustomLoader`), and pass it to `LuaEnv.AddLoader`:
 
    ```csharp
    public delegate byte[] CustomLoader(ref string filepath);
    ```
 
-   With the AddLoader, you can register a callback. Its parameter is a string. When calling require in the Lua code, the parameter will be transparently transferred to the callback, which can load the specified files based on this parameter. If debugging support is required, you need to modify the filepath to a real path and transfer it. The returned value of this callback is a byte array. Null means the loader is not found. Otherwise, the content of the Lua file is returned.
-Can IIPS IFS be loaded? Yes. Write a loader to call IIPS interface to read the content of the file. Can encrypted files be loaded? Yes, write the loader to read the file and return it after decrypting it.
-See the complete example in the XLua\Tutorial\LoadLuaScript\Loader directory.
+   `filepath` arrives as the name that `require` got. Return the content of the file, or null if you do not have it. Set `filepath` to the real path, so that error messages and debuggers name the file. See `LoadLuaScript/Loader`.
 
-   [Loading Lua sources](Lua_Loaders.md) lists the searchers in the order `require` tries them and shows loaders for Resources, StreamingAssets on each platform, downloaded files in persistentDataPath, AssetBundles and Addressables. `require` is synchronous, so sources that can only be read asynchronously have to be read before the first `require`. The same page documents the `XLUA_NO_STREAMING_ASSETS_LOADER` define, which removes the StreamingAssets searcher.
+   [Loading Lua sources](Lua_Loaders.md) has ready loaders for StreamingAssets, downloaded files, AssetBundles and Addressables, and the order in which `require` asks. `require` is synchronous, so what can only be read asynchronously has to be read before.
 
-### C# accesses Lua.
+### C# accesses Lua
 
-This means that C# initiates access to the Lua data structure.
-The examples mentioned in this chapter can be found in the XLua\Tutorial\CSharpCallLua directory.
+The code of this chapter is in `CSharpCallLua`.
 
-1. Get a global basic data type
-Access LuaEnv.Global, which provides a template Get method. You can specify the type returned.
+1. **A number, a string or a bool.** `LuaEnv.Global` is the table of Lua's global variables, and `Get` names the type that you want:
 
    ```csharp
    int a = luaenv.Global.Get<int>("a");
@@ -60,63 +46,28 @@ Access LuaEnv.Global, which provides a template Get method. You can specify the 
    bool c = luaenv.Global.Get<bool>("c");
    ```
 
-2. Access a global table
+2. **A table.** The type that you ask for decides what you get:
 
-   What class should I specify if the above Get method also been used?
+   - **A class or struct of yours**: a copy. xLua makes a new object and sets its public fields from the table; for `{f1 = 100, f2 = 100}` a class with `public int f1; public int f2;`. The class needs a constructor without parameters. The table may have more fields or fewer, and a field may be such a class itself. A change of the copy does not reach the table, nor the other way round. `[GCOptimize]` on the type makes it faster; in the minimal preset the type needs it ([GCOptimize](Configure_EN.md#xluagcoptimize)).
+   - **An interface** with `[CSharpCallLua]`: the table itself. A property reads or writes the field of the table, and a method calls the Lua function in it. This is the best way for a table that C# uses often.
+   - **`Dictionary<TKey, TValue>` or `List<T>`**: a copy without a type of your own. The dictionary gets the pairs whose key and value fit `TKey` and `TValue`, the list the array part.
+   - **`LuaTable`**: the table itself, without a type of your own and so without checks by the compiler. Each access names its field: `table.Get<int>("f1")`.
 
-   1. Map it to an ordinary class or struct.
+3. **A function.**
 
-      Define a class, which has a public property of the field corresponding to table. The class must have a parameterless constructor. For example, for {f1 = 100, f2 = 100}, you can define a class that contains public int f1;public int f2;.
-In this way, xLua will help you to create a new instance and set the corresponding fields to it.
+   - **A delegate** with `[CSharpCallLua]` is the best way: fast, and checked by the compiler. Declare a parameter for each argument. Several results of the Lua function go, from left to right, to the return value, then to the `out` and `ref` parameters. All types work, also other delegates.
+   - **`LuaFunction`** needs no type: `Call` takes any arguments and returns an array of `object`. It is slower and makes garbage.
 
-      Table properties can be more or less than class properties. You can nest other complex classes.
-It should be noted that this process is to copy values. Complex classes will have higher overhead. And, modified field values of the class will not be synchronized to table, and vice versa.
+   The source generator writes the code for these delegates and interfaces. Without it the Editor makes them while the game runs, but a player cannot: there `Get` throws `This type must add to CSharpCallLua`.
 
-      This feature can reduce the generation overhead by adding the class to GCOptimize. For details, please see the configuration documentation. In the minimal preset (`XLUA_PRESET_MINIMAL` without `XLUA_REFLECTION`) the class needs GCOptimize: without it the mapping raises "has no generated table converter" ([GCOptimize](Configure_EN.md#xluagcoptimize)).
-Is mapping in the reference mode available? Yes, this is one method:
+4. **Two habits.**
 
-   2. Map to an interface
-
-      This mode relies on the generated code. (If no code is generated, the InvalidCastException error will be reported.) The code generator will generate an instance of this interface. When getting a property, the generated code will get the corresponding table field; when setting a property, the generated code will also set the corresponding table field. You can even access Lua functions via the interface method.
-
-   3. Lightweight by value mode: map to Dictionary<>, List<>
-
-      If you do not want to define the type or interface, you can using this. For a `Dictionary<TKey, TValue>`, all keys must convert to `TKey` and all values to `TValue`; keys and values need not share the same type. For a `List<T>`, the array elements must convert to `T`.
-
-   4. Another reference mapping: map to LuaTable.
-
-      The advantage of this mode lies in that there is no need to generate code, but there are also some problems with this method. For example, it is an order of magnitude slower than mode 2, and there is no compile-time type checking.
-
-3. Access a global function.
-
-   This still uses the Get method, but maps to a different class.
-
-   1. Map to a delegate
-
-      This is the recommended approach, with much better performance and greater type safety. The disadvantage of this method is the generated code. (If no code is generated, the InvalidCastException error will be reported.)
-
-      How do I declare a delegate?
-For each parameter of the function, declare an input type parameter.
-How do I deal with multiple returned values? Map to the C# output parameters from left to right. The output parameters include returned value, out parameter, and ref parameter.
-
-      What parameters and returned value types are supported? All are supported. A variety of complex types can be returned, including out, ref modified, and even another delegate.
-
-      Using a delegate is even simpler. It can be used just like a function.
-
-   2. Map to LuaFunction
-
-      The advantages and disadvantages of this approach are exactly the opposite of the first method.
-Using this is also simple. LuaFunction has a Call function with variable parameters, and you can transfer any type and any number of parameters. The returned values are an array of objects, corresponding to Lua multiple returned values.
-
-4. Usage suggestions
-
-   1. The overhead is high to access Lua global data, especially tables and functions. We recommended doing this as little as possible. For example, during initialization, get the Lua function to be called later (map to the delegate) and save it. Then, you can directly call the delegate. (Tables are similar)
-
-   2. If all implementations of Lua are in the delegate and an interface mode, their use can be completely decoupled from xLua. A dedicated module can be responsible for the initialization of xLua and the mapping of delegates and interfaces. Then, you can set these delegates and interfaces to where they will be used.
+   - Take a function or table once, at the start, and keep the delegate or interface. Do not look it up in each frame.
+   - If the rest of the game sees only delegates and interfaces, it does not need to know xLua: one class starts Lua and hands them out.
 
 ### Lua calls C#
 
-> The examples covered in this section are all under XLua\Tutorial\LuaCallCSharp
+The code of this chapter is in `LuaCallCSharp`.
 
 #### Create a new C# object
 
@@ -217,7 +168,7 @@ Note: Lua has fewer types than C#: C#'s int, float and double all correspond to 
 
 ##### Operators
 
-These operators are supported: +, -, *, /, ==, unary -, <, <=, %, and [] (indexing).
+These operators are supported: `+`, `-`, `*`, `/`, `%`, `==`, `<`, `<=`, unary `-` and `[]` (indexing), and with Lua 5.3 and later `&`, `|`, `~` (C#'s `^` and `~`), `<<` and `>>`.
 
 ##### Methods whose parameters have default values:
 
@@ -243,7 +194,7 @@ Lua can use extension methods after their declaring type is configured with LuaC
 
 ##### Generic (template) methods
 
-The original tutorial recommends wrapping generic methods in extension methods. This version also provides `xlua.get_generic_method` to select a generic method and supply explicit type arguments; see [the API reference](XLua_API_EN.md) and `09_GenericMethod`. Required generic instantiations must be available on AOT platforms.
+The simplest way is a C# method of your own that is not generic and calls the generic one, for example an extension method. `xlua.get_generic_method` picks a generic method and its type arguments from Lua; see [the API reference](XLua_API_EN.md#xluaget_generic_method), and [the FAQ](Faq_EN.md#can-i-call-generic-methods) for what a phone can run.
 
 ##### The Enumerated Type
 

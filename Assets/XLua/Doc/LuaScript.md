@@ -21,7 +21,9 @@ The API can still change before the first release.
 `LuaScript` is in the `XLua.Core` assembly (`Assets/XLua/Core`) and compiles
 only when the Player Settings define one of two symbols. It needs a native
 library with LuaScript's sandbox (Lua 5.4 or 5.5; LuaJIT and Lua 5.3 have
-none).
+none). The libraries of CI, which the README's quick start downloads, are built
+without it, so you build it yourself. **Not on WebGL yet:** its plugin source
+has no sandbox, and the player does not link.
 
 | Project | Scripting define | Native library |
 | --- | --- | --- |
@@ -98,9 +100,10 @@ all; set the limits you want explicitly.
   first result, and `Load(code, name, results)` fills a `Span<LuaValue>`.
   Only text is accepted: a precompiled chunk (`"\x1bLua"`) throws
   `LuaSyntaxException`, and a script's own `load` refuses binary chunks too.
-  Error messages and tracebacks name the chunk as `chunkName:line`.
+  `Load` also takes the text as `ReadOnlySpan<byte>` in UTF-8. Error messages
+  and tracebacks name the chunk as `chunkName:line`.
 - **`Call(name, ...)`** calls a global function, also a dotted one
-  (`"rules.reward"`), with 0 to 4 arguments or a `ReadOnlySpan<LuaValue>`.
+  (`"rules.reward"`, looked up without metamethods), with 0 to 4 arguments or a `ReadOnlySpan<LuaValue>`.
   `Call<T>` converts the first result to `long`, `int`, `double`, `float`,
   `bool`, `string`, `byte[]`, `LuaValue`, `LuaTableRef`, `LuaFunctionRef` or
   `LuaBufferRef`; nil reads as null, false or the default handle, and fails
@@ -110,7 +113,8 @@ all; set the limits you want explicitly.
 - **`LuaValue`** carries nil, booleans, 64-bit integers, floats, strings and
   handles to tables, functions and buffers; every C# integer type and
   `float`, `double`, `string` and the handle types convert to it implicitly.
-  Integers stay 64-bit both ways.
+  `AsLong`, `AsDouble`, `AsString`, `AsBytes`, `AsBool` (Lua's truth) and the
+  `TryGet...` methods read it. Integers stay 64-bit both ways.
 - **Calls with primitive arguments and results allocate nothing** on the
   managed heap; string results allocate the string.
 - **`require`** exists only when you set `ModuleResolver`, a delegate that
@@ -299,11 +303,20 @@ await co.RunAwaitable(async (c, reply, ct) => { await Awaitable.WaitForSecondsAs
   coroutines and `async` code of its own (the TPL and `IEnumerator` code is
   then there anyway).
 
-## Smaller players
+## Size
 
-A core-only Android player (ARM64, Unity 6000.3, Lua 5.5.1) adds about
-268 KB to its APK with Unity's default Minimal managed stripping and about
-188 KB with High stripping; the native library is 123 KB of either. Two
+`LuaScript` alone (core-only) adds about 268 KB to an Android APK with Unity's
+default Minimal managed stripping and about 189 KB with High; the native library
+is 124 KB of either. Measured on 2026-10-18 with Unity 6000.3.21f1, release ARM64
+IL2CPP, Lua 5.5.1, against an empty project
+([SIZE.md](../../../build/SIZE.md#trimming-the-core-only-player)). For comparison,
+`LuaEnv` alone (legacy) adds 907 KB with Minimal stripping (2026-10-29,
+[SIZE.md](../../../build/SIZE.md#the-streamingassets-searcher-through-the-assetmanager-2026-10-29)).
+What `LuaScript` adds to a game with `LuaEnv` was 88 KB with Minimal and 63 KB
+with High stripping before it had table handles and coroutines, and was not
+measured since.
+
+Two
 scripting defines leave out parts that few scripts need:
 
 | Define | Leaves out | APK bytes (Minimal) |
@@ -312,7 +325,7 @@ scripting defines leave out parts that few scripts need:
 | `XLUA_NO_LUASCRIPT_EXTRAS` | `LuaTableRef.ToDictionary`, `IPairs`, the tuple calls `Call<T1, T2>` and `Call<T1, T2, T3>`, `Register` with three or four arguments | about 14,000 |
 
 With High stripping only what the project calls is compiled, so the defines
-matter little there. Measurements: [SIZE.md](../../../build/SIZE.md#trimming-the-core-only-player).
+matter little there.
 
 ## Limits
 
@@ -323,8 +336,8 @@ calls through the properties of the same names.
 | Limit | Over the limit | Can the script catch it? |
 | --- | --- | --- |
 | `MemoryLimit` (bytes) | Lua's "not enough memory" error; uncaught, `LuaMemoryLimitException` with `MemoryUsed` and `MemoryLimit` | yes, with `pcall` |
-| `InstructionLimit` (VM instructions; string patterns, `table.move` and large `buffer` operations are charged too) | `LuaInstructionLimitException` | no: the call ends |
-| `TimeLimit` (wall clock) | `LuaTimeLimitException`, a few milliseconds after the deadline (a watchdog thread; on WebGL the clock is read every 10,000 instructions) | no |
+| `InstructionLimit` (VM instructions; string patterns, `table.insert`, `remove`, `concat`, `sort` and `move`, and large `buffer` operations are charged too) | `LuaInstructionLimitException` | no: the call ends |
+| `TimeLimit` (wall clock) | `LuaTimeLimitException`, a few milliseconds after the deadline (a watchdog thread) | no |
 | `Interrupt()` from any thread | `LuaInterruptedException` | no |
 
 - **`Interrupt()` stops the running call** with or without an instruction
@@ -415,22 +428,6 @@ used only on the main thread needs nothing. With
 thread that calls it, once the previous owner is done with it. Two scripts on two threads run in parallel.
 `Dispose` inside a call of the same script throws; the finalizer closes a
 script that was not disposed.
-
-## Size
-
-Measured on 2026-10-18 with Unity 6000.3.21f1, release ARM64 IL2CPP APKs of a
-small probe (a script with limits and the buffer library, one registered C#
-function, a chunk, two calls and a buffer), Lua 5.5.1, against an empty
-project ([build/SIZE.md](../../../build/SIZE.md#luascript-in-players)):
-
-| | Minimal stripping | High stripping |
-| --- | ---: | ---: |
-| `LuaScript` alone (core-only) | +223,530 bytes | +193,802 bytes |
-| `LuaEnv` alone (legacy, for comparison) | +1,447,742 bytes | +1,304,870 bytes |
-| `LuaScript` added to a `LuaEnv` player | +87,580 bytes | +63,348 bytes |
-
-The core library is 121,686 of the core-only figure, IL2CPP code and metadata
-most of the rest.
 
 ## Security
 

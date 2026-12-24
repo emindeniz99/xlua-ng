@@ -1,8 +1,7 @@
 # Converting configuration lists
 
-xLua's source generator, the only source of generated bindings since the
-legacy generator ("Generate Code") was removed, reads configuration
-attributes: on your types (`[LuaCallCSharp] public class Player`) and at
+xLua's source generator, which took the place of **XLua > Generate Code**,
+reads configuration attributes: on your types (`[LuaCallCSharp] public class Player`) and at
 assembly level (`[assembly: LuaCallCSharp(typeof(UnityEngine.Transform))]`);
 see [Configuration](Configure_EN.md). It does not read configuration lists,
 the static fields and properties that Generate Code evaluated:
@@ -142,9 +141,11 @@ the command that wrote it; run the same one again to keep the form.
   ([Custom code generation](Custom_Generate_EN.md)).
 - **Check by hand:** see below.
 - **BlackList entries kept by name**, with the reason.
-- **Left out, as the legacy generator left them out:** obsolete or
+- **Left out, as Generate Code left them out:** obsolete or
   non-public types, delegates under `LuaCallCSharp`, types that are also
-  configured on the type, and so on.
+  configured on the type, and so on. The source generator can do more with
+  delegates: `[assembly: LuaCallCSharp(typeof(D))]`, added by hand, lets Lua
+  call them without reflection.
 
 ## Check by hand
 
@@ -153,8 +154,8 @@ the command that wrote it; run the same one again to keep the form.
   `Func<MemberInfo, bool>` filter are written out as the types and members
   they gave when the tool ran. Types, assemblies or packages added later,
   and members that a filter would match after a Unity upgrade, are not in the
-  written file: add them by hand, or keep the list until the project's set is
-  final and run the tool then.
+  written file: add them by hand, or, while the project's set still changes,
+  keep the list and run the tool again before each build.
 - **`#if` in configuration classes.** The tool sees the lists as the Editor
   compiled them, with its defines (for example, an entry under `#if UNITY_WEBGL` is missing unless WebGL is
   the active platform). The report names the files with `#if`. Put platform entries
@@ -163,10 +164,10 @@ the command that wrote it; run the same one again to keep the form.
   Many such entries exist only because Generate Code wrote calls to members
   that are missing on some platforms; the source generator compiles against
   each platform's assemblies and wraps only the members that exist there.
-- **Delete the converted lists.** Nothing generates code from them. Only the
-  Editor's reflection and emitted wrappers still read `[BlackList]` lists and
-  filters, for types without generated bindings; keep a `BlackList` list only
-  for that.
+- **Delete the converted lists.** Nothing generates code from them. The Editor
+  still reads `[CSharpCallLua]` lists, so a type that only a list names works
+  there and fails in a player, and `[BlackList]` lists and filters, for types
+  without generated bindings; keep a `BlackList` list only for that.
 - **`[Hotfix]` lists:** the hotfix injector still reads them to choose the
   types it injects, but their types get hotfix bridges only from the converted
   `[assembly: Hotfix(...)]` attributes. A type that only a list names fails
