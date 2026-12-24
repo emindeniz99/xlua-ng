@@ -7,7 +7,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | Message | Fix |
 | --- | --- |
 | `cannot load the native library xlua: it is missing, built for another platform or CPU` | Build or download the plugin for this platform and check its import settings ([native plugins](#where-is-the-native-plugin-source-and-how-do-i-build-it)). |
-| `wrong lib version expect:117 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
+| `wrong lib version expect:118 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
 | `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-type-must-add-to-csharpcalllua-t)). |
 | `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
 | `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. Only in a player: `M` was stripped ([IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it)). |
