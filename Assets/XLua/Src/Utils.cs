@@ -1093,7 +1093,7 @@ namespace XLua
 					MethodKey method_key = pending_order[i];
 					MemberInfo[] group = pending_methods[method_key].ToArray();
 					Entry entry;
-					if (method_key.Name.StartsWith("op_", StringComparison.Ordinal)) // Operators
+					if (((MethodBase)group[0]).IsSpecialName && method_key.Name.StartsWith("op_", StringComparison.Ordinal)) // Operators
 					{
 						entry = methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group);
 					}

@@ -1030,6 +1030,7 @@ namespace Upstream
         public void Raise() { if (Initialized != null) Initialized(); }
         public string get_info() { return "get_info"; }
         public string add_item() { return "add_item"; }
+        public string op_Other() { return "op_Other"; }
         public string \u0640op_Implicit() { return "letter op_"; }
         public static PrefixedNames operator +(PrefixedNames a, PrefixedNames b) { return new PrefixedNames { Id = a.Id + b.Id }; }
     }
@@ -1044,7 +1045,7 @@ namespace Upstream
             local raised = 0
             local function on() raised = raised + 1 end
             o:Initialized('+', on) o:Raise() o:Initialized('-', on) o:Raise()
-            return table.concat({ o.Id, o.ItemInfo, raised, (o + o).Id, o:get_info(), o:add_item(),
+            return table.concat({ o.Id, o.ItemInfo, raised, (o + o).Id, o:get_info(), o:add_item(), o:op_Other(),
                 o['\217\128op_Implicit'](o), tostring(rawequal(o.get_Id, nil)), CS.System.Int32.MaxValue }, ',')";
 
         // A new env and the first look at the type with the thread set to culture.
@@ -1058,7 +1059,7 @@ namespace Upstream
                 using (var env = new LuaEnv())
                 {
                     string got = (string)env.DoString(Chunk)[0];
-                    return got == "5,7,1,10,get_info,add_item,letter op_,true,2147483647" ? "" : culture + ": " + got + "; ";
+                    return got == "5,7,1,10,get_info,add_item,op_Other,letter op_,true,2147483647" ? "" : culture + ": " + got + "; ";
                 }
             }
             catch (Exception e)
