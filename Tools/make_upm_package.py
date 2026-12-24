@@ -347,9 +347,9 @@ def package_json(a, samples):
         "changelogUrl": SITE + "changes/",
         "licensesUrl": REPOSITORY + "/blob/main/LICENSE.TXT",
         "keywords": ["lua", "scripting", "hotfix", "modding", "sandbox", "xlua"],
-        # StreamingAssetsLoader reads Android's StreamingAssets through AndroidJNI; the built-in
-        # module is in every Android player, and Unity enables it with the package.
-        "dependencies": {"com.unity.modules.androidjni": "1.0.0"},
+        # The built-in modules that the sources use (MODULE_TYPES): Unity enables them with the package.
+        # Without the entry a project that disabled one cannot compile xLua.
+        "dependencies": {"com.unity.modules.androidjni": "1.0.0", "com.unity.modules.imgui": "1.0.0"},
         "samples": samples,
     }, indent=2) + "\n"
 
@@ -460,10 +460,38 @@ def tarball(root, out):
             gz.write(raw.getvalue())
 
 
+# Types that Unity compiles only while their built-in module is enabled in the project.
+MODULE_TYPES = {
+    "androidjni": r"AndroidJ(?:NI|ava)\w*",                      # StreamingAssetsLoader
+    "imgui": r"GUI(?:Content|Layout|Skin|Style|Utility)?",        # LuaMemoryWindow
+    "animation": r"Animat(?:ion\w*|or\w*)", "assetbundle": r"AssetBundle\w*", "audio": r"Audio\w+",
+    "imageconversion": r"ImageConversion", "jsonserialize": r"JsonUtility", "particlesystem": r"ParticleSystem\w*",
+    "physics": r"Physics|\w*Collider|Rigidbody", "physics2d": r"Physics2D|\w*Collider2D|Rigidbody2D",
+    "screencapture": r"ScreenCapture", "ui": r"Canvas\w*", "uielements": r"UIElements",
+    "unitywebrequest": r"UnityWebRequest", "unitywebrequestwww": r"WWW",
+}
+
+
+def module_problems(root):
+    """The built-in modules that the C# of the package uses are its dependencies in package.json."""
+    declared = json.loads((root / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    problems = []
+    for path in sorted(p for d in ("Runtime", "Editor", "Core") for p in (root / d).rglob("*.cs")):
+        # Without comments and strings: the reader names WWW in both, and calls it through reflection.
+        code = re.sub(r'//[^\n]*|/\*.*?\*/|@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*"', " ",
+                      path.read_text(encoding="utf-8", errors="replace"), flags=re.S)
+        for module, types in MODULE_TYPES.items():
+            used = re.search(r"\b(?:" + types + r")\b", code)
+            if used and "com.unity.modules." + module not in declared:
+                problems.append("%s uses %s, but package.json does not list com.unity.modules.%s"
+                                % (path.relative_to(root).as_posix(), used.group(), module))
+    return problems
+
+
 def lint(root):
-    """Every asset outside ~ folders has a .meta, every .meta an asset, GUIDs are unique, and the
-    relative links of the guides resolve in the package."""
-    problems, guids = [], {}
+    """Every asset outside ~ folders has a .meta, every .meta an asset, GUIDs are unique, the
+    relative links of the guides resolve in the package, and package.json lists the built-in modules."""
+    problems, guids = module_problems(root), {}
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
         if any(part.endswith("~") for part in rel.parts) or path.name == ".DS_Store":

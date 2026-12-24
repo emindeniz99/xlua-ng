@@ -2305,6 +2305,10 @@ assembles from a placeholder for every plugin:
   a row there. An enabled Editor must name a CPU of the Editor's enum
   (`AnyCPU`, `x86_64`, `ARM64`), and the 32-bit `x86` desktop plugins must
   have the Editor off;
+- `package.json` lists the built-in module (`com.unity.modules.*`) of every
+  type in `MODULE_TYPES` of `make_upm_package.py` that the package's C# uses:
+  Unity cannot compile xLua in a project that disabled a module the package
+  does not ask for;
 - a plugin source whose functions C# imports from `__Internal`
   (`INTERNAL_SOURCES`) is compiled for exactly the players whose `UNITY_*`
   symbols guard those imports: `Plugins/iOS/HotfixFlags.cpp` for the
