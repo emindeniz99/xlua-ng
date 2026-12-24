@@ -24,6 +24,9 @@ An empty cell was not run. The examples are those that need no engine object:
 01, 04, 05, 11 and 12 (`Il2cppLinux/Examples.cs`). The [soak](2026-12-24-soak.md)
 has all its parts, `LuaScript` included.
 
+After the merge of the batch at 751297d5, 579 of 579 pass at Low and High on
+2021.3 and 2022.3; the types and the soak passed again on 2021.3 at High.
+
 The Linux compiler of 2021.3 cannot load the source generator, so its package
 was compiled with the C# compiler of 2022.3. That is what the macOS editor of
 2021.3 has too, and what no Windows or Linux editor of 2021.3 does.
