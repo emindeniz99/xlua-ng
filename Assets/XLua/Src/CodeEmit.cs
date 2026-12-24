@@ -633,8 +633,19 @@ namespace XLua
                         continue;
                     }
 
+                    // NewSlot: the method implements the interface's, and must not be
+                    // taken for an override of a method the base class LuaBase has
+                    // under the same name. LuaBase.Dispose() is not virtual, and
+                    // CoreCLR refused the type for IDisposable ("Declaration
+                    // referenced in a method implementation cannot be a final method").
                     var method_builder = defineImplementMethod(impl_type_builder, method,
-                        MethodAttributes.Public | MethodAttributes.Final | MethodAttributes.Virtual);
+                        MethodAttributes.Public | MethodAttributes.Final | MethodAttributes.Virtual
+                        | MethodAttributes.NewSlot | MethodAttributes.HideBySig);
+                    // Named as the implementation: for an interface the base class
+                    // implements too (IDisposable, through IEnumerator<T>) the
+                    // runtimes otherwise keep the base class's method, where a C#
+                    // class, such as the source generator's bridge, takes its own.
+                    impl_type_builder.DefineMethodOverride(method_builder, method);
 
                     emitMethodImpl(method, method_builder.GetILGenerator(), true);
                 }
