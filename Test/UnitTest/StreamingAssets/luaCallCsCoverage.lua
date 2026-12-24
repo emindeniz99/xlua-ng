@@ -2013,12 +2013,13 @@ function CMyTestCaseLuaCallCSCoverage.CaseShapes(self)
         ASSERT_EQ(type(... or 0), "number")
         return n
     end), "0,2,1")
-    ASSERT_EQ(C.ShapesCalls.Fill({Own = 1, Inherited = 2}), "1,2")
+    -- A field that the class hides is set too, as reflection does.
+    ASSERT_EQ(C.ShapesCalls.Fill({Own = 1, Inherited = 2, Twice = 3, Hidden = 4}), "1,3,0 2,3,4")
 end
 
 function CMyTestCaseLuaCallCSCoverage.CaseShapesReflected(self)
     local C = CS.Coverage
     shapes(C.ShapesReflected, C.ShapesIndexerReflected, C.ShapesStructReflected, C.ShapesPlainReflected)
     -- A key with the name of a static field does not change the static field.
-    ASSERT_EQ(C.ShapesCalls.FillReflected({Own = 1, Inherited = 2, OwnShared = 3}), "1,2,1")
+    ASSERT_EQ(C.ShapesCalls.FillReflected({Own = 1, Inherited = 2, Twice = 3, Hidden = 4, OwnShared = 3}), "1,3,0 2,3,4,1")
 end

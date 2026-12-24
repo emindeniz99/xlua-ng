@@ -153,17 +153,13 @@ namespace XLua.SourceGenerator
             return t.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst && f.DeclaredAccessibility == Accessibility.Public);
         }
 
-        // The fields a table sets: also the inherited ones of a class, as
-        // reflection fills it. A field that hides one is the one set.
+        // The fields a table sets: also the inherited ones of a class, hidden or
+        // not, as reflection fills it.
         static IEnumerable<IFieldSymbol> TableFields(ITypeSymbol t)
         {
-            var names = new HashSet<string>();
             for (var b = t; b != null; b = b.BaseType)
             {
-                foreach (var f in PublicFields(b))
-                {
-                    if (names.Add(f.Name)) yield return f;
-                }
+                foreach (var f in PublicFields(b)) yield return f;
             }
         }
 
@@ -671,7 +667,9 @@ namespace XLua.SourceGenerator
             {
                 w.Open("if (" + Utils + ".LoadField(L, index, " + Names.Literal(f.Name) + "))");
                 if (countSet) w.Line("__xlua_set++;");
-                w.Line(FieldGet(f.Type, "top + 1", "val." + Escape(f.Name), c) + ";");
+                // Through the class that declares it: a member of a derived class can hide it.
+                string target = SymbolEqualityComparer.Default.Equals(f.ContainingType, s.Type) ? "val" : "((" + Names.Cs(f.ContainingType) + ")val)";
+                w.Line(FieldGet(f.Type, "top + 1", target + "." + Escape(f.Name), c) + ";");
                 w.Close();
                 w.Line(LuaAPI + ".lua_pop(L, 1);");
             }

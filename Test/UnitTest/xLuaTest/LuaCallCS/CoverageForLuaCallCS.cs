@@ -3108,6 +3108,8 @@ namespace Coverage
     public class TableFieldsBase
     {
         public int Inherited;
+        public int Hidden;
+        public int Twice;
         public static int Shared = 1;
     }
 
@@ -3116,11 +3118,15 @@ namespace Coverage
     public class TableFields : TableFieldsBase
     {
         public int Own;
+        public new int Hidden { get; set; }
+        public new int Twice;
     }
 
     public class TableFieldsReflected : TableFieldsBase
     {
         public int Own;
+        public new int Hidden { get; set; }
+        public new int Twice;
         public static int OwnShared = 1;
     }
 
@@ -3128,7 +3134,8 @@ namespace Coverage
     public static class ShapesCalls
     {
         public static string Bytes(ParamsBytes f) { return f() + "," + f(1, 200) + "," + f(new byte[] { 7 }); }
-        public static string Fill(TableFields t) { return t.Own + "," + t.Inherited; }
-        public static string FillReflected(TableFieldsReflected t) { return t.Own + "," + t.Inherited + "," + TableFieldsReflected.OwnShared; }
+        public static string Fill(TableFields t) { return t.Own + "," + t.Twice + "," + t.Hidden + Inherited(t); }
+        public static string FillReflected(TableFieldsReflected t) { return t.Own + "," + t.Twice + "," + t.Hidden + Inherited(t) + "," + TableFieldsReflected.OwnShared; }
+        static string Inherited(TableFieldsBase t) { return " " + t.Inherited + "," + t.Twice + "," + t.Hidden; }
     }
 }

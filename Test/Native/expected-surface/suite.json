@@ -7127,7 +7127,10 @@
    "size": -1,
    "fields": [
     "Own System.Int32",
-    "Inherited System.Int32"
+    "Twice System.Int32",
+    "Inherited System.Int32",
+    "Hidden System.Int32",
+    "Twice System.Int32"
    ],
    "groups": []
   },
