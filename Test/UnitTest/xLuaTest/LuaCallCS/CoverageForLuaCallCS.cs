@@ -1006,10 +1006,26 @@ namespace Coverage
             }
 
             var env2 = new LuaEnv();
-            Action held = env2.LoadString<Action>("x = 1");
-            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates."
+            Action held = env2.LoadString<Action>("x = 1", "@game/held.lua");
+            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates: System.Action (game/held.lua)."
                 + " Before Dispose, set the fields that hold them to null", () => env2.Dispose());
+            // It names the types of one function's delegates, and at most five functions, and Dispose can be tried again.
+            env2.DoString("function twice() end for i = 1, 7 do _G['f' .. i] = load('\\n\\nreturn function() end', '@game/f' .. i .. '.lua')() end", "@game/two.lua");
             ((LuaBase)held.Target).Dispose();
+            held = env2.Global.Get<Action>("twice");
+            ParamsBytes other = env2.Global.Get<ParamsBytes>("twice");
+            says("1 Lua function(s) as delegates: System.Action and ", () => env2.Dispose());
+            says(" (game/two.lua:1). Before", () => env2.Dispose());
+            GC.KeepAlive(other);
+            ((LuaBase)held.Target).Dispose();
+            var many = new List<Action>();
+            for (int i = 1; i <= 7; i++) many.Add(env2.Global.Get<Action>("f" + i));
+            says("7 Lua function(s) as delegates: System.Action (game/f", () => env2.Dispose());
+            says(".lua:3), ...", () => env2.Dispose());
+            // Without debug.getinfo it still says the types.
+            env2.DoString("debug.getinfo = nil");
+            says("delegates: System.Action, System.Action, System.Action, System.Action, System.Action, .... Before", () => env2.Dispose());
+            foreach (Action a in many) ((LuaBase)a.Target).Dispose();
             env2.Dispose();
         }
 

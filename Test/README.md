@@ -2899,6 +2899,8 @@ library that has `LuaScript`). Results for 2021.3 and 2022.3:
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
+With a LuaJIT library as `--plugin`, the cases that make and close environments also check what `LuaEnv.Dispose` does
+about old values on the stack (`ClearStackBelow`): without it four of them fail there, and none with Lua 5.5.
 The program contains Unity's libil2cpp, so keep it on your machine.
 
 [Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
