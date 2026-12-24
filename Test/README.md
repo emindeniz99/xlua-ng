@@ -1373,6 +1373,14 @@ UnityEngine assemblies of Unity 2021.3.33 too. Not covered: the `#if
 UNITY_2023_1_OR_NEWER` lines, and the Lua blocks that need an injected
 assembly (hotfix).
 
+## Links between the Markdown pages
+
+`python3 Tools/check_doc_links.py` (about two seconds, needs git only) reads every Markdown page of the repository
+except the vendored ones. A relative link, or one to this repository's `main` branch on GitHub, must name a file that
+exists, and the part after `#` a heading of it, also where a script or a C# file names `SomePage.md#heading`. Every page
+must be reachable from the README by clicking. `node docs/source/sync.mjs --check` covers only the pages of the website,
+and not their headings. 2026-12-24: 114 pages, no finding.
+
 ## xLua compiled as Unity compiles it, without Unity
 
 The managed suite defines `XLUA_GENERAL`, which leaves Unity's code out, and
