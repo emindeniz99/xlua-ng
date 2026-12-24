@@ -1,5 +1,31 @@
 # Frequently asked questions
 
+## Common errors
+
+The start of the message, as printed (`T`, `M` and numbers stand for yours), and what to do.
+
+| Message | Fix |
+| --- | --- |
+| `cannot load the native library xlua: it is missing, built for another platform or CPU` | Build or download the plugin for this platform and check its import settings ([native plugins](#where-is-the-native-plugin-source-and-how-do-i-build-it)). |
+| `wrong lib version expect:113 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
+| `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-delegateinterface-must-add-to-csharpcalllua-xxx)). |
+| `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
+| `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. |
+| `attempt to index a nil value (field 'X')` | The value before the next `.` is nil: a misspelt member or enum value, or an object that is null. |
+| `c# exception:System.NullReferenceException: ... call an instance method with ':'` | Write `obj:M(1)`, not `obj.M(1)`. Without that hint, the C# method itself threw; the stack trace after it says where. |
+| `invalid arguments to T.M! got (string)` | No overload takes these arguments; compare the types in the list with the C# signatures. |
+| `cannot set X, no such field` | The class has no public field or settable property `X`. An event is not assigned: call it (next row). |
+| `#3 need System.Action!` | Events are called: `obj:Changed('+', handler)` adds a handler and `obj:Changed('-', handler)` removes it. |
+| `can not assign nil to int: the table has no value for 'hp'` | `Get<int>` found nothing: check the name and that the script ran, or ask `ContainsKey("hp")` first. |
+| `module 'm' not found:` | The lines after it are the places `require` looked. Add a loader ([Loading Lua sources](Lua_Loaders.md)) or fix the name; use `a.b`, without the extension. |
+| `the Lua code is null` | The file or asset given to `DoString` was not found. |
+| `[string "chunk"]:3:` in front of a message | Line 3 of a chunk without a name. Pass one, `DoString(code, "@game/main.lua")`, to see the file. |
+| `try to dispose a LuaEnv with C# callback!` | Release the delegates first ([details](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)). |
+| `this lua env had disposed!` | Something used the env, or a table, function or delegate from it, after `Dispose`: dispose the env last. |
+| `this LuaEnv belongs to thread 1 but is used from thread 7` | Call Lua from one thread ([details](#how-do-i-diagnose-crashes-when-multiple-threads-use-xlua)). Release players do not check this. |
+
+Some mistakes give no error. A C# method with one overload converts its arguments: a string that is no number, or nil, becomes 0 for an `int`, and a value of another kind becomes null for a class or delegate. An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
+
 ## How do I use an xLua distribution package?
 
 Extract the distribution zip into your Unity project directory. For this fork, also follow the repository README and native plugin compatibility instructions in [build/README.md](../../../build/README.md); this repository ships no prebuilt native plugins, so build or download one for your runtime and platform.
@@ -95,7 +121,7 @@ The historical UWP instructions require the **Universal Windows Platform develop
 
 ## How do I fix "please install the Tools"?
 
-Place the `Tools` directory alongside `Assets`, at the Unity project root. The original English translation incorrectly said not to do this. The distribution and repository include `Tools`.
+Hotfix injection needs `Tools/XLuaHotfixInject.exe` in a `Tools` directory next to `Assets`, at the Unity project root. The repository and the UPM package do not contain the program: extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
 
 ## How do I fix "This delegate/interface must add to CSharpCallLua: XXX"?
 
@@ -107,10 +133,10 @@ In the editor without generated bindings, xLua emits the bridges for `CSharpCall
 
 The project uses the minimal preset (`XLUA_PRESET_MINIMAL`), which turns off xLua's reflection fallback (`XLUA_NO_REFLECTION`), and Lua used a member of a C# type that the source generator did not bind. Mark the type `[LuaCallCSharp]`, or add `[assembly: XLua.LuaCallCSharp(typeof(T))]` for a type you cannot change; **XLua > Migrate Configuration to Attributes** converts old configuration lists. If the type is configured, check with **XLua > Validate Setup** that the generator ran for its assembly. To keep reflection in the preset, define `XLUA_REFLECTION`. See [MIGRATING.md](../../../docs/MIGRATING.md#reflection-off-in-the-minimal-preset).
 
-The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToString()`, `obj:GetType()`, `obj:Equals(x)` and `typeof(CS.T).Name` raise this error, with a hint. `tostring()` needs no bindings: `tostring(obj)` gives `obj.ToString()` followed by `: ` and the hash code, and `tostring(typeof(CS.T))` the type's name in the same form. To call their members, bind them once in a player assembly:
+The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToString()`, `obj:GetType()`, `obj:Equals(x)` and `typeof(CS.T).Name` raise this error, with a hint. `tostring()` needs no bindings: `tostring(obj)` gives `obj.ToString()` followed by `: ` and the hash code, and `tostring(typeof(CS.T))` the type's name in the same form. To call their members, bind them once in a player assembly, with `MemberInfo`, which declares `Name`:
 
 ```csharp
-[assembly: XLua.LuaCallCSharp(typeof(object), typeof(System.Type))]
+[assembly: XLua.LuaCallCSharp(typeof(object), typeof(System.Type), typeof(System.Reflection.MemberInfo))]
 ```
 
 `[ReflectionUse]` does not help here: in the minimal preset it only writes `link.xml` entries and does not open reflection for its type. The only way back to the reflection fallback is `XLUA_REFLECTION`, for the whole project.
@@ -186,10 +212,17 @@ The minimal preset has no reflection fallback: there `ReflectionUse` only preser
 Methods constrained to a supported base class can be called as illustrated in [Example 9](../Examples/09_GenericMethod/). For unconstrained methods, a non-generic C# wrapper is often simplest. Wrap static methods with another static method, or use an extension method for instance methods:
 
 ```csharp
-// C#
-public static Button GetButton(this GameObject go)
+using UnityEngine;
+using UnityEngine.UI;
+using XLua;
+
+[LuaCallCSharp]   // Lua sees extension methods only of configured classes
+public static class GameObjectExtensions
 {
-    return go.GetComponent<Button>();
+    public static Button GetButton(this GameObject go)
+    {
+        return go.GetComponent<Button>();
+    }
 }
 ```
 

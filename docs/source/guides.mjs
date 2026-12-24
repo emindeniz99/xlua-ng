@@ -6,6 +6,7 @@ export const groups = [
     label: 'Getting started',
     guides: [
       { slug: 'introduction', title: 'Introduction', source: 'README.md' },
+      { slug: 'quickstart-zh', title: '中文快速入门', source: 'docs/QUICKSTART_ZH.md' },
       { slug: 'examples', title: 'Examples', source: 'docs/EXAMPLES.md' },
       { slug: 'contributing', title: 'Contributing', source: 'CONTRIBUTING.md' },
       { slug: 'migrating', title: 'Migrating from xLua', source: 'docs/MIGRATING.md' },

@@ -1176,6 +1176,9 @@ LUA_API int xlua_memory_snapshot(lua_State *L, int max_objects, void **out, int 
 	lua_Hook hook;
 	int hook_mask, hook_count, gc_running, top, status;
 #if LUA_VERSION_NUM >= 503
+	int hook_left;
+#endif
+#if LUA_VERSION_NUM >= 503
 	xlua_core_entry entry;
 #endif
 	size_t nodes, edges, total;
@@ -1195,6 +1198,9 @@ LUA_API int xlua_memory_snapshot(lua_State *L, int max_objects, void **out, int 
 	hook = lua_gethook(L);
 	hook_mask = lua_gethookmask(L);
 	hook_count = lua_gethookcount(L);
+#if LUA_VERSION_NUM >= 503
+	hook_left = L->hookcount;
+#endif
 	if (hook != NULL) lua_sethook(L, NULL, 0, 0);
 	gc_running = lua_gc(L, LUA_GCISRUNNING, 0);
 	if (gc_running > 0)
@@ -1222,7 +1228,18 @@ LUA_API int xlua_memory_snapshot(lua_State *L, int max_objects, void **out, int 
 	lua_settop(L, top); /* drops the error object, if any */
 
 	if (gc_running > 0) lua_gc(L, LUA_GCRESTART, 0);
-	if (hook != NULL) lua_sethook(L, hook, hook_mask, hook_count);
+	if (hook != NULL)
+	{
+		lua_sethook(L, hook, hook_mask, hook_count);
+#if LUA_VERSION_NUM >= 503
+		/* lua_sethook starts a full count slice. Without this a script that has
+		 * a snapshot taken more often than once per slice never reaches its
+		 * count hook: the instruction limit and the time limit of the state
+		 * would not stop it, and the instructions of each cut slice would be
+		 * lost from the count. */
+		if ((hook_mask & LUA_MASKCOUNT) && hook_left > 0 && hook_left <= hook_count) L->hookcount = hook_left;
+#endif
+	}
 
 	if (status != 0 || c.oom)
 	{

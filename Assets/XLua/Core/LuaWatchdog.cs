@@ -32,6 +32,9 @@ namespace XLua
         static long[] limits = new long[4];
         static int count;
         static Thread thread;
+        // How long the thread stays without a state to watch, in milliseconds: long
+        // enough that a host which makes one LuaScript per call starts no thread per call.
+        const int IdleExit = 1000;
 
         /// <summary>
         /// Tests: the WebGL fallback on any platform, where the instruction hook
@@ -114,7 +117,15 @@ namespace XLua
                 {
                     if (count == 0)
                     {
-                        Monitor.Wait(gate);
+                        // Nothing to watch: wait for the next state, but not for ever. A
+                        // thread that never ends keeps its assembly loaded, and a CoreCLR
+                        // editor (Unity 7) then cannot unload the old code on a reload.
+                        // Add starts a new thread when it finds none.
+                        if (!Monitor.Wait(gate, IdleExit) && count == 0)
+                        {
+                            thread = null;
+                            return;
+                        }
                         continue;
                     }
                     long shortest = long.MaxValue;

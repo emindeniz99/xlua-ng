@@ -6,7 +6,12 @@ re-checked. It is a list of findings, not a roadmap; planned work goes in
 [ROADMAP.md](ROADMAP.md).
 
 - Base: xLua-NG contains every upstream commit up to 59bf426 (Tencent/xLua
-  master, 2025-11-21, #1208).
+  master, 2025-11-21, #1208). That was still upstream's newest commit on
+  2026-12-24.
+- Upstream's newest release is
+  [2.1.16_android_16kb](https://github.com/Tencent/xLua/releases) (2025-09-11),
+  for Android's 16 KB pages. xLua-NG contains the same change (#1200 below), so
+  this is no difference between the two.
 - Scope of the 2026-10-16 pass: open upstream issues back to 2019 (those that
   look like real bugs), closed issues since 2022, open and unmerged closed
   pull requests since 2021, and the 149 forks pushed since 2023-06 (compared

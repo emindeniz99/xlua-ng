@@ -11,9 +11,11 @@ more than a year. None of these projects is bundled with xLua-NG or endorsed
 by it. The integration notes come from this repository's
 [research notes](research/README.md) and guides and from each project's own
 documentation, not from a test of every combination. The preset names
-(`legacy`, `minimal`, `core`) refer to the [preset design](design/presets.md),
-which is not implemented yet. The last section lists the projects that the
-research reviewed, which is a different list from the tools recommended here.
+(`legacy`, `minimal`, `core`) are those of
+[MIGRATING.md](MIGRATING.md#presets) and the
+[preset design](design/presets.md); `legacy` is the default. The last section
+lists the projects that the research reviewed, which is a different list from
+the tools recommended here.
 
 ## Editors, type checking and debugging
 
@@ -45,8 +47,11 @@ research reviewed, which is a different list from the tools recommended here.
   generated `.luarc.json` is one of the config files it searches for. This
   combination has not been tested here.
 - **Integration:** EmmyLua's debugger needs the full `debug` library, and its
-  attach mode needs the process to export the Lua API, which `legacy`
-  does. The planned `core` preset has neither. See the debugger note in
+  attach mode needs the process to export the Lua API. `legacy` has both.
+  `minimal` has the full `debug` library in the Editor and in Development
+  Builds only (`traceback` and `getinfo` in release players), and its Android
+  and Linux libraries export only the functions that xLua's C# imports. `core`
+  has no `debug` library. See the debugger note in
   [bridge-audit.md](research/bridge-audit.md) and the exported-symbols row in
   [presets.md](design/presets.md).
 
@@ -62,8 +67,9 @@ research reviewed, which is a different list from the tools recommended here.
 - **Integration:** the debugger depends on LuaSocket. xLua-NG compiles
   LuaSocket in as `socket` on every platform except Switch and WebGL (see
   [Security](../Assets/XLua/Doc/Security.md)); `-DXLUA_LUASOCKET=OFF` builds
-  a native library without it, and the planned `minimal` and `core` presets
-  drop it outside development builds.
+  a native library without it. The native libraries of the `minimal` and
+  `core` presets do not contain it. For `minimal`,
+  `XLUA_PRESET=minimal XLUA_LUASOCKET=ON` builds one that does.
 - **Activity:** last pushed 2024-03-11. It supports Lua up to 5.4, not 5.5.
 
 ### ZeroBrane Studio and MobDebug
@@ -78,7 +84,8 @@ research reviewed, which is a different list from the tools recommended here.
   ZeroBrane Studio could attach to a running game
   ([Native Lua extensions](../Assets/XLua/Doc/Add_Remove_Lua_Lib.md)).
 - **Integration:** `require('mobdebug').start()` in the script needs
-  `socket` (LuaSocket) and the `debug` library. Both are present in `legacy`.
+  `socket` (LuaSocket) and the `debug` library. Both are present in `legacy`;
+  the `minimal` and `core` native libraries have no LuaSocket.
   Set the loader's `filepath` to a real path so breakpoints map to files; see
   [the FAQ](../Assets/XLua/Doc/Faq_EN.md#how-should-customloader-set-filepath-for-debugging).
 - **Activity:** MobDebug was last pushed 2023-10-17. It is a small, stable
@@ -185,7 +192,8 @@ them in each tool's configuration, or every script reports undefined globals.
 - **Fit:** measures which lines of your scripts the tests run, under the same
   standalone interpreter as busted.
 - **Integration:** the script has to load the `luacov` module, and it relies
-  on the `debug` library, which the planned `core` preset does not include.
+  on the `debug` library, which the `core` preset does not include and the
+  `minimal` preset cuts to `traceback` and `getinfo` in release players.
 
 ## Data and serialization
 
@@ -206,10 +214,10 @@ records why the bundled `tdr` library was removed.
   [focus-creative-games.md](research/focus-creative-games.md)): `lua-lua`
   writes Lua tables with EmmyLua annotations and needs no C# bridge, and
   `lua-bin` reads binary data through a C# `ByteBuf` class by way of `CS.*`.
-- **Integration:** `lua-bin` makes many Lua to C# calls, so generate xLua
-  wrappers for the `ByteBuf` types. The upstream `lua-bin` example still uses
-  the old `Bright.Serialization` namespace. Prefer `lua-lua` when you want
-  the smallest bridge surface.
+- **Integration:** `lua-bin` makes many Lua to C# calls, so configure the
+  `ByteBuf` types with `[LuaCallCSharp]`, which gives them generated bindings.
+  The upstream `lua-bin` example still uses the old `Bright.Serialization`
+  namespace. Prefer `lua-lua` when you want the smallest bridge surface.
 
 ### lua-protobuf
 
@@ -370,8 +378,9 @@ code need the native-extension steps described under
   is redundant for code inside a hot-update assembly. HybridCLR replaces
   `libil2cpp`, which xLua-NG itself avoids (see the design rules in
   [AGENTS.md](../AGENTS.md)), and at the time of the research it rejected
-  Unity 6000.6, which xLua-NG supports. Check its supported-version page
-  before you pick an editor version.
+  Unity 6000.6, which xLua-NG supports. Its README, read again on 2026-12-24,
+  lists 2019.4 to 2023.2 and the 6000.x LTS versions. Check it before you
+  pick an editor version.
 
 ### obfuz
 
@@ -381,34 +390,39 @@ code need the native-extension steps described under
   runs after the build's script compilation and supports HybridCLR through
   `obfuz4hybridclr`.
 - **Fit:** protects game code against decompilation.
-- **Integration:** it breaks xLua unchanged. xLua keys its metatables on
-  `Type.FullName`, which obfuz renames. Its xLua guide has you patch about ten
-  `Type.FullName` call sites to use `ObfuscationTypeMapper`, and register the
-  types you expose to Lua before creating a `LuaEnv`. Lua hotfix names such as
-  `xlua.hotfix(CS.T, 'Method', ...)` also break unless the target carries
-  `[ObfuzIgnore]`. xlua-ng injects hotfixes before obfuz runs, which is the
-  required order. Details and the planned adapter are in
+- **Integration:** it breaks upstream xLua unchanged, which keys its
+  metatables on `Type.FullName`. obfuz's own xLua guide patches about ten of
+  those call sites. xLua-NG looks configured types up by their original names
+  instead, and **XLua > Obfuscation > Write obfuz Rule File** writes the rules
+  for the names that must stay; add that file to obfuz's settings once. It
+  injects hotfixes before obfuz runs, which is the required order. Written for
+  obfuz 4.0.0 and tested outside Unity only: no Unity build with obfuz has run
+  yet. Which names must stay is in
+  [MIGRATING.md](MIGRATING.md#obfuscation-name-table-and-obfuz), details are in
   [obfuscators.md](research/obfuscators.md) and
   [focus-creative-games.md](research/focus-creative-games.md).
 
 ## Profiling and memory
 
-The research in [lua-memory.md](research/lua-memory.md) found no ready-made
-tool that maps Lua userdata to the C# objects a bridge keeps alive. The tools
-below show the Lua side only. xLua-NG's own checkers
-(`build/memory_leak_checker.c` and `General/LuaMemoryLeakChecker`) have gaps
-that the same note lists; the
-[Performance analysis](../Assets/XLua/Doc/Performance_Analysis.md) guide covers
-the built-in profiler.
+xLua-NG has its own memory snapshots: `LuaEnv.TakeMemorySnapshot()` and the
+window **XLua > Lua Memory** show what Lua holds, the C# objects included, and
+what changed between two snapshots. The Editor and Development Builds have
+them, but a snapshot also needs a native library built with
+`XLUA_MEMORY_SNAPSHOT`, which the Android libraries leave out by default. The
+[Performance analysis](../Assets/XLua/Doc/Performance_Analysis.md) guide
+covers them and the built-in profiler. The research in
+[lua-memory.md](research/lua-memory.md) (2026-10-17) found no ready-made tool
+that maps Lua userdata to the C# objects a bridge keeps alive. The older leak
+checker from upstream (`General/LuaMemoryLeakChecker`) has gaps that the same
+note lists.
 
 ### lua-snapshot
 
 - **Link:** <https://github.com/cloudwu/lua-snapshot>
 - **Licence:** MIT
 - **What it is:** a C library that snapshots a Lua state to find memory leaks.
-- **Fit:** the research picks its reachability walk as the algorithm to port
-  for a future built-in snapshot. Its source is about 430 lines of C and uses
-  only the public Lua API.
+- **Fit:** xLua-NG's built-in snapshot uses its reachability walk. Its source
+  is about 430 lines of C and uses only the public Lua API.
 - **Integration:** the notes confirm Lua 5.1 to 5.4; 5.5 and LuaJIT are
   plausible but were not compiled.
 - **Activity:** last pushed 2024-08-05.
@@ -440,6 +454,7 @@ the built-in profiler.
 
 Open an issue or a pull request. A project needs a verified link and licence,
 and a sentence on how it fits xLua-NG.
+
 ## Projects we studied
 
 These are the projects that xLua-NG's [research notes](research/README.md)
@@ -458,10 +473,10 @@ claim.
 | [InjectFix](https://github.com/Tencent/InjectFix) | Compared in the hotfix table: Cecil entry checks that redirect to its own IL VM; the note records broken async and failures in 2022.3 player builds. | [hotfix.md](research/hotfix.md) |
 | [Luau](https://github.com/luau-lang/luau), with [NuLua](https://github.com/nuskey8/NuLua), [luau-dotnet](https://github.com/nuskey8/luau-dotnet) and [Luau-Unity](https://github.com/Quantum-Lion-Labs/Luau-Unity) | Verdict: not recommended as another Lua version under the full bridge (an estimated 4 to 8 weeks, and native size roughly doubles); plausible later as an opt-in backend of the core preset. Ideas to copy into the Lua 5.4/5.5 build: a step budget for pattern matching, a time limit, Luau's sandbox shape, a `buffer` library. None of the three C# and Unity bindings has an xLua-scale bridge, hotfix or a mature mobile story. | [luau.md](research/luau.md) |
 | [tolua#](https://github.com/topameng/tolua) and [SLua](https://github.com/pangweiwei/slua) | Both generate static wrappers from Editor menus. tolua registers types by runtime `Type.Name`, so renaming breaks it. No leak tooling was found for either. zlua offers migration adaptors for xLua, tolua and SLua. | [binding-generation.md](research/binding-generation.md), [obfuscators.md](research/obfuscators.md) |
-| [MoonSharp](https://github.com/moonsharp-devs/moonsharp) and [Lua-CSharp](https://github.com/nuskey8/Lua-CSharp) | Pure-C# Lua interpreters. MoonSharp uses reflection descriptors plus a "hardwire" generator for AOT; Lua-CSharp uses a source generator with `partial` classes and no reflection fallback. xLua-NG decided on non-partial per-assembly classes with an opt-in reflection fallback. | [binding-generation.md](research/binding-generation.md) |
-| [lua-snapshot](https://github.com/cloudwu/lua-snapshot), [Miku-LuaProfiler](https://github.com/leinlin/Miku-LuaProfiler) and [LuaMemorySnapshotDump](https://github.com/yaukeywang/LuaMemorySnapshotDump) | Port lua-snapshot's reachability walk; learn the workflow of Miku-LuaProfiler and the output format of LuaMemorySnapshotDump; build the C# cross-reference layer ourselves. | [lua-memory.md](research/lua-memory.md) |
-| [obfuz](https://github.com/focus-creative-games/obfuz), [Beebyte](https://assetstore.unity.com/packages/tools/utilities/obfuscator-48919), [GuardingPear Obfuscator](https://docs.guardingpearsoftware.com/manual/Obfuscator/Attributes.html), [ConfuserEx2](https://github.com/mkaring/ConfuserEx) and [Obfuscar](https://github.com/obfuscar/obfuscar) | Mapped where xLua breaks under renaming and sorted tools into recommended support tiers. obfuz would get a runtime mapper and a generated rule file; the others would get emitted `ObfuscationAttribute` plus exclusion guides. Running Beebyte after injection failed in [xLua#1122](https://github.com/Tencent/xLua/issues/1122), open when the note was written. | [obfuscators.md](research/obfuscators.md), [focus-creative-games.md](research/focus-creative-games.md) |
+| [MoonSharp](https://github.com/moonsharp-devs/moonsharp) and [Lua-CSharp](https://github.com/nuskey8/Lua-CSharp) | Pure-C# Lua interpreters. MoonSharp uses reflection descriptors plus a "hardwire" generator for AOT; Lua-CSharp uses a source generator with `partial` classes and no reflection fallback. xLua-NG's generator writes non-partial per-assembly classes; the reflection fallback is on by default and opt-in in the `minimal` preset. | [binding-generation.md](research/binding-generation.md) |
+| [lua-snapshot](https://github.com/cloudwu/lua-snapshot), [Miku-LuaProfiler](https://github.com/leinlin/Miku-LuaProfiler) and [LuaMemorySnapshotDump](https://github.com/yaukeywang/LuaMemorySnapshotDump) | Ported lua-snapshot's reachability walk and built the C# cross-reference layer ourselves (`LuaEnv.TakeMemorySnapshot()`). Learn from the workflow of Miku-LuaProfiler and the output format of LuaMemorySnapshotDump. | [lua-memory.md](research/lua-memory.md) |
+| [obfuz](https://github.com/focus-creative-games/obfuz), [Beebyte](https://assetstore.unity.com/packages/tools/utilities/obfuscator-48919), [GuardingPear Obfuscator](https://docs.guardingpearsoftware.com/manual/Obfuscator/Attributes.html), [ConfuserEx2](https://github.com/mkaring/ConfuserEx) and [Obfuscar](https://github.com/obfuscar/obfuscar) | Mapped where xLua breaks under renaming and sorted tools into recommended support tiers. Done: a name table in the generated bindings, a generated obfuz rule file, and `ObfuscationAttribute` on the injected hotfix members for the others. Not run in a Unity build yet. Running Beebyte after injection failed in [xLua#1122](https://github.com/Tencent/xLua/issues/1122), open when the note was written. | [obfuscators.md](research/obfuscators.md), [focus-creative-games.md](research/focus-creative-games.md) |
 | [sproto](https://github.com/cloudwu/sproto) | Listed as a lightweight schema-based alternative to the removed TDR wrapper. | [tdr.md](research/tdr.md) |
-| [MessagePack-CSharp](https://github.com/MessagePack-CSharp/MessagePack-CSharp) and [MemoryPack](https://github.com/Cysharp/MemoryPack) | Evidence that Roslyn incremental source generators work in Unity: both ship them and require Unity 2022.3.12f1 or later. xLua-NG's generator mode targets 2021.3 and later after its own compatibility spike. | [binding-generation.md](research/binding-generation.md), [SOURCEGEN_SPIKE.md](../build/SOURCEGEN_SPIKE.md) |
-| [VContainer](https://github.com/hadashiA/VContainer) | A dependency injection framework for Unity that replaced IL weaving with a source generator, with reflection as the fallback for cases the generator does not cover. The same model as xLua-NG's planned per-member reflection fallback. | [binding-generation.md](research/binding-generation.md) |
+| [MessagePack-CSharp](https://github.com/MessagePack-CSharp/MessagePack-CSharp) and [MemoryPack](https://github.com/Cysharp/MemoryPack) | Evidence that Roslyn incremental source generators work in Unity: both ship them and require Unity 2022.3.12f1 or later. xLua-NG's generator runs in Unity 2021.3 on macOS, and from 2022.3 on Windows and Linux. | [binding-generation.md](research/binding-generation.md), [SOURCEGEN_SPIKE.md](../build/SOURCEGEN_SPIKE.md) |
+| [VContainer](https://github.com/hadashiA/VContainer) | A dependency injection framework for Unity that replaced IL weaving with a source generator, with reflection as the fallback for cases the generator does not cover. xLua-NG does the same for members its generator leaves out, unless reflection is off. | [binding-generation.md](research/binding-generation.md) |
 | Tencent TDR ([tsf4g](https://github.com/tencentyun/tsf4g), the closest public code, which has no licence file) | The `libtdrlua` module was never published, so the `tdr` wrapper was removed from every preset. Replaced by a `string.pack` example and a pointer to lua-protobuf. | [tdr.md](research/tdr.md) |

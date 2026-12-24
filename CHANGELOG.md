@@ -17,36 +17,40 @@ section is also the text of the GitHub release. After the release, open a new
 
 ## 0.0.1-dev (unreleased)
 
-xLua-NG is an independent fork of Tencent/xLua 2.1.15. It keeps the `XLua`
-namespace and the bridge API. This is its first version. The API can still
-change, so read the changelog before each update.
+xLua-NG is an independent fork of Tencent/xLua. It contains every upstream
+commit up to November 2025 (59bf426), so also what upstream released as
+2.1.16. It keeps the `XLua` namespace and the bridge API. This is its first
+version. The API can still change, so read the changelog before each update.
 
 ### New
 
-- **Lua 5.5.1** (upstream has 5.3.5). Lua 5.4.9, 5.3.6 and LuaJIT 2.1 are
-  downloads for the Assets layout. 64-bit integers stay lossless on Lua 5.3
-  and later.
+- **Lua 5.5.1** by default (upstream's default is 5.3.5, with 5.4.1 and LuaJIT
+  as other builds). Lua 5.4.9, 5.3.6 and LuaJIT 2.1 are downloads for the
+  Assets layout. 64-bit integers stay lossless on Lua 5.3 and later.
 - **Bindings without a menu.** A Roslyn source generator writes them each time
   Unity compiles your scripts. Upstream's **XLua > Generate Code** is gone.
 - **Configuration with attributes**, on a type or, for types you do not own,
   at assembly level: `[assembly: LuaCallCSharp(typeof(Transform))]`.
 - **A UPM package** with the native plugins, the generator, the guides and two
   samples. xLua compiles into its own assemblies, so your asmdefs can use it.
-- **Presets.** The default behaves like upstream. The define
-  `XLUA_PRESET_MINIMAL` leaves out what few projects use and turns on the
-  hardening checks.
+- **Presets.** The default keeps upstream's features; what behaves differently
+  is in MIGRATING.md. The define `XLUA_PRESET_MINIMAL` leaves out parts such
+  as LuaSocket, `io` and the reflection fallback, and locks down what Lua can
+  reach in the bridge. The package has native libraries for it for Android and
+  iOS; elsewhere the default library runs, with LuaSocket and `io` in it.
 - **`LuaScript` (preview)**: runs scripts you do not trust, with memory,
   instruction and time limits. They reach only the C# functions you register.
 - **LuaCATS definitions** of your bound types for lua-language-server, and an
   Editor window that shows what holds Lua memory.
 - **Fixes** for upstream issues, listed in
   [UPSTREAM.md](https://github.com/emindeniz99/xlua-ng/blob/main/UPSTREAM.md),
-  and 17 fixes from Lua's development branch that no Lua release has yet.
+  and 17 fixes from Lua's development branch that are not in Lua 5.5.1, 5.4.9
+  or 5.3.6.
 
 ### Before you move from Tencent/xLua
 
-These ten changes affect most projects. The full list, with the old and the
-new behaviour, is in
+Check these ten changes first. The full list, with the old and the new
+behaviour, is in
 [MIGRATING.md](https://github.com/emindeniz99/xlua-ng/blob/main/docs/MIGRATING.md).
 
 1. **Replace every xLua native plugin.** Upstream's libraries fail the version
@@ -64,16 +68,16 @@ new behaviour, is in
    `XLua.Core`. Scripts without an asmdef need nothing. Code that used xLua's
    `internal` members, or named its assembly as `Assembly-CSharp`, must change.
 6. **A fraction no longer fits a C# integer.** `obj:SetLevel(2.75)` or
-   `obj:SetLevel(7 / 2)` raises "number has no integer representation"; it
-   passed a wrong number before. `3.0` still works. Use `math.floor`, or `//` on
+   `obj:SetLevel(7 / 2)` raises "number has no integer representation"; before,
+   the method got a wrong number. `3.0` still works. Use `math.floor`, or `//` on
    Lua 5.3 and later (LuaJIT does not have it).
 7. **Overloads: the best match wins**, not the first one. `Foo(3)` calls
    `Foo(int)`, and `Foo(6 / 2)` calls `Foo(double)`, because 6 / 2 is a float on
    Lua 5.3 and later. LuaJIT has one number type and calls `Foo(int)` for both.
    Check the overloaded methods you call with numbers.
-8. **nil for a struct or an enum raises an error** (`Vector3 expected, got
-   nil`), and so does a table that sets none of the struct's fields. A mistyped
-   `CS.MyEnum.Name` is nil, so it raises too.
+8. **nil for a struct or an enum raises an error**, and so does a table that
+   sets none of the struct's fields. A mistyped `CS.MyEnum.Name` is nil, so it
+   raises too.
 9. **Sign your scripts again** if you use `SignatureLoader`. Files signed with
    upstream's tools (RSA-1024, SHA-1) are refused. Make a new key with
    `KeyPairsGen`, then use `FilesSignature`.
@@ -89,7 +93,7 @@ memory before.
 | | |
 | --- | --- |
 | Unity on macOS | 2021.3 LTS to 6000.6 |
-| Unity on Windows and Linux | 2022.3 LTS to 6000.6. Unity 2021.3 there has a compiler that is too old for the source generator: scripts run in the Editor, but an IL2CPP build with `[CSharpCallLua]` types fails |
+| Unity on Windows and Linux | 2022.3 LTS to 6000.6, not tested in Unity yet (below). Unity 2021.3 there has a compiler that is too old for the source generator: the Editor binds through reflection, but an IL2CPP build with `[CSharpCallLua]` types fails |
 | Players in the package | Android (arm64-v8a, armeabi-v7a, x86_64, x86), iOS (device and Simulator), macOS (Apple silicon and Intel), Windows (x64, x86, ARM64), Linux (x64), WebGL |
 | Lua in the package | 5.5.1 |
 | Other downloads | Plugins of Lua 5.4.9, 5.3.6 and LuaJIT, with OpenHarmony for 5.3 to 5.5. LuaJIT has no Windows plugin in this release |
@@ -118,14 +122,20 @@ and the [documentation](https://emindeniz99.github.io/xlua-ng/) the guides.
   Windows, x64 on Linux). The Windows x86 library passed the check of its
   exports only.
 - **An iPhone.** The iOS players ran in the iOS Simulator only.
+- **Unity 6.7 LTS and Unity 7.** No editor of either has run xLua. For
+  Unity 7's CoreCLR editor, what plain .NET 10 can show was tested and fixed
+  (code reloads, callbacks, emitted bridges).
 - **Android phones with 16 KB pages.** The emulator with 16 KB pages passed,
   and so did a phone with 4 KB pages.
-- **The changes of December 2026** (more than 40 fixes in the runtime, the
-  source generator and the Lua sources) in any Unity version. The test suites outside
-  Unity pass with them. The Unity editor suite last ran in October 2026, on
-  macOS.
+- **Unity 6.7 LTS**, released on 9 December 2026. No xLua-NG test has run with
+  it.
+- **The changes of December 2026** (more than 100 commits with fixes in the
+  runtime, the source generator, the native library and the Lua sources) in any
+  Unity version. The test suites outside Unity pass with them. The Unity editor
+  suite last ran in October 2026, on macOS.
 - **macOS on an Intel Mac**, and IL2CPP players on macOS.
-- **WebGL with generated bindings**, and a WebGL release build from the
-  package. A Development player from the package ran in Chrome on Unity 6000.6.
+- **WebGL with the source generator's bindings**, and a WebGL release build
+  from the package. A Development player from the package ran in Chrome on
+  Unity 6000.6.
 - **`LuaScript` in the Editor and on desktop from this package.** Its default
   plugins do not contain it; the Android and iOS `core` variants do.

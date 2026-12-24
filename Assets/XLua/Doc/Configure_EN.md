@@ -15,7 +15,7 @@ xLua uses a whitelist to indicate which code is to be generated, and the whiteli
 
 ~~~csharp
 [LuaCallCSharp]
-public class A
+public class Enemy
 {
 
 }
@@ -112,11 +112,11 @@ The tagging method is relatively simple, and the corresponding member can be add
 
 For a type you cannot tag, name the member at assembly level. A method also lists its parameter types, so that one overload can be excluded; listing none means the overload without parameters. The by-name form takes `Type.ToString()` names, for members that do not exist on every build target or in every Unity version: a name that matches nothing is only info `XLSG003` in that form.
 
-For example, the following adds a property of GameObject and a method of FileInfo to the blacklist:
+For example, the following keeps a method of Application and one of File from Lua, and a property that only the Editor has:
 
 ~~~csharp
-[assembly: BlackList(typeof(UnityEngine.GameObject), "networkView")]
-[assembly: BlackList(typeof(System.IO.FileInfo), "GetAccessControl", typeof(System.Security.AccessControl.AccessControlSections))]
+[assembly: BlackList(typeof(UnityEngine.Application), "Quit")]
+[assembly: BlackList(typeof(System.IO.File), "Delete", typeof(string))]
 // by name:
 [assembly: BlackList("UnityEngine.MonoBehaviour", "runInEditMode")]
 ~~~
