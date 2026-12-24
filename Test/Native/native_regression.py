@@ -924,6 +924,11 @@ return setters, A, indexfuncs
     for index, name in [(-2, b"collected"), (7, b"alive")]:
         C.cast(push_userdata(state, 4), C.POINTER(C.c_int))[0] = index
         lib.lua_setglobal(state, name)
+    # The error has the line of the first Lua function; called by C alone there is none.
+    push_results(state, "return on_none, {}, 'nope', 1", 4)
+    assert lib.lua_pcall(state, 3, 0, 0) == LUA_ERRRUN
+    assert lib.lua_tolstring(state, -1, None) == b"cannot set nope, no such field"
+    lib.lua_settop(state, -2)
     run(state, """
 local function raises(text, f, ...)
     local ok, err = pcall(f, ...)
