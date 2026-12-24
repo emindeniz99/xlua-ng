@@ -75,6 +75,10 @@ other:
   FAIL at the end, and **Copy the result** copies the same text. LuaJIT has no
   limits and no LuaScript, so 6 checks say NOT RUN there.
 
+`PASS Vector maths (42 of 42 in xlua.c)` says that xLua calculates with Unity's
+vectors without a call into C#. With fewer, the line names what C# does instead: the
+results are right, but these operations are several times slower on that phone.
+
 A check that ends the app counts as FAIL: the app starts again, leaves that
 check out and runs the others.
 

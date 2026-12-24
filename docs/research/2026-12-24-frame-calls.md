@@ -84,8 +84,37 @@ about as exact as its alignment allows.
   C# and `xlua.c` calculate nine samples. If one bit differs, C# keeps the
   operation. This would catch another formula in another version of Unity. Nine
   samples cannot prove equality; the run above is the stronger evidence.
-- Not compared on ARM64 with Unity's code [U]. If IL2CPP's C# is fused there, the
-  samples should show it, and the operation is then only as slow as before.
+- **On ARM64 `Maths.cs` gives the same bits** [C]: IL2CPP code of 6000.0.85f1 under
+  qemu, and `xlua.c` takes every operation. The next section says why Android's C# is
+  not fused.
+- **The samples do not find every fused operation** [C]. With C# compiled with
+  `-ffp-contract=fast`, which Unity does not do, they turn 13 entries away, but
+  `Vector3.Cross`, `Vector2.Distance`, `Vector2`'s `magnitude` and `sqrMagnitude`,
+  and `Quaternion`'s `*` and `==` pass all nine and then differ from C# in the
+  last bits for other numbers. More samples would be needed for a project that sets
+  that flag, or `-ffast-math`, itself.
+
+## Is Unity's C# fused on phones?
+
+Not on Android [C]:
+
+- The il2cpp of 2021.3.45f2, 2022.3.62f3 and 6000.0.85f1 passes no `-ffp-contract`
+  and no `-ffast-math` for Android ARM64. Seen with `il2cpp --compile-cpp
+  --platform=Android --architecture=ARM64` and a stand-in for the NDK that writes
+  down its arguments. So the default of the NDK's Clang holds.
+- Clang 9 (NDK r21e) and 12 (r23b) fuse nothing by default, as for Unity 2021.3
+  and 2022.3. Clang 18 (r27c, Unity 6000.0) has `on`: it fuses within one expression.
+- il2cpp writes `il2cpp_codegen_add(il2cpp_codegen_multiply(a, b), c)`. The
+  multiplication is in a function of its own, so `on` finds nothing. Fused
+  instructions in `UnityEngine.CoreModule.cpp` of 6000.0 for ARM64, Ubuntu's
+  Clang 18: 0 without a flag, 0 with `on`, 0 with `off`, 156 with `fast`. The NDK's
+  Clang 18: 0 without a flag, 150 with `fast`.
+
+iOS is open [U]. il2cpp does not build for it on Linux. No assembly of its build
+tools but `Bee.Toolchain.GNU.dll` names the setting, so there is probably no flag
+either, and `on` would find nothing there too. The phone test says it: its check
+`Vector maths` counts the operations that `xlua.c` took, 42 of 42 as IL2CPP code on
+x64 and ARM64, and 29 of 42 with C# compiled with `fast` [C].
 
 ## What cannot be halved without new rules
 

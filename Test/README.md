@@ -1444,7 +1444,7 @@ Unity's stripping and incremental collector, but without the engine
 PHONE_SCRIPTS=$PWD/Test python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA \
     --unity-version 6000.0.85f1 --plugin BUILD/libxlua.so --output DIR --stripping High --incremental 3 \
     --define XLUA_STRICT_ARGUMENTS --define XLUA_LUASCRIPT --main Test/Native/PhoneCheck/PhoneIl2cpp.cs \
-    --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
+    --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames Maths; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
 ```
 
 The Editor code compiles against a real Editor's assemblies, with its own compiler and without a licence, in about 15 seconds.
