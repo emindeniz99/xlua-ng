@@ -1,7 +1,5 @@
 # Source Code Signatures
 
-This page translates the historical upstream xLua signature instructions.
-
 ## Purpose
 
 Source code signatures can help prevent files from being tampered with by an attacker during transfer.
