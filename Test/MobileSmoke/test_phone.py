@@ -503,7 +503,7 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(2, text.count("have no LuaJIT"), text)
         for p in ["ios", "android"]:
             assets = self.work / p / "Assets"
-            for name in ["PhoneTest.cs", "PhoneChecks.cs", "PhoneApi.cs", "PhoneBench.cs", "PhoneFrames.cs", "World.cs",
+            for name in ["PhoneTest.cs", "PhoneChecks.cs", "PhoneApi.cs", "PhoneBench.cs", "PhoneFrames.cs", "PhoneMaths.cs", "World.cs",
                          "Resources/phone-normal.txt", "Resources/phone-careful.txt", "Resources/phone-games.txt", "Editor/SmokeBuild.cs",
                          "XLua/Src/Analyzers/XLua.SourceGenerator.dll", "XLua/Core/LuaScript.cs"]:
                 self.assertTrue((assets / name).is_file(), name)

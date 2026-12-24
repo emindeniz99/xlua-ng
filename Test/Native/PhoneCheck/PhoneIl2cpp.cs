@@ -10,7 +10,9 @@ public static class Game
     public static void Run()
     {
         int failed = 0;
-        foreach (var check in PhoneChecks.All())
+        var checks = PhoneChecks.All();
+        checks.Add(new PhoneCheck("Vector maths", PhoneMaths.Run));
+        foreach (var check in checks)
         {
             try
             {
