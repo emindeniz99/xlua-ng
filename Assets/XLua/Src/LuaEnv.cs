@@ -359,7 +359,10 @@ namespace XLua
                 LuaAPI.lua_rawset(rawL, LuaIndexes.LUA_REGISTRYINDEX);
 
 #if !XLUA_GENERAL && (!UNITY_WSA || UNITY_EDITOR)
-                translator.Alias(typeof(Type), "System.MonoType");
+                // The class of a Type object: System.MonoType on Unity's Mono and IL2CPP. CoreCLR has no such
+                // type; its class is System.RuntimeType.
+                translator.Alias(typeof(Type), translator.FindType("System.MonoType") != null ? "System.MonoType"
+                    : typeof(Type).GetType().FullName);
 #endif
 
                 if (0 != LuaAPI.xlua_getglobal(rawL, "_G"))

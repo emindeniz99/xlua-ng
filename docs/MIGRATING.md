@@ -7,7 +7,8 @@ how existing code behaves. Every behaviour change is added here when it lands.
 
 ## Runtime defaults
 
-- **Lua version:** the default is Lua 5.5.1. Upstream ships Lua 5.3.5.
+- **Lua version:** the default is Lua 5.5.1. Upstream's
+  default is Lua 5.3.5; it also builds 5.4.1 and LuaJIT.
   Lua 5.4.9, 5.3.6 and LuaJIT 2.1 remain available; see
   [build/README.md](../build/README.md). Lua 5.4 and 5.5 change some
   language rules compared with 5.3, so read the Lua manuals' "Incompatibilities
@@ -106,6 +107,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | A Lua table converted to a packable `[GCOptimize]` struct through `LuaTable.Cast<T>`, `LuaFunction.Cast<T>`, `ObjectTranslator.GetObject`, or as an element of an array, `List<T>` or `Dictionary<K, V>` or a field of a class filled from a table, with generated bindings | Filled the struct's public fields by reflection, so its `[AdditionalProperties]` properties stayed at their defaults, while a parameter of a generated wrapper and `LuaTable.Get<T>` used the generated reader and set them | Every path uses the generated reader, in every preset (owner decision of 2026-10-28), so the properties are set everywhere, as for a parameter. Without generated bindings (no source generator, or before it ran) the fields are still filled by reflection | `fix(runtime): read packable GCOptimize structs through the generated reader everywhere` |
 | LuaJIT: an `xlua.sethook` profiler function (`perf.profiler` included) that raises an error at the return of a C# function | The profiler's hook was turned off while the function ran and not set again after its error, so the profiler saw no further event until `xlua.sethook` was called again | The hook is set again before the error goes on, so the profiler keeps working, as on Lua 5.3 to 5.5, where it always did. The error reaches the caller with the same value; a message handler (`xpcall`, LuaEnv's traceback) now runs where the error goes on, at the C# function's return, so the traceback no longer shows the profiler function's own frames | `fix(native): keep the LuaJIT profiler hook after the profiler function raises` |
 | LuaJIT: a chunk that has a `#` at the start of a line (since 2026-12-23, LuaJIT b82d612f) | The first line was skipped when it started with `#`, whatever followed; a `#` that started a later line was a syntax error or the length operator | The first line is skipped only when it starts with `#!`. `# <line>` and `# <line> "<name>"` at the start of any line set the line number and the chunk name that errors, tracebacks and `debug.getinfo` report, so a script can name another file there. Any other `#` on the first line is a syntax error: write such a comment with `--`. Lua 5.3 to 5.5 never skipped the first line of a chunk that xLua loads | `chore(lua): update LuaJIT to v2.1 b82d612f` |
+| The first `new LuaEnv()` on CoreCLR in a Unity build (no `XLUA_GENERAL`; since 2026-12-24) | Throws `ArgumentException: Can not find System.MonoType`, a class that only Mono and IL2CPP have | Works: xLua uses the runtime's own class there. Mono and IL2CPP are unchanged. Tested on .NET 10 with stubs of UnityEngine, not in a Unity player | `fix(runtime): start a LuaEnv on CoreCLR in Unity builds` |
 | Lua 5.4: `LuaDLL.Lua.lua_gc` with operation 10 (`LUA_GCGEN`) or 11 (`LUA_GCINC`), values that `LuaGCOptions` does not name | Lua 5.4's `lua_gc` reads two or three parameters for these operations and got one; the others were whatever the registers or stack held, so the generational major multiplier or the incremental step multiplier and step size were set to undefined values | The parameters C# cannot pass are 0, which Lua 5.4 reads as "leave unchanged"; the mode switch and the first parameter work as before. Found by CodeQL (`cpp/unterminated-variadic-call`, docs/research/codeql-extended.md). Lua 5.3, 5.5 and LuaJIT are unchanged | `fix(native): pass zeros for the lua_gc parameters C# cannot give on Lua 5.4` |
 | A generic method whose type parameters all have a class constraint, called through a reflection wrapper in an IL2CPP player: a type without generated code, a `[ReflectionUse]` type, the members `xlua.private_accessible` adds | Left out of the wrapper (upstream: "il2cpp does not support reflective calls of generic methods"), so the call raised `invalid arguments to T.M` in players while it worked in the Editor and on Mono; an overload set that has such a method could pick another overload in players | Closed over its constraints, as in the Editor and on Mono, in every IL2CPP player. The type arguments are classes, which run on IL2CPP's shared code for reference types; Unity 2021.3.45f2, 2022.3.62f3, 6000.3.21f1 and 6000.6.4f1 kept that code also for a method no C# code calls (Android ARM64 release players). Where a player has no code for an instance, the call raises a catchable `ExecutionEngineException` ("no ahead of time (AOT) code"), as `xlua.get_generic_method` with a value type does in 2021.3 | `fix(runtime): close constrained generic methods in IL2CPP reflection wrappers` |
 | IntKey hotfix ids of the process-wide list (`HotfixDelegateBridge.Set`; xLua's own assembly without generated `HotfixBridges`, `Inline` types) set from several threads, and on iOS read while a patch is installed (`Assets/Plugins/iOS/HotfixFlags.cpp`) | `Set` grew the list without a lock: two threads could each publish a copy without the other's id, or store past the end of a list another thread had just replaced (`IndexOutOfRangeException`). The iOS flags grew with `realloc` while other threads read them, so an injected method could read freed memory, and two writers could corrupt the heap | `Set` takes a lock and sets the iOS flag inside it; the iOS flags are written under a lock and published with release and acquire ordering, and an array is never freed while a reader may hold it (`hotfix_check.py` steps 7 and 8, `Test/Native/hotfix_flags_race.py` under ThreadSanitizer) | `fix(hotfix): make the process-wide IntKey list and the iOS flags thread-safe` |
@@ -204,8 +206,10 @@ how existing code behaves. Every behaviour change is added here when it lands.
 
 ## Presets
 
-A preset is a set of the opt-in defines above and of native build options. Two
-exist ([presets.md](design/presets.md)):
+A preset is a set of the opt-in defines above and of native build options
+([presets.md](design/presets.md)). `legacy` and `minimal` are described here; the
+third, `core` (`XLUA_CORE_ONLY`), has only `LuaScript`, without the bridge
+([XLua.Core and LuaScript](#xluacore-and-luascript)):
 
 - **`legacy`** is the default and needs nothing. It behaves as described on this
   page without any opt-in define.
@@ -1347,7 +1351,7 @@ Installing and using the package:
   [assembly: CSharpCallLua(typeof(System.Action<float>))]
   [assembly: GCOptimize(typeof(Game.Pair), OptimizeFlag.PackAsTable)]
   [assembly: ReflectionUse(typeof(Game.Settings))]
-  [assembly: BlackList(typeof(UnityEngine.Light), "shadowAngle")]
+  [assembly: BlackList(typeof(UnityEngine.Application), "Quit")]
   [assembly: BlackList(typeof(System.IO.File), "Open", typeof(string), typeof(System.IO.FileMode))]
   [assembly: BlackList("UnityEngine.MonoBehaviour", "runInEditMode")]  // by name
   [assembly: DoNotGen(typeof(Game.Big), "RarelyUsed")]
