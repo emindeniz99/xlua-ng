@@ -100,6 +100,10 @@ For non-enum complex types with a parameterless constructor, the generator also 
 
 In the [minimal preset](#presets) this generated conversion is the only one: a Lua table passed where C# expects a class or struct (a parameter, `LuaTable.Get<T>`, `LuaTable.Cast<T>`, a delegate's result, the elements of a list) converts only if the type has `GCOptimize`, a class with a public parameterless constructor or a struct. Otherwise the conversion raises `cannot convert a table to T: T has no generated table converter ...`. `LuaCallCSharp` does not write a table conversion. Pass a C# object instead of a table, add `GCOptimize` (`[assembly: XLua.GCOptimize(typeof(T))]` for a type you cannot change), or define `XLUA_REFLECTION`.
 
+A `LuaCallCSharp` struct that could have `GCOptimize` and does not gets warning `XLSG015`: each result of the type is an object that Lua's collector finds in one step, and hundreds of them in a frame make a long one. If Lua rarely gets the struct, silence it with the line `-nowarn:XLSG015` in `Assets/csc.rsp`, or in a `csc.rsp` next to the asmdef.
+
+`UnityEngine.RaycastHit` and `RaycastHit2D` cannot have `GCOptimize`: their fields are not public, and the collider has no setter. For ray hits in a loop, return a struct of your own with what the script needs, such as the point, the normal and the distance.
+
 ### XLua.AdditionalProperties
 
 This is GCOptimize's extended configuration. Sometimes, some structs want to make the field private and access the field through the property. In this case, you need to use this configuration (by default, GCOptimize only packetizes/depacketizes the public field).
