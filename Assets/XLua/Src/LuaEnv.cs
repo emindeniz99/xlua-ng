@@ -358,11 +358,12 @@ namespace XLua
                 }
                 LuaAPI.lua_rawset(rawL, LuaIndexes.LUA_REGISTRYINDEX);
 
-#if !XLUA_GENERAL && (!UNITY_WSA || UNITY_EDITOR)
-                // The class of a Type object: System.MonoType on Unity's Mono and IL2CPP. CoreCLR has no such
-                // type; its class is System.RuntimeType.
-                translator.Alias(typeof(Type), translator.FindType("System.MonoType") != null ? "System.MonoType"
-                    : typeof(Type).GetType().FullName);
+#if !UNITY_WSA || UNITY_EDITOR
+                // Lua sees a Type object as System.Reflection.TypeInfo, which derives from System.Type, and not as
+                // the runtime's own class, whose overrides would hide the other overloads of their methods:
+                // GetField(name) next to GetField(name, flags). That class is System.RuntimeType on CoreCLR and
+                // Mono 6, System.MonoType on older ones.
+                translator.Alias(typeof(System.Reflection.TypeInfo), typeof(Type).GetType());
 #endif
 
                 if (0 != LuaAPI.xlua_getglobal(rawL, "_G"))

@@ -559,6 +559,14 @@ jobs:
           python3 Test/Native/native_regression.py "$plugin"
           python3 Test/Native/run_core.py --bridge --retry-stop-latency --timeout 600 --plugin "$plugin" \
             --output "$RUNNER_TEMP/core-bridge"
+      - name: Run xLua compiled as Unity compiles it, on .NET and Mono (unity_path_check.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/unity_path_check.py --plugin "$plugin" --output "$RUNNER_TEMP/unity-path"
       - name: Compile and run the code samples of the guides (doc_samples.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10
