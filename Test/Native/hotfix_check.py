@@ -486,12 +486,18 @@ def editor_step():
     (base / "Editor/Data/MonoBleedingEdge/bin").mkdir(parents=True)
     mono = Path(shutil.which(a.mono)).resolve()
     shutil.copy2(mono, unity)
+    # A distribution keeps mono/config in /etc, Homebrew beside its bin.
+    places = [mono.parents[1] / "etc", Path(shutil.which(a.mono)).parents[1] / "etc", Path("/etc")]
+    mono_etc = next((d for d in places if (d / "mono/config").is_file()), None)
+    if mono_etc is None:
+        raise SystemExit("no mono/config in " + ", ".join(map(str, places)))
     (base / "Editor/Data/MonoBleedingEdge/bin/mono").symlink_to(mono)
 
     def step():
         env["XLUA_TEST_PACKAGE"] = str(package)
-        # The copy of mono does not find the class library and the configuration by its own path.
-        step_env = dict(env, MONO_PATH=str(a.mono_api or mono.parents[1] / "lib/mono/4.5"), MONO_CFG_DIR="/etc")
+        # The copy of mono does not find the class library and the configuration by its own path. Without the
+        # configuration it does not find its native library either: "DllNotFoundException: System.Native".
+        step_env = dict(env, MONO_PATH=str(a.mono_api or mono.parents[1] / "lib/mono/4.5"), MONO_CFG_DIR=str(mono_etc))
         print("+ the Editor's step", flush=True)
         result = subprocess.run([str(unity), str(exe), str(game), str(staging)], cwd=project, env=step_env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, timeout=600)
