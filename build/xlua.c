@@ -1092,22 +1092,25 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
 /* A member lookup's first question: pushes what the table in upvalue n holds for
  * the name (argument 2), as lua_gettable gives it, and returns 1; or returns 0
  * for nil, or when there is no table. PUC Lua finds a name, a short string, in
- * the table itself: the API takes six calls, about 150 instructions, for it. */
+ * the table itself: the API takes six calls, about 150 instructions, for it.
+ * Lua gives a C function LUA_MINSTACK free slots, so there is room for the one. */
 static int push_member(lua_State *L, int n) {
 #if !defined(USING_LUAJIT)
 	const TValue *members = &running_closure(L)->upvalue[n - 1];
 	const TValue *name = running_value(L, 2);
 	if (name != NULL && ttisshrstring(name) && ttistable(members)) {
 #if LUA_VERSION_NUM >= 505
-		if (!tagisempty(luaH_getshortstr(object_of(Table, members), object_of(TString, name), s2v(running_top(L))))) {
-			api_incr_top(L);
+		if (!tagisempty(luaH_getshortstr(object_of(Table, members), object_of(TString, name), running_free(L)))) {
+			running_top(L)++;
 			return 1;
 		}
 #else
 		const TValue *value = luaH_getshortstr(object_of(Table, members), object_of(TString, name));
 		if (!ttisnil(value)) {
-			setobj2s(L, running_top(L), value);
-			api_incr_top(L);
+			TValue *slot = running_free(L);
+			slot->value_ = value->value_;
+			slot->tt_ = value->tt_;
+			running_top(L)++;
 			return 1;
 		}
 #endif

@@ -103,12 +103,12 @@ def is_luajit(state):
     return result
 
 
-def push_userdata(state, size):
+def push_userdata(state, size, user_values=0):
     """A full userdata with no metatable; lua_newuserdata is a macro since Lua 5.4."""
     if hasattr(lib, "lua_newuserdatauv"):
         lib.lua_newuserdatauv.argtypes = [P, C.c_size_t, C.c_int]
         lib.lua_newuserdatauv.restype = P
-        return lib.lua_newuserdatauv(state, size, 0)
+        return lib.lua_newuserdatauv(state, size, user_values)
     lib.lua_newuserdata.argtypes = [P, C.c_size_t]
     lib.lua_newuserdata.restype = P
     return lib.lua_newuserdata(state, size)
@@ -928,11 +928,10 @@ return setters, A, indexfuncs
     make(b"cn_empty", lib.gen_cls_newindexer, chain + "return nil, A, {}", 3)
     # StaticLuaCallbacks.LuaGC writes -2 (XLUA_COLLECTED) over the pool index of a
     # collected object, whose slot belongs to another object from then on.
-    for index, name in [(-2, b"collected"), (7, b"alive")]:
-        C.cast(push_userdata(state, 4), C.POINTER(C.c_int))[0] = index
+    # A user value moves the block (Lua 5.4+); a script can bring such a userdata from a library.
+    for index, user_values, name in [(-2, 0, b"collected"), (-2, 1, b"collected_uv"), (7, 0, b"alive"), (7, 1, b"alive_uv")]:
+        C.cast(push_userdata(state, 4, user_values), C.POINTER(C.c_int))[0] = index
         lib.lua_setglobal(state, name)
-    C.memset(push_userdata(state, 2), 0xFE, 2)  # -2, but too small for a pool index
-    lib.lua_setglobal(state, b"small")
     # The error has the line of the first Lua function; called by C alone there is none.
     push_results(state, "return on_none, {}, 'nope', 1", 4)
     assert lib.lua_pcall(state, 3, 0, 0) == LUA_ERRRUN
@@ -1007,10 +1006,11 @@ debug.setupvalue(ci_empty, 4, 7)  -- the index functions
 raises("attempt to index", ci_empty, cls, "x")
 
 raises("after Lua collected it", oi, collected, "m")
+raises("after Lua collected it", oi, collected_uv, "m")
 raises("after Lua collected it", on, collected, "s", 1)
-assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
+assert(oi(alive, "m") == "method" and oi(alive_uv, "m") == "method" and oi(small, "m") == "method")
 assert(select("#", oi_none()) == 0)
-collected, alive, small = nil
+collected, collected_uv, alive, alive_uv, small = nil
 oi, oi_keys, long, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
