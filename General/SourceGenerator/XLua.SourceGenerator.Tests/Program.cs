@@ -1007,6 +1007,43 @@ namespace Game
     [CSharpCallLua] public interface IGeneric { T Make<T>(); }
 }";
 
+    // The arguments of a method cross to C# together only when all of them are
+    // numbers or booleans and the method has one signature: every other one needs
+    // the Lua stack before it can read them.
+    public static void ArgumentsTogether()
+    {
+        var run = Harness.Generate("Game", @"
+using XLua;
+namespace Game {
+    [LuaCallCSharp] public class Together {
+        public int Speed { get; set; }
+        public void Move(float x, byte y, bool z) { }
+        public static long Sum(long a, double b) { return 0; }
+    }
+    [LuaCallCSharp] public class Apart {
+        public string Name { get; set; }
+        public void Text(string a, int b) { }
+        public void Out(int a, out int b) { b = 0; }
+        public void Default(int a, int b = 1) { }
+        public void Overloaded(int a) { }
+        public void Overloaded(bool a) { }
+        public void Four(int a, int b, int c, int d) { }
+        public void Params(int a, params int[] b) { }
+        public static void One(int a) { }
+    }
+    [LuaCallCSharp] public struct Value { public int X { get; set; } public void Set(int a) { } }
+}");
+        Assert.Compiles(run);
+        Func<string, string> source = name => run.Result.GeneratedSources.Select(s => s.SourceText.ToString()).Single(s => s.Contains("// Game." + name + "\n") && s.Contains("__Register"));
+        string together = source("Together");
+        Assert.True(together.Contains("GetSelfAndValues(translator, L, 0x3120,"), "a float, a byte and a bool");
+        Assert.True(together.Contains("GetSelfAndValues(translator, L, 0x10,"), "an int property");
+        Assert.True(together.Contains("GetValues(L, 0x210,"), "a long and a double of a static method");
+        Assert.True(together.Contains("byte _y = (gen_valid & 2) != 0 ? unchecked((byte)gen_value1) : global::XLua.LuaDLL.Bridge.xlua_checkbyte(L, 3);"),
+            "an integer that is refused goes to its check, which raises the error");
+        foreach (string name in new[] { "Apart", "Value" }) Assert.True(!source(name).Contains("GetSelfAndValues") && !source(name).Contains(".GetValues("), name);
+    }
+
     // Delegate and interface bridges (milestone M3): delegates with the same
     // SignatureKey share one bridge, every delegate type is registered with a
     // delegate closed over the bridge, and interfaces get a bridge class.
@@ -1031,14 +1068,18 @@ namespace Game
         Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(bridges, @"internal static \S+ __Gen_Delegate_Imp\d+\(this global::XLua.DelegateBridge").Count,
             "bridge methods");
         // Results follow Lua's integer rule through the value readers, not the
-        // argument checks, and are read inside try/finally, which restores the
-        // Lua stack when a conversion throws.
+        // argument checks. The native call restores the Lua stack before C# reads
+        // a number or a boolean; other results are read inside try/finally, which
+        // restores it when a conversion throws.
         Assert.True(!bridges.Contains("xlua_check"), "results do not use the argument checks");
-        Assert.True(bridges.Contains("__gen_ret = global::XLua.LuaDLL.Bridge.xlua_getint32(L, errFunc + 1);"), "an int result uses xlua_getint32");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(bridges, @"return global::XLua\.LuaDLL\.Bridge\.int32Value\(__gen_value, __gen_valid\);").Count,
+            "int results use int32Value");
+        Assert.True(bridges.Contains("BindingApi.CallValues(__gen_bridge, L, 0x11, p0, 0, 0, out __gen_valid);"), "int(int) is one native call");
+        Assert.True(bridges.Contains("BindingApi.CallValues(__gen_bridge, L, 0x10, p0, 0, 0, out __gen_valid);"), "void(int) is one native call");
         Assert.True(bridges.Contains("__gen_ret = global::XLua.LuaDLL.Bridge.xlua_getint16(L, errFunc + 1);"), "a short result uses xlua_getint16");
         Assert.True(!bridges.Contains("xlua_tointeger") && !bridges.Contains("lua_toint64"), "no lenient integer reader is left");
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(bridges, @"finally\s*\{\s*global::XLua\.LuaDLL\.Bridge\.lua_settop\(L, errFunc - 1\);").Count,
-            "the four bridges with results restore the stack in finally");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(bridges, @"finally\s*\{\s*global::XLua\.LuaDLL\.Bridge\.lua_settop\(L, errFunc - 1\);").Count,
+            "the two bridges with other results restore the stack in finally");
         Assert.True(!System.Text.RegularExpressions.Regex.IsMatch(bridges, @"void __Gen_Delegate_Imp\d+\(this global::XLua.DelegateBridge __gen_bridge, int p0\)\s*\{[^}]*try"),
             "a bridge without results has no try");
         // An argument that cannot be pushed raises before Lua is called: the

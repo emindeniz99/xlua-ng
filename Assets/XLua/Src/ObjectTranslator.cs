@@ -2249,6 +2249,17 @@ namespace XLua
             return getCsObj(L, index, toCSObjectIndex(L, index));
         }
 
+        internal object GetSelfAndValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            int self;
+#if XLUA_BRIDGE_CHECKS
+            valid = LuaAPI.xlua_to_values(L, convs | 2, out self, out a, out b, out c);
+#else
+            valid = LuaAPI.xlua_to_values(L, convs | 1, out self, out a, out b, out c);
+#endif
+            return getCsObj(L, 1, self);
+        }
+
         internal void ReleaseCSObj(RealStatePtr L, int index)
         {
             int udata = LuaAPI.xlua_tocsobj_safe(L, index);

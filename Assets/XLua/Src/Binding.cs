@@ -150,6 +150,77 @@ namespace XLua.Binding
             return translator.FastGetCSObj(L, index);
         }
 
+        // The self (argument 1) of an instance method, FastGetCSObj, and up to
+        // three arguments after it that are numbers or booleans, in one native
+        // call. convs and the values are xlua_to_values' (LuaDLLBridge.cs). An
+        // argument whose bit of valid is not set is read again by the caller
+        // with its xlua_check* function, which raises its error.
+        public static object GetSelfAndValues(ObjectTranslator translator, RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            return translator.GetSelfAndValues(L, convs, out a, out b, out c, out valid);
+        }
+
+        // The same for a static method.
+        public static void GetValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            int self;
+            valid = LuaAPI.xlua_to_values(L, convs, out self, out a, out b, out c);
+        }
+
+        // The start of an interface bridge's call of the method name of its table:
+        // the error function, the method and the table as self. Returns errFunc.
+        public static int PrepareMethod(LuaBase bridge, RealStatePtr L, string name)
+        {
+            int type;
+            LuaAPI.xlua_pushasciistring(L, name);
+            int errFunc = LuaAPI.xlua_method_prepare(L, bridge.Env.errorFuncRef, bridge.LuaReference, out type);
+            if (type != (int)LuaTypes.LUA_TFUNCTION)
+            {
+                if (type >= 0) LuaAPI.xlua_pushasciistring(L, "no such function " + name);
+                bridge.Env.ThrowExceptionFromError(errFunc - 1);
+            }
+            return errFunc;
+        }
+
+        // A property of an interface bridge that is a number or a boolean.
+        public static long GetProperty(LuaBase bridge, RealStatePtr L, string name, int conv, out int valid)
+        {
+            int oldTop;
+            long value;
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (LuaAPI.xlua_getref_getvalue(L, bridge.LuaReference, conv, out oldTop, out value, out valid) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
+            return value;
+        }
+
+        // Any other property: its value on the top of the stack. Returns the top below it.
+        public static int GetProperty(LuaBase bridge, RealStatePtr L, string name)
+        {
+            int oldTop;
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (LuaAPI.xlua_getref_get(L, bridge.LuaReference, out oldTop) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
+            return oldTop;
+        }
+
+        // Sets the property whose name and value are on the top.
+        public static void SetProperty(LuaBase bridge, RealStatePtr L)
+        {
+            int oldTop;
+            if (LuaAPI.xlua_getref_set(L, bridge.LuaReference, out oldTop) != 0) bridge.Env.ThrowExceptionFromError(oldTop);
+        }
+
+        // The end of a bridge's call: lua_pcall, the result as conv says and the
+        // stack back at errFunc - 1 in one native call (LuaBase.EndCall).
+        public static long EndCall(LuaBase bridge, RealStatePtr L, int nArgs, int errFunc, int conv, out int valid)
+        {
+            return bridge.EndCall(L, nArgs, errFunc, conv, out valid);
+        }
+
+        // A bridge's whole call in one native call (LuaBase.CallValues).
+        public static long CallValues(LuaBase bridge, RealStatePtr L, int convs, long a, long b, long c, out int valid)
+        {
+            return bridge.CallValues(L, convs, a, b, c, out valid);
+        }
+
         // (T)translator.GetObject(L, index, typeof(T)) for a class, interface or
         // array type T, as generated code reads arguments and the results of
         // delegate and interface bridges. A C# object comes back without a Type:

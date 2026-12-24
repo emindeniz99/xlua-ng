@@ -16,12 +16,8 @@ namespace XLua {
 			lock(luaEnv.luaEnvLock) {
 #endif
 				var L = State;
-                int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
-                int oldTop = errFunc - 1;
-                int error = LuaAPI.lua_pcall(L, 0, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                int valid;
+                CallValues(L, 0, 0, 0, 0, out valid);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -46,10 +42,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 1, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 1, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -73,10 +66,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 2, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 2, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -101,10 +91,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 3, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 3, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -130,10 +117,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 4, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 4, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -145,21 +129,8 @@ namespace XLua {
 			lock(luaEnv.luaEnvLock) {
 #endif
 				var L = State;
-				var translator = luaEnv.translator;
 				int errFunc = LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
-				int oldTop = errFunc - 1;
-				int error = LuaAPI.lua_pcall(L, 0, 1, errFunc);
-				if (error != 0)
-					luaEnv.ThrowExceptionFromError(oldTop);
-				TResult ret;
-				try {
-					translator.Get(L, -1, out ret);
-				} catch (Exception e) {
-					throw e;
-				} finally {
-					LuaAPI.lua_settop(L, oldTop);
-				}
-				return ret;
+				return EndCall<TResult>(L, 0, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -182,18 +153,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-				int error = LuaAPI.lua_pcall(L, 1, 1, errFunc);
-				if (error != 0)
-					luaEnv.ThrowExceptionFromError(oldTop);
-				TResult ret;
-				try {
-					translator.Get(L, -1, out ret);
-				} catch (Exception e) {
-					throw e;
-				} finally {
-					LuaAPI.lua_settop(L, oldTop);
-				}
-				return ret;
+				return EndCall<TResult>(L, 1, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -217,18 +177,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-				int error = LuaAPI.lua_pcall(L, 2, 1, errFunc);
-				if (error != 0)
-					luaEnv.ThrowExceptionFromError(oldTop);
-				TResult ret;
-				try {
-					translator.Get(L, -1, out ret);
-				} catch (Exception e) {
-					throw e;
-				} finally {
-					LuaAPI.lua_settop(L, oldTop);
-				}
-				return ret;
+				return EndCall<TResult>(L, 2, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -253,18 +202,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-				int error = LuaAPI.lua_pcall(L, 3, 1, errFunc);
-				if (error != 0)
-					luaEnv.ThrowExceptionFromError(oldTop);
-				TResult ret;
-				try {
-					translator.Get(L, -1, out ret);
-				} catch (Exception e) {
-					throw e;
-				} finally {
-					LuaAPI.lua_settop(L, oldTop);
-				}
-				return ret;
+				return EndCall<TResult>(L, 3, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif
@@ -290,18 +228,7 @@ namespace XLua {
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-				int error = LuaAPI.lua_pcall(L, 4, 1, errFunc);
-				if (error != 0)
-					luaEnv.ThrowExceptionFromError(oldTop);
-				TResult ret;
-				try {
-					translator.Get(L, -1, out ret);
-				} catch (Exception e) {
-					throw e;
-				} finally {
-					LuaAPI.lua_settop(L, oldTop);
-				}
-				return ret;
+				return EndCall<TResult>(L, 4, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
 			}
 #endif

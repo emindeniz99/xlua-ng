@@ -155,11 +155,6 @@ namespace XLua.LuaDLL
         {
             return threadStrBuff ?? (threadStrBuff = new byte[256]);
         }
-
-        internal static void SetThreadStrBuff(byte[] buffer)
-        {
-            threadStrBuff = buffer;
-        }
 #endif
     }
 #endif

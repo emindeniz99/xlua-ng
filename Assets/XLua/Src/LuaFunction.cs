@@ -50,10 +50,7 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 1, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 1, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -78,23 +75,7 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 1, 1, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                TResult ret;
-                try
-                {
-                    translator.Get(L, -1, out ret);
-                }
-                catch (Exception e)
-                {
-                    throw e;
-                }
-                finally
-                {
-                    LuaAPI.lua_settop(L, oldTop);
-                }
-                return ret;
+                return EndCall<TResult>(L, 1, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -120,10 +101,7 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 2, 0, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                LuaAPI.lua_settop(L, oldTop);
+                EndCall(L, 2, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif
@@ -149,23 +127,7 @@ namespace XLua
                     LuaAPI.lua_settop(L, oldTop);
                     throw;
                 }
-                int error = LuaAPI.lua_pcall(L, 2, 1, errFunc);
-                if (error != 0)
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                TResult ret;
-                try
-                {
-                    translator.Get(L, -1, out ret);
-                }
-                catch (Exception e)
-                {
-                    throw e;
-                }
-                finally
-                {
-                    LuaAPI.lua_settop(L, oldTop);
-                }
-                return ret;
+                return EndCall<TResult>(L, 2, errFunc);
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
 #endif

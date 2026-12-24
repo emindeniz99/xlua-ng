@@ -55,6 +55,58 @@ namespace XLua
             }
         }
 
+        // Ends a call that pcall_prepare began at errFunc, after nArgs arguments:
+        // lua_pcall, the result as conv says (0 none, ScalarRead) and the stack
+        // as it was, in one native call.
+        internal long EndCall(RealStatePtr L, int nArgs, int errFunc, int conv, out int valid)
+        {
+            long value;
+            if (LuaAPI.xlua_pcall_value(L, nArgs, errFunc, conv, out value, out valid) != 0)
+                luaEnv.ThrowExceptionFromError(errFunc - 1);
+            return value;
+        }
+
+        // The whole call in one native call: for a function whose arguments and
+        // result are numbers or booleans (LuaDLLBridge.cs xlua_call_values).
+        internal long CallValues(RealStatePtr L, int convs, long a, long b, long c, out int valid)
+        {
+            long value;
+            if (LuaAPI.xlua_call_values(L, luaEnv.errorFuncRef, luaReference, convs, a, b, c, out value, out valid) != 0)
+                luaEnv.ThrowExceptionFromError(LuaAPI.lua_gettop(L) - 2);
+            return value;
+        }
+
+        internal void EndCall(RealStatePtr L, int nArgs, int errFunc)
+        {
+            int valid;
+            EndCall(L, nArgs, errFunc, 0, out valid);
+        }
+
+        // A number or a boolean comes with that native call, a result of another
+        // type through ObjectTranslator.Get.
+        internal TResult EndCall<TResult>(RealStatePtr L, int nArgs, int errFunc)
+        {
+            var scalar = LuaTable.ValueOf<TResult>.Scalar;
+            if (scalar != null)
+            {
+                int valid;
+                long value = EndCall(L, nArgs, errFunc, scalar.conv, out valid);
+                return scalar.Read(value, valid);
+            }
+            if (LuaAPI.lua_pcall(L, nArgs, 1, errFunc) != 0)
+                luaEnv.ThrowExceptionFromError(errFunc - 1);
+            try
+            {
+                TResult ret;
+                luaEnv.translator.Get(L, -1, out ret);
+                return ret;
+            }
+            finally
+            {
+                LuaAPI.lua_settop(L, errFunc - 1);
+            }
+        }
+
         // Out of line, so that State stays small enough to inline.
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         void ThrowDisposed()

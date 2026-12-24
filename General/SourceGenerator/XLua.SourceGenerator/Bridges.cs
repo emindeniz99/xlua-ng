@@ -363,6 +363,50 @@ namespace XLua.SourceGenerator
             w.Close();
         }
 
+        // How xlua_pcall_value reads a result (Conv) and the C# of its value and
+        // whether it was valid, with the results and exceptions of FixCaster's readers.
+        sealed class ScalarResult
+        {
+            public int Conv;
+            public string Read;
+        }
+
+        static readonly Dictionary<string, ScalarResult> ScalarResults = new Dictionary<string, ScalarResult>
+        {
+            { "System.Int32", new ScalarResult { Conv = 1, Read = LuaAPI + ".int32Value({0}, {1})" } },
+            { "System.UInt32", new ScalarResult { Conv = 1, Read = LuaAPI + ".uint32Value({0}, {1})" } },
+            { "System.Int64", new ScalarResult { Conv = 1, Read = LuaAPI + ".int64Value({0}, {1})" } },
+            { "System.UInt64", new ScalarResult { Conv = 1, Read = LuaAPI + ".uint64Value({0}, {1})" } },
+            { "System.Double", new ScalarResult { Conv = 2, Read = "global::System.BitConverter.Int64BitsToDouble({0})" } },
+            { "System.Single", new ScalarResult { Conv = 2, Read = "(float)global::System.BitConverter.Int64BitsToDouble({0})" } },
+            { "System.Boolean", new ScalarResult { Conv = 3, Read = "{0} != 0" } },
+        };
+
+        // A BindingApi call that ends in `out valid`, and the return of its value
+        // (scalar null: no result).
+        static void ScalarCall(Writer w, string call, ScalarResult scalar)
+        {
+            w.Line("int __gen_valid;");
+            w.Line((scalar != null ? "long __gen_value = " : "") + Api + call + ", out __gen_valid);");
+            if (scalar != null) w.Line("return " + string.Format(scalar.Read, "__gen_value", "__gen_valid") + ";");
+        }
+
+        static void EndCall(Writer w, string bridge, string nargs, string errFunc, ScalarResult scalar)
+        {
+            ScalarCall(w, ".EndCall(" + bridge + ", L, " + nargs + ", " + errFunc + ", " + (scalar != null ? scalar.Conv : 0), scalar);
+        }
+
+        // An argument of xlua_call_values: its kind and its C#, or null for a type
+        // that FixPush pushes in another way than as an int, a double or a bool.
+        static Tuple<int, string> ScalarArg(ITypeSymbol t, string variable, Compilation c)
+        {
+            string push;
+            if (!FixPush.TryGetValue(Full(t, c), out push)) return null;
+            if (push == LuaAPI + ".xlua_pushinteger") return Tuple.Create(1, variable);
+            if (push == LuaAPI + ".lua_pushnumber") return Tuple.Create(2, "global::System.BitConverter.DoubleToInt64Bits(" + variable + ")");
+            return push == LuaAPI + ".lua_pushboolean" ? Tuple.Create(3, "(" + variable + " ? 1 : 0)") : null;
+        }
+
         static void DelegateBridge(Writer w, string name, IMethodSymbol invoke, Compilation c)
         {
             DelegateBridge(w, name, BridgeSignature.Of(invoke), c);
@@ -388,6 +432,22 @@ namespace XLua.SourceGenerator
             w.Open(decl.Append(')').ToString());
             LockOpen(w, "__gen_bridge");
             w.Line("global::System.IntPtr L = global::XLua.Binding.BindingApi.State(__gen_bridge);");
+            // Numbers and booleans travel with the native call (build/xlua.c
+            // xlua_pcall_value): the result with lua_pcall and lua_settop, and up
+            // to three arguments with the whole call.
+            ScalarResult scalar = null;
+            bool scalarReturn = !ps.Any(isResult) && (!hasReturn || ScalarResults.TryGetValue(Full(sig.Return, c), out scalar));
+            var scalarArgs = ps.Select((p, i) => p.IsParams ? null : ScalarArg(p.Type, "p" + i, c)).ToList();
+            if (scalarReturn && ps.Count <= 3 && scalarArgs.All(a => a != null))
+            {
+                int convs = hasReturn ? scalar.Conv : 0;
+                for (int i = 0; i < ps.Count; i++) convs |= scalarArgs[i].Item1 << (4 * (i + 1));
+                ScalarCall(w, ".CallValues(__gen_bridge, L, 0x" + convs.ToString("x")
+                    + string.Concat(Enumerable.Range(0, 3).Select(i => ", " + (i < ps.Count ? scalarArgs[i].Item2 : "0"))), scalar);
+                LockClose(w);
+                w.Close();
+                return;
+            }
             // pcall_prepare pushes two values; more than BindingApi.UncheckedPushes need room first.
             if (hasParams)
             {
@@ -419,6 +479,13 @@ namespace XLua.SourceGenerator
             }
             ClosePushes(w, guarded, "errFunc - 1");
             string nargs = hasParams ? (inNum - 1) + " + (" + last + " == null ? 0 : " + last + ".Length)" : inNum.ToString();
+            if (scalarReturn)
+            {
+                EndCall(w, "__gen_bridge", nargs, "errFunc", scalar);
+                LockClose(w);
+                w.Close();
+                return;
+            }
             w.Line("__gen_bridge.PCall(L, " + nargs + ", " + outNum + ", errFunc);");
             int outIdx = hasReturn ? 2 : 1;
             // As LuaDelegateBridge.tpl.txt: the results are read in try/finally,
@@ -518,21 +585,10 @@ namespace XLua.SourceGenerator
             };
         }
 
-        // Pushes the Lua table's function `luaName` and the table as self, as the
-        // legacy interface bridges do; on error the stack goes back to err_func - 1.
-        static void GetFunction(Writer w, string luaName)
+        // The error function, the Lua table's function `luaName` and the table as self.
+        static string PrepareMethod(string luaName)
         {
-            w.Line(LuaAPI + ".lua_getref(L, luaReference);");
-            w.Line(LuaAPI + ".xlua_pushasciistring(L, " + Names.Literal(luaName) + ");");
-            w.Open("if (0 != " + LuaAPI + ".xlua_pgettable(L, -2))");
-            w.Line("global::XLua.Binding.BindingApi.ThrowError(this, err_func - 1);");
-            w.Close();
-            w.Open("if (!" + LuaAPI + ".lua_isfunction(L, -1))");
-            w.Line(LuaAPI + ".xlua_pushasciistring(L, " + Names.Literal("no such function " + luaName) + ");");
-            w.Line("global::XLua.Binding.BindingApi.ThrowError(this, err_func - 1);");
-            w.Close();
-            w.Line(LuaAPI + ".lua_pushvalue(L, -2);");
-            w.Line(LuaAPI + ".lua_remove(L, -3);");
+            return "int err_func = " + Api + ".PrepareMethod(this, L, " + Names.Literal(luaName) + ");";
         }
 
         // A call of the Lua table's function `luaName` with the table as self.
@@ -575,9 +631,10 @@ namespace XLua.SourceGenerator
                     w.Line("global::XLua.Binding.BindingApi.EnsureStack(L, " + (inNum + 4) + ");");
                 }
             }
-            w.Line("int err_func = " + LuaAPI + ".load_error_func(L, global::XLua.Binding.BindingApi.ErrorFuncRef(this));");
+            w.Line(PrepareMethod(luaName));
+            ScalarResult scalar = null;
+            bool scalarReturn = outNum == (hasReturn ? 1 : 0) && (!hasReturn || ScalarResults.TryGetValue(Full(m.ReturnType, c), out scalar));
             if (BridgeNeedsTranslator(m, c)) w.Line("global::XLua.ObjectTranslator translator = global::XLua.Binding.BindingApi.Translator(this);");
-            GetFunction(w, luaName);
             bool guarded = OpenPushes(w, ps.Where(p => p.RefKind != RefKind.Out).Select(p => p.Type), c);
             for (int i = 0; i < ps.Length; i++)
             {
@@ -585,6 +642,13 @@ namespace XLua.SourceGenerator
             }
             ClosePushes(w, guarded, "err_func - 1");
             string nargs = hasParams ? inNum + " + (" + last + " == null ? 0 : " + last + ".Length)" : (inNum + 1).ToString();
+            if (scalarReturn)
+            {
+                EndCall(w, "this", nargs, "err_func", scalar);
+                LockClose(w);
+                if (!accessor) w.Close();
+                return;
+            }
             w.Line("int __gen_error = " + LuaAPI + ".lua_pcall(L, " + nargs + ", " + outNum + ", err_func);");
             w.Line("if (__gen_error != 0) global::XLua.Binding.BindingApi.ThrowError(this, err_func - 1);");
             int outIdx = hasReturn ? 2 : 1;
@@ -621,19 +685,22 @@ namespace XLua.SourceGenerator
                 w.Open("get");
                 LockOpen(w, "this");
                 w.Line("global::System.IntPtr L = global::XLua.Binding.BindingApi.State(this);");
-                w.Line("int oldTop = " + LuaAPI + ".lua_gettop(L);");
-                if (!JustLuaType(p.Type, c)) w.Line("global::XLua.ObjectTranslator translator = global::XLua.Binding.BindingApi.Translator(this);");
-                w.Line(LuaAPI + ".lua_getref(L, luaReference);");
-                w.Line(LuaAPI + ".xlua_pushasciistring(L, " + Names.Literal(p.Name) + ");");
-                w.Open("if (0 != " + LuaAPI + ".xlua_pgettable(L, -2))");
-                w.Line("global::XLua.Binding.BindingApi.ThrowError(this, oldTop);");
-                w.Close();
-                w.Open("try");
-                w.Line(Cast(p.Type, "-1", "__gen_ret", true, false, c, true) + ";");
-                w.Line("return __gen_ret;");
-                w.Close().Open("finally");
-                w.Line(LuaAPI + ".lua_settop(L, oldTop);");
-                w.Close();
+                ScalarResult scalar;
+                if (ScalarResults.TryGetValue(Full(p.Type, c), out scalar))
+                {
+                    ScalarCall(w, ".GetProperty(this, L, " + Names.Literal(p.Name) + ", " + scalar.Conv, scalar);
+                }
+                else
+                {
+                    if (!JustLuaType(p.Type, c)) w.Line("global::XLua.ObjectTranslator translator = global::XLua.Binding.BindingApi.Translator(this);");
+                    w.Line("int oldTop = " + Api + ".GetProperty(this, L, " + Names.Literal(p.Name) + ");");
+                    w.Open("try");
+                    w.Line(Cast(p.Type, "-1", "__gen_ret", true, false, c, true) + ";");
+                    w.Line("return __gen_ret;");
+                    w.Close().Open("finally");
+                    w.Line(LuaAPI + ".lua_settop(L, oldTop);");
+                    w.Close();
+                }
                 LockClose(w);
                 w.Close();
             }
@@ -642,17 +709,16 @@ namespace XLua.SourceGenerator
                 w.Open("set");
                 LockOpen(w, "this");
                 w.Line("global::System.IntPtr L = global::XLua.Binding.BindingApi.State(this);");
-                w.Line("int oldTop = " + LuaAPI + ".lua_gettop(L);");
-                if (!JustLuaType(p.Type, c)) w.Line("global::XLua.ObjectTranslator translator = global::XLua.Binding.BindingApi.Translator(this);");
-                w.Line(LuaAPI + ".lua_getref(L, luaReference);");
+                if (!JustLuaType(p.Type, c))
+                {
+                    w.Line("int oldTop = " + LuaAPI + ".lua_gettop(L);"); // for ClosePushes
+                    w.Line("global::XLua.ObjectTranslator translator = global::XLua.Binding.BindingApi.Translator(this);");
+                }
                 w.Line(LuaAPI + ".xlua_pushasciistring(L, " + Names.Literal(p.Name) + ");");
                 bool guarded = OpenPushes(w, new[] { p.Type }, c);
                 w.Line(Push(p.Type, "value", c) + ";");
                 ClosePushes(w, guarded, "oldTop");
-                w.Open("if (0 != " + LuaAPI + ".xlua_psettable(L, -3))");
-                w.Line("global::XLua.Binding.BindingApi.ThrowError(this, oldTop);");
-                w.Close();
-                w.Line(LuaAPI + ".lua_pop(L, 1);");
+                w.Line(Api + ".SetProperty(this, L);");
                 LockClose(w);
                 w.Close();
             }
@@ -688,15 +754,12 @@ namespace XLua.SourceGenerator
                 w.Open(accessor);
                 LockOpen(w, "this");
                 w.Line("global::System.IntPtr L = global::XLua.Binding.BindingApi.State(this);");
-                w.Line("int err_func = " + LuaAPI + ".load_error_func(L, global::XLua.Binding.BindingApi.ErrorFuncRef(this));");
+                w.Line(PrepareMethod(accessor + "_" + e.Name));
                 w.Line("global::XLua.ObjectTranslator translator = global::XLua.Binding.BindingApi.Translator(this);");
-                GetFunction(w, accessor + "_" + e.Name);
                 bool guarded = OpenPushes(w, new ITypeSymbol[] { e.Type }, c);
                 w.Line(Push(e.Type, "value", c) + ";");
                 ClosePushes(w, guarded, "err_func - 1");
-                w.Line("int __gen_error = " + LuaAPI + ".lua_pcall(L, 2, 0, err_func);");
-                w.Line("if (__gen_error != 0) global::XLua.Binding.BindingApi.ThrowError(this, err_func - 1);");
-                w.Line(LuaAPI + ".lua_settop(L, err_func - 1);");
+                EndCall(w, "this", "2", "err_func", null);
                 LockClose(w);
                 w.Close();
             }

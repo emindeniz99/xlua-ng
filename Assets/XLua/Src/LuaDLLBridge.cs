@@ -147,6 +147,26 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern int pcall_prepare(IntPtr L, int error_func_ref, int func_ref);
 
+        // pcall_prepare for a function that is a field of the table reference and
+        // takes the table as its first argument, with the field's name on the
+        // top (build/xlua.c): type is the field's type, or -1 for an error.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int xlua_method_prepare(IntPtr L, int error_func_ref, int reference, out int type);
+
+        // lua_pcall after pcall_prepare and the arguments, with the result read
+        // as conv says (xlua_getref_getvalue's numbers, 0 for no result) and the
+        // stack put back, in one call. Returns 0, or lua_pcall's status with the
+        // error above errFunc.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int xlua_pcall_value(IntPtr L, int nArgs, int errFunc, int conv, out long value, out int valid);
+
+        // The same with pcall_prepare and up to three arguments that are numbers
+        // or booleans (build/xlua.c): convs has 4 bits for the result and 4 for
+        // each argument.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int xlua_call_values(IntPtr L, int error_func_ref, int func_ref, int convs, long a, long b, long c,
+            out long value, out int valid);
+
 		public static void lua_pushstdcallcfunction(IntPtr L, lua_CSFunction function, int n = 0)//[-0, +1, m]
         {
 #if XLUA_GENERAL || (UNITY_WSA && !UNITY_EDITOR)
@@ -181,6 +201,27 @@ namespace XLua.LuaDLL
         // the overload check for integer parameters.
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern bool xlua_isinteger_number(IntPtr L, int index);
+
+        // The arguments of a C# function in one call instead of one for each:
+        // self's pool index as xlua_tocsobj_fast (bits 0 to 3 of convs 1) or
+        // _safe (2) reads it, or no self (0), then up to three numbers or
+        // booleans, 4 bits each: 1 xlua_tointeger64's value, 2 lua_tonumber's
+        // double as its bits, 3 lua_toboolean. Returns a bit for each: 0 for an
+        // integer that xlua_tointeger64 calls invalid, and with
+        // XLUA_STRICT_INT_RANGE for all, so that the typed functions below
+        // check each one.
+        internal static int xlua_to_values(IntPtr L, int convs, out int self, out long a, out long b, out long c)
+        {
+#if XLUA_STRICT_INT_RANGE
+            to_values(L, convs, out self, out a, out b, out c);
+            return 0;
+#else
+            return to_values(L, convs, out self, out a, out b, out c);
+#endif
+        }
+
+        [DllImport(LUADLL, EntryPoint = "xlua_to_values", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int to_values(IntPtr L, int convs, out int self, out long a, out long b, out long c);
 
         // What kind of number the value at index is, for overload selection
         // (OverloadScore): 0 not a number, 1 a float without an integer value,
@@ -428,9 +469,10 @@ namespace XLua.LuaDLL
         }
 
         // xlua_getint32, xlua_getuint32, xlua_getinteger and xlua_getuint64 for
-        // a value that xlua_getref_getvalue read with xlua_tointeger64 (value
-        // and valid): the same results and exceptions.
-        internal static int int32Value(long value, int valid)
+        // a value that xlua_getref_getvalue or xlua_pcall_value read with
+        // xlua_tointeger64 (value and valid): the same results and exceptions.
+        // Generated delegate bridges call them.
+        public static int int32Value(long value, int valid)
         {
             if (valid == 0) throw integerError(IntPtr.Zero, 0, "number has no integer representation", false);
 #if XLUA_STRICT_INT_RANGE
@@ -439,7 +481,7 @@ namespace XLua.LuaDLL
             return (int)value;
         }
 
-        internal static uint uint32Value(long value, int valid)
+        public static uint uint32Value(long value, int valid)
         {
             if (valid == 0) throw integerError(IntPtr.Zero, 0, "number has no integer representation", false);
 #if XLUA_STRICT_INT_RANGE
@@ -448,13 +490,13 @@ namespace XLua.LuaDLL
             return (uint)value;
         }
 
-        internal static long int64Value(long value, int valid)
+        public static long int64Value(long value, int valid)
         {
             if (valid == 0) throw integerError(IntPtr.Zero, 0, "number has no integer representation", false);
             return value;
         }
 
-        internal static ulong uint64Value(long value, int valid)
+        public static ulong uint64Value(long value, int valid)
         {
             if (valid == 0) throw integerError(IntPtr.Zero, 0, "number has no integer representation", false);
             return (ulong)value;
@@ -687,50 +729,7 @@ namespace XLua.LuaDLL
 
         public static void xlua_pushasciistring(IntPtr L, string str) // for inner use only
         {
-            if (str == null)
-            {
-                lua_pushnil(L);
-            }
-            else
-            {
-#if NATIVE_LUA_PUSHSTRING
-                lua_pushstring(L, str);
-#else
-#if !THREAD_SAFE && !HOTFIX_ENABLE
-                // Member names need not be ASCII: size the buffer by UTF-8
-                // bytes, not UTF-16 chars. Only a name that might not fit
-                // (up to 3 bytes per char) is counted.
-                int str_len = str.Length;
-                if (CoreGlobals.strBuff.Length < Encoding.UTF8.GetMaxByteCount(str_len))
-                {
-                    int byte_count = Encoding.UTF8.GetByteCount(str);
-                    if (CoreGlobals.strBuff.Length < byte_count)
-                    {
-                        CoreGlobals.strBuff = new byte[byte_count];
-                    }
-                }
-
-                int bytes_len = Encoding.UTF8.GetBytes(str, 0, str_len, CoreGlobals.strBuff, 0);
-                xlua_pushlstring(L, CoreGlobals.strBuff, bytes_len);
-#else
-                // This thread's buffer, grown as the shared one above.
-                byte[] buffer = CoreGlobals.ThreadStrBuff();
-                int str_len = str.Length;
-                if (buffer.Length < Encoding.UTF8.GetMaxByteCount(str_len))
-                {
-                    int byte_count = Encoding.UTF8.GetByteCount(str);
-                    if (buffer.Length < byte_count)
-                    {
-                        buffer = new byte[byte_count];
-                        CoreGlobals.SetThreadStrBuff(buffer);
-                    }
-                }
-
-                int bytes_len = Encoding.UTF8.GetBytes(str, 0, str_len, buffer, 0);
-                xlua_pushlstring(L, buffer, bytes_len);
-#endif
-#endif
-            }
+            lua_pushstring(L, str);
         }
 
         public static void lua_pushstring(IntPtr L, byte[] str)

@@ -625,6 +625,48 @@ namespace Coverage
         int Sum(params int[] values);
     }
 
+    // Calls whose arguments and results are numbers and booleans, which cross
+    // to native code together (CaseScalarCalls), and their neighbours with
+    // another type or one argument more, which do not.
+    [CSharpCallLua]
+    public delegate double ScalarMix(float a, bool b, short c);
+    [CSharpCallLua]
+    public delegate bool ScalarBool(double a);
+    [CSharpCallLua]
+    public delegate float ScalarFour(int a, uint b, short c, char d);
+    [CSharpCallLua]
+    public delegate int ScalarText(string a, int b);
+    [CSharpCallLua]
+    public delegate void ScalarNothing();
+    [CSharpCallLua]
+    public delegate void ScalarParams(int a, params bool[] rest);
+
+    [CSharpCallLua]
+    public interface IScalars
+    {
+        float Rate { get; set; }
+        bool On { get; set; }
+        string Label { get; set; }
+        int[] List { get; set; }
+        int Plain();
+        float Mul(float a, bool b);
+        string Join(string a, int b);
+        void Act(int a);
+    }
+
+    [LuaCallCSharp]
+    public class ScalarTarget
+    {
+        public float Rate { get; set; }
+        public ulong Big;
+        public bool On;
+        public sbyte Tiny { get; set; }
+        public string Mix(int a, double b, bool c) { return a + "|" + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + c; }
+        public string One(byte a) { return a.ToString(); }
+        public string Four(int a, int b, int c, int d) { return a + "|" + b + "|" + c + "|" + d; }
+        public static string Sum(long a, float b, char c) { return a + "|" + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (int)c; }
+    }
+
     // Lua results converted to the narrow integer types, and ref parameters
     // of types other than the primitive ones.
     [CSharpCallLua]
@@ -1133,6 +1175,139 @@ namespace Coverage
                 expectEqual(long.MinValue, arr.Get<int, long>(10), "long.MinValue by an int key");
                 expectEqual(before, top(env), "stack after the reads");
             });
+        }
+
+        // Delegates of Lua functions that Dispose releases before their env goes,
+        // which must not wait for the garbage collector to find them unreachable.
+        sealed class Delegates : IDisposable
+        {
+            readonly LuaEnv env;
+            readonly List<IDisposable> bridges = new List<IDisposable>();
+
+            public Delegates(LuaEnv env) { this.env = env; }
+
+            public T Get<T>(string name) where T : class
+            {
+                var d = env.Global.Get<T>(name);
+                bridges.Add((IDisposable)((Delegate)(object)d).Target);
+                return d;
+            }
+
+            public void Dispose()
+            {
+                foreach (var b in bridges) b.Dispose();
+            }
+        }
+
+        // Bridges whose arguments and results are numbers and booleans, and
+        // their neighbours: the values, the errors and the stack after both.
+        public static void ScalarCalls()
+        {
+            fresh(env =>
+            {
+                using (var delegates = new Delegates(env)) scalarCalls(env, delegates);
+            });
+        }
+
+        static void scalarCalls(LuaEnv env, Delegates delegates)
+        {
+            env.DoString(@"
+                seen = ''
+                function mix(a, b, c) seen = tostring(a) .. ' ' .. tostring(b) .. ' ' .. tostring(c) return result end
+                function four(a, b, c, d) return a + b + c + d end
+                function text(a, b) return #a + b end
+                function count(...) seen = select('#', ...) end
+                function fail() error('no luck') end
+                t = { Rate = 0.5, On = true, Label = 'x', List = {1, 2} }
+                function t:Plain() return self == t and 1 or 0 end
+                function t:Mul(a, b) return b and a * 2 or a end
+                function t:Join(a, b) return a .. b end
+                function t:Act(a) self.Rate = a end
+                bad = setmetatable({ Plain = 5, Mul = fail, Join = fail }, {
+                    __index = function(_, k) if k ~= 'Act' then error('no ' .. k) end end,
+                    __newindex = function(_, k) error('fixed ' .. k) end })
+                inherited = setmetatable({}, {__index = t})");
+            var g = env.Global;
+            int before = top(env);
+            Action<string, string, Action> raises = (what, expected, action) =>
+            {
+                string got = throws(action);
+                expect(got.Contains(expected), what + ": " + got);
+                expectEqual(before, top(env), what + ": the stack");
+            };
+
+            var mix = delegates.Get<ScalarMix>("mix");
+            before = top(env);
+            foreach (var c in new[] { new[] { "2.5", "2.5" }, new[] { "3", "3" }, new[] { "'12'", "12" }, new[] { "nil", "0" }, new[] { "{}", "0" } })
+            {
+                env.DoString("result = " + c[0]);
+                expectEqual(double.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture), mix(0.25f, true, -3), "a double result of " + c[0]);
+            }
+            expectEqual("0.25 true -3", g.Get<string>("seen"), "a float, a bool and a short");
+            var truth = delegates.Get<ScalarBool>("mix");
+            foreach (var c in new[] { new[] { "false", "False" }, new[] { "nil", "False" }, new[] { "0", "True" } })
+            {
+                env.DoString("result = " + c[0]);
+                expectEqual(c[1], truth(double.MaxValue).ToString(), "a bool result of " + c[0]);
+            }
+            expectEqual("nil nil", g.Get<string>("seen").Substring(g.Get<string>("seen").IndexOf(' ') + 1), "one argument");
+            expectEqual(4294967300f, delegates.Get<ScalarFour>("four")(-1, uint.MaxValue, 5, (char)1), "four arguments");
+            expectEqual(7, delegates.Get<ScalarText>("text")("abc", 4), "a string and an int");
+            delegates.Get<ScalarNothing>("count")();
+            expectEqual(0, g.Get<int>("seen"), "no argument");
+            delegates.Get<ScalarParams>("count")(1, true, false);
+            expectEqual(3, g.Get<int>("seen"), "params");
+            delegates.Get<Action>("count")();
+            expectEqual(0, g.Get<int>("seen"), "Action");
+            raises("a scalar delegate", "no luck", () => delegates.Get<ScalarMix>("fail")(1, true, 1));
+            raises("a delegate with a string", "no luck", () => delegates.Get<ScalarText>("fail")("a", 1));
+            raises("a delegate without a result", "no luck", () => delegates.Get<ScalarNothing>("fail")());
+            raises("Action", "no luck", () => delegates.Get<Action>("fail")());
+
+            using (var f = g.Get<LuaFunction>("text"))
+            using (var fail = g.Get<LuaFunction>("fail"))
+            {
+                before = top(env);
+                expectEqual(7.5f, f.Func<string, double, float>("abc", 4.5), "LuaFunction.Func, a number");
+                expectEqual("7", f.Func<string, int, string>("abc", 4), "LuaFunction.Func, another type");
+                f.Action("abc", 4);
+                raises("LuaFunction.Func, a number", "no luck", () => fail.Func<int, int>(1));
+                raises("LuaFunction.Func, another type", "no luck", () => fail.Func<int, string>(1));
+                raises("LuaFunction.Action", "no luck", () => fail.Action(1));
+            }
+
+            foreach (string name in new[] { "t", "inherited" })
+            {
+                var o = g.Get<IScalars>(name);
+                before = top(env);
+                o.Rate = 1.5f;
+                o.On = name == "inherited";
+                o.Label = name;
+                expectEqual(1.5f, o.Rate, name + ".Rate");
+                expectEqual(name == "inherited", o.On, name + ".On");
+                expectEqual(name, o.Label, name + ".Label");
+                expectEqual(name == "t" ? 2 : 3, o.List.Length, name + ".List"); // inherited gets what t was set to
+                o.List = new int[3];
+                expectEqual(3, o.List.Length, name + ".List, set");
+                o.Act(4);
+                expectEqual(4f, o.Rate, name + ".Act");
+                expectEqual(name == "t" ? 1 : 0, o.Plain(), name + ".Plain, the table is self");
+                expectEqual(3f, o.Mul(1.5f, true), name + ".Mul");
+                expectEqual("a1", o.Join("a", 1), name + ".Join");
+                expectEqual(before, top(env), name + ": the stack");
+            }
+            var bad = g.Get<IScalars>("bad");
+            before = top(env);
+            raises("a failing number property", "no Rate", () => bad.Rate.ToString());
+            raises("a failing string property", "no Label", () => bad.Label.ToString());
+            raises("a failing setter", "fixed Rate", () => bad.Rate = 1);
+            raises("a failing string setter", "fixed Label", () => bad.Label = "a");
+            raises("a method that is a number", "no such function Plain", () => bad.Plain());
+            raises("a method that is missing", "no such function Act", () => bad.Act(1));
+            raises("a failing method with a number", "no luck", () => bad.Mul(1, true));
+            raises("a failing method with a string", "no luck", () => bad.Join("a", 1));
+            env.DoString("getmetatable(bad).__index = function(_, k) error('no ' .. k) end");
+            raises("a method whose lookup fails", "no Act", () => bad.Act(1));
         }
 
         // Get<T>, PushByType<T> and Assignable<T> keep what they found for a
