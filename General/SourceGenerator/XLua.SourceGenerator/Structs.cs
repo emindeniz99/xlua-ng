@@ -216,10 +216,11 @@ namespace XLua.SourceGenerator
         // an explicit layout (Color32's `rgba` over r, g, b and a).
         static string HiddenState(ITypeSymbol t, GcConfig cfg)
         {
+            const string unnamedState = "keeps its value in fields that are not public, which packing would lose";
             // Roslyn does not read the private fields of the types it knows by
             // name from metadata.
             if (t.SpecialType != SpecialType.None && t.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
-                return "keeps its value in fields that are not public, which packing would lose";
+                return unnamedState;
             var hidden = t.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst && f.DeclaredAccessibility != Accessibility.Public).ToList();
             if (hidden.Count == 0) return null;
             var additional = AdditionalProperties(t, cfg).ToList();
@@ -234,6 +235,8 @@ namespace XLua.SourceGenerator
                 need = s == -1 ? int.MaxValue : need == int.MaxValue ? need : need + s;
             }
             if (need <= have) return null;
+            // The framework's reference assemblies stand _dummyPrimitive for private fields.
+            if (hidden[0].Name.StartsWith("_dummy")) return unnamedState;
             string property = AutoProperty(hidden[0]);
             return property != null
                 ? "keeps the property '" + property + "' in a field that is not public, which packing would lose (mark the property [AdditionalProperties] if it has a public get and set accessor)"

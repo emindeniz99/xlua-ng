@@ -53,6 +53,7 @@ EXPECTED = [
     ("XLSG010", "GCOptimize type 'Edges.Pos' keeps the property 'X' " + FIELD),
     ("XLSG010", "GCOptimize type 'Edges.Tabled' keeps the property 'P' " + FIELD),
     ("XLSG010", "GCOptimize type 'System.DateTime' keeps its value in fields that are not public"),
+    ("XLSG010", "GCOptimize type 'System.TimeSpan' keeps its value in fields that are not public"),
 ]
 # (name, defines, with the source generator)
 BUILDS = [("wrappers", [], True), ("minimize", ["GEN_CODE_MINIMIZE"], True), ("minimal", ["XLUA_PRESET_MINIMAL"], True), ("no-generator", ["EDGES_REFLECTION"], False)]

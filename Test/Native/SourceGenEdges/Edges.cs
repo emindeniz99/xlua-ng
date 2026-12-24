@@ -13,6 +13,7 @@ using XLua;
 [assembly: LuaCallCSharp(typeof(ValueTuple<int, string>))]
 [assembly: LuaCallCSharp(typeof(UIntPtr))]
 [assembly: GCOptimize(typeof(DateTime))]
+[assembly: GCOptimize(typeof(TimeSpan))]
 
 namespace Edges
 {
@@ -43,6 +44,8 @@ namespace Edges
         public static int ReadListed(Listed l) { return l.X * 10 + l.Y; }
         public static DateTime NewDate() { return new DateTime(2020, 9, 1); }
         public static int ReadDate(DateTime d) { return d.Year; }
+        public static TimeSpan NewSpan() { return TimeSpan.FromSeconds(42); }
+        public static double ReadSpan(TimeSpan t) { return t.TotalSeconds; }
         public static Empty Nothing(Empty e) { return e; }
     }
 
@@ -134,6 +137,7 @@ namespace Edges
                 Check("nullable field", "1/9", lua("return S.ReadOpt(S.NewOpt())"));
                 Check("PackAsTable property", 15, lua("return S.ReadTabled(S.NewTabled())"));
                 Check("DateTime", 2020, lua("return S.ReadDate(S.NewDate())"));
+                Check("TimeSpan", 42, lua("return S.ReadSpan(S.NewSpan())"));
                 Check("[AdditionalProperties]", 42, lua("return S.ReadListed(S.NewListed())"));
                 Check("[AdditionalProperties] table", generated ? 42 : 2, lua("return S.ReadListed({X = 4, Y = 2})"));
                 Check("table to a boxed struct", 7, lua("return S.ReadHalf({Open = 7})"));
