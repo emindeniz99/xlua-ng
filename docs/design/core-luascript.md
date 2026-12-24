@@ -3515,7 +3515,7 @@ followed on 2026-10-19 (below); iOS and the release checks are still to do.
     that is really lost is seconds late every time, so the retry cannot hide it.
   - **Not covered by this job:** Windows (section 7.6 lists it; the managed
     tests would need a Mono or .NET-only run there), the sanitizer runs (they
-    exist: `sanitizers-extra`), `fuzz_core` for 60 seconds, the size check on the Android core plugin, and the editor-level
+    exist: `sanitizers`), `fuzz_core` for 60 seconds, the size check on the Android core plugin, and the editor-level
     checks of section 7.6 (`unity-matrix.yml` has no core test assembly yet).
 - **Not done:** the luban data through `LuaEnv` in the managed suite (the
   suite runs every case in every binding mode; left out as not cheap); iOS

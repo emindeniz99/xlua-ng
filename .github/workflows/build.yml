@@ -32,10 +32,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch cancels the older run, except on main.
+# A newer push to the same branch cancels the older run. Runs on main and manual runs get a
+# group of their own (the run id), so they are neither cancelled nor queued.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
 
 jobs:
   android:

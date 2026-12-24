@@ -169,20 +169,26 @@ side, so one Lua version is enough; `hotfix_check.py` compiles xLua with
 `HOTFIX_ENABLE` too, but runs its own fixture, not the suite. The step adds
 about 2.5 minutes to that job (146 seconds in run 40728029574). Linux also checks script signing and the LuaCATS definitions with
 lua-language-server, and on Lua 5.5.1 hotfix injection and whether
-`DEPENDENCIES.md` and `sbom.cdx.json` are current. A separate
-`linux / ASan + UBSan` job runs `Test/Native/sanitize.sh` on Lua 5.3.6, 5.4.9,
-5.5.1 and LuaJIT, replays every fuzz target's committed seed corpus once
-(`Test/Fuzz/run.sh replay` and `run_bridge.sh replay`: the six targets on Lua
-5.5.1, the bridge on the legacy preset, and the i64 and bridge targets on
-LuaJIT; owner decision Q64 of 2026-10-28; since the same day also the bridge on
-legacy Lua 5.3.6 and minimal Lua 5.4.9, where two of its reproducers came
-from), fuzzes the bridge for 60 seconds,
-then checks the LuaCATS definitions on LuaJIT. Since
-2026-10-18 a parallel job, `linux / ASan + UBSan (core, minimal, LuaScript,
-luajit-uint)`, runs `sanitize.sh` for `core-5.4.9 core-5.5.1`, `luajit-uint`,
-`XLUA_PRESET=minimal` (the four default versions) and `XLUA_LUASCRIPT=ON` on
-5.4.9 and 5.5.1 (about 25 minutes for all four on a laptop; the job timeout
-is 45). Since 2026-10-19 a `core + LuaScript` job (`<platform> / core +
+`DEPENDENCIES.md` and `sbom.cdx.json` are current. The two C# coverage runs
+(`coverage_cs.py`, `coverage_cs_dotnet.py`) are a job of their own since
+2026-12-24, `linux / C# coverage / Lua 5.5.1`, which builds the library itself;
+the script signing check takes neither a library nor a Lua version and runs on
+the 5.3.6 leg only. The `linux / ASan + UBSan (<leg>)` jobs run
+`Test/Native/sanitize.sh`, in five legs since 2026-12-24 (two jobs before):
+
+| Leg | What |
+|---|---|
+| `legacy 5.3.6, 5.4.9` | the legacy preset on these versions |
+| `legacy 5.5.1, luajit` | the same on Lua 5.5.1 and LuaJIT, then the LuaCATS definitions on LuaJIT |
+| `fuzz, core, luajit-uint` | `core-5.4.9 core-5.5.1`, `luajit-uint`, every fuzz target's committed seed corpus once, the bridge fuzzed for 60 seconds |
+| `minimal` | `XLUA_PRESET=minimal`, the four default versions |
+| `LuaScript` | `XLUA_LUASCRIPT=ON` on 5.4.9 and 5.5.1 |
+
+The corpus replay (`Test/Fuzz/run.sh replay` and `run_bridge.sh replay`) covers
+the six targets on Lua 5.5.1, the bridge on the legacy preset, and the i64 and
+bridge targets on LuaJIT (owner decision Q64 of 2026-10-28), and since the same
+day the bridge on legacy Lua 5.3.6 and minimal Lua 5.4.9, where two of its
+reproducers came from. Since 2026-10-19 a `core + LuaScript` job (`<platform> / core +
 LuaScript / Lua <version>`, Linux and macOS, Lua 5.4.9 and 5.5.1, 45 minutes
 with a timeout per step) runs what the sanitizer jobs do not: they build the
 same libraries but never run `Test/Core`. It builds the core preset twice on
@@ -247,7 +253,7 @@ not upload: `.github/scripts/codeql-drop-vendored.py` removes results under
 **Native analysis** (`analysis.yml`) runs
 `Test/Native/analyze.sh`, `Test/Native/coverage.sh` and `Test/Fuzz/run.sh`
 (seconds per target as an input) and uploads logs, coverage HTML and crash
-reproducers. Its `coverage` job measures the legacy (Lua 5.3.6, 5.4.9,
+reproducers. Its `coverage` job, in two halves since 2026-12-24, measures the legacy (Lua 5.3.6, 5.4.9,
 5.5.1), core (5.4.9, 5.5.1, and 5.5.1 with the test points of
 `xlua_core_limits.c`), minimal (5.3.6, 5.4.9, 5.5.1) and bytecode-only
 (5.5.1) builds, and fails when a file's branch coverage drops below
@@ -459,8 +465,10 @@ it.
 
 **Concurrency.** `native-build.yml`, `codeql.yml`, `build.yml`,
 `unity-matrix.yml`, `windows-host.yml` and `analysis.yml` cancel the older run of the same pull request or branch.
-They never cancel a run on `main`. Manual `native-build.yml`, `windows-host.yml` and `analysis.yml` runs get a group
-of their own, so they are neither cancelled nor queued.
+They never cancel a run on `main`. Except in `unity-matrix.yml`, manual runs and runs on `main` get a group of their
+own (the run id), so they are neither cancelled nor queued. A shared group without cancelling is not enough: GitHub
+keeps one waiting run per group and drops the one that waited before it. `codeql.yml`, `analysis.yml`, `build.yml` and
+`meta.yml` worked that way on `main` until 2026-12-24.
 `docs.yml` (Pages) and `publish.yml` (releases) never cancel.
 
 **Timeouts.** Every job has `timeout-minutes`. `build.yml` jobs have 30
@@ -535,6 +543,25 @@ next run.
 A warm run should take about 8 to 10 runner-minutes less than a cold one. On
 the critical path, the extra sanitizer job (the longest) should end about 2.5
 minutes sooner.
+
+**Shorter pull request runs (2026-12-24).** The length of a pull request's run is the length
+of its longest job. In the last two full runs of `native-build.yml` that was one of four
+(minutes, runs [`51649721994`](https://github.com/emindeniz99/xlua-ng/actions/runs/51649721994)
+and [`51657287302`](https://github.com/emindeniz99/xlua-ng/actions/runs/51657287302), on a
+slower and a faster runner):
+
+| Job | Minutes | Now | Expected |
+|---|---|---|---|
+| `linux / ASan + UBSan (core, minimal, LuaScript, luajit-uint)` | 15.1, 9.3 | the legs `minimal`, `LuaScript` and part of `fuzz, core, luajit-uint` | 5 to 8 |
+| `linux / Lua 5.5.1` | 13.7, 8.9 | without the two coverage runs | 5 to 8 |
+| `linux / ASan + UBSan` | 9.5, 11.1 | the two `legacy` legs and part of `fuzz, core, luajit-uint` | 4 to 6 |
+| `macos / core + LuaScript / Lua 5.5.1` | 7.0, 7.8 | `core + LuaScript / Lua 5.5.1` and the same with `(tools and guides)` | 4 to 5 |
+| `coverage` in `analysis.yml` | 6.2 | two halves | 4 |
+
+The expected times are sums of the measured steps, not measurements. A whole run should take
+6 to 8 minutes instead of 11 to 15, for about 8 more runner-minutes: each new job installs
+Mono and the SDK again. The first run after the change also starts without ccache, because
+the cache keys carry the leg.
 
 Caches written by pull request runs are visible only to that pull request.
 A manual `native-build.yml` run on `main` writes caches that every run can
