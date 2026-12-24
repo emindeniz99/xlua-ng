@@ -2034,6 +2034,15 @@ static void push_floats(lua_State *L, const float *values, int size, int idx) {
 	lua_setmetatable(L, -2);
 }
 
+/* The same for the result of an operation. xlua.setmetatable may have given the type
+ * another metatable since the operation's first use: the old one knows the type's
+ * id ([1]), under which the registry has the present one. Leaves both below it. */
+static void push_result(lua_State *L, const float *values, int size, int idx) {
+	lua_rawgeti(L, idx, 1);
+	lua_rawgeti(L, LUA_REGISTRYINDEX, (int)lua_tointeger(L, -1));
+	push_floats(L, values, size, lua_istable(L, -1) ? lua_gettop(L) : idx);
+}
+
 /* Upvalue 1 is the C# function, 2 the operation. 3 and 4 belong to the first form
  * of the operation, 5 and 6 to the second: the metatables of the two operands
  * (without operands, the one of the result), nil before the samples were tried, or
@@ -2175,7 +2184,7 @@ static int struct_maths(lua_State *L) {
 	}
 	maths_calculate(&s, a, b, number, out);
 	if (s.result > 0) {
-		push_floats(L, out, s.result, lua_upvalueindex(state + 1));
+		push_result(L, out, s.result, lua_upvalueindex(state + 1));
 	} else if (s.result == 0) {
 		lua_pushnumber(L, (lua_Number)out[0]);
 	} else {
