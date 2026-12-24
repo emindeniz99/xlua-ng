@@ -350,7 +350,9 @@ def prepare(a, c, platforms):
         a.work.mkdir(parents=True, exist_ok=True)
     for p in platforms:
         project = a.work / p
-        if project.exists() and not c.dry and not (project / "phone.json").is_file():
+        # Beside the project while it is being made: what a stopped run left is ours to replace.
+        unfinished = a.work / ("%s.unfinished" % p)
+        if project.exists() and not c.dry and not (project / "phone.json").is_file() and not unfinished.is_file():
             raise Problem("%s exists and is not a project of phone.py. Move it away, or use --work DIR." % project)
         found = libraries(a, c, p, engines)
         if not c.dry:
@@ -359,6 +361,7 @@ def prepare(a, c, platforms):
                 kept = a.work / "libraries" / p / engine / file.name
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(file, kept)
+            unfinished.write_text("phone.py is making the project %s, or was stopped while it did.\n" % project, encoding="utf-8")
             if project.exists():
                 shutil.rmtree(project)
         log = a.work / "logs" / ("prepare-%s.log" % p)
@@ -370,7 +373,9 @@ def prepare(a, c, platforms):
                           "prepare.py for " + p)
         if not c.dry:
             write_state(project / "phone.json", {"unity": version, "editor": str(engines), "luascript": script, "source": source(),
-                                                 "libraries": libraries_from(a), "luajit_tried": bool(a.run or a.artifacts or wants_luajit(a))})
+                                                 "libraries": libraries_from(a), "luajit_tried": bool(a.run or a.artifacts or wants_luajit(a)),
+                                                 "luajit_failed": wants_luajit(a) and not (a.run or a.artifacts) and "luajit" not in found})
+            unfinished.unlink()
             if not script["lua55"]:
                 say("NOTE: this library has no LuaScript, so its 4 checks will say NOT RUN. A local build (without --run) has it.")
     say("PREPARED: %s" % a.work)
@@ -674,6 +679,10 @@ def follow(phone, app, build, a):
     started, told, crashes = False, None, 0
     deadline = time.monotonic() + a.wait * 60
     text, changed = "", time.monotonic()
+    # The same build may have ended in a FAIL before. The app deletes that file when it starts, but not at once.
+    before = phone.fetch(app).replace("\r", "")
+    if not re.search(r"^XLUA_PHONE_RESULT (?!PASS)", before, re.M):
+        before = None
     while time.monotonic() < deadline:
         if not started:
             todo = phone.start(app)
@@ -688,7 +697,7 @@ def follow(phone, app, build, a):
                 continue
         now = phone.fetch(app).replace("\r", "")
         # A file of an older build is not this run's.
-        if "XLUA_PHONE_BUILD " + build not in now.splitlines()[:1]:
+        if "XLUA_PHONE_BUILD " + build not in now.splitlines()[:1] or now == before:
             now = ""
         if now != text:
             text, changed = now, time.monotonic()
@@ -861,6 +870,9 @@ def run_apps(a, c, platform, report):
         r = saved[app.name]
         if app.engine not in state["luascript"]:
             say("\nLeft out: %s (no library)" % app.title)
+            if app.engine == "luajit" and state.get("luajit_failed"):
+                report.problem(explain(a.work / "logs" / ("native-%s-luajit.log" % platform), [], "The LuaJIT build for " + platform))
+                report.write()
             failed = failed or bool(a.app)   # asked for by name
             continue
         if re.search(r"^XLUA_PHONE_RESULT PASS", r.get("text", ""), re.M):

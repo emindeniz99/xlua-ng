@@ -49,7 +49,19 @@ def start():
                   "FRAMES Lua, as usual: garbage 1.2 KB in a frame"]
         lines += ["FAIL Structs: x" if failed else "PASS Structs", "XLUA_PHONE_RESULT %%s: 1 passed, %%d failed" %% ("FAIL" if failed else "PASS", failed)]
     (fake / "alive").write_text("" if crashed else "1")
-    (fake / "result.txt").write_text("\n".join(lines) + "\n")
+    # bad["slow"]: the app takes that many looks at the file until it has replaced the old one.
+    if bad.get("slow") and (fake / "result.txt").exists():
+        (fake / "slow").write_text(str(bad["slow"]))
+        (fake / "result.next").write_text("\n".join(lines) + "\n")
+    else:
+        (fake / "result.txt").write_text("\n".join(lines) + "\n")
+def look():
+    if (fake / "slow").exists():
+        n = int((fake / "slow").read_text())
+        (fake / "slow").write_text(str(n - 1))
+        if n == 0:
+            (fake / "slow").unlink()
+            (fake / "result.next").rename(fake / "result.txt")
 if name == "Unity":
     if "unity" in bad:
         end(bad["unity"], 1)
@@ -106,6 +118,7 @@ if name == "xcrun":
         running = [{"executable": "file:///private/var/containers/Bundle/Application/A/xLua%%20High.app/xLua%%20High"}] if (fake / "alive").read_text() else []
         Path(value("--json-output")).write_text(json.dumps({"result": {"runningProcesses": running}}))
     elif args[1:4] == ["device", "copy", "from"]:
+        look()
         if not (fake / "result.txt").exists():
             end("no such file", 1)
         Path(value("--destination")).write_text((fake / "result.txt").read_text())
@@ -133,6 +146,7 @@ if name == "adb":
         if args[1] == "pidof":
             end((fake / "alive").read_text())
         if args[1] == "cat":
+            look()
             end((fake / "result.txt").read_text() if (fake / "result.txt").exists() else "No such file", 0 if (fake / "result.txt").exists() else 1)
         if args[1] in ("input", "am"):
             end()
@@ -217,7 +231,7 @@ class PhoneTests(unittest.TestCase):
         r = subprocess.run([sys.executable, str(HERE / "phone.py"), "--work", str(self.work), *args, "--poll", "0.05", "--stall", "0.5",
                             "--wait", "0.3", "--applications", str(self.root / "Applications")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, timeout=600)
         self.assertEqual(code, r.returncode, r.stdout)
-        self.assertNotIn("Traceback", r.stdout)
+        self.assertNotIn('phone.py", line', r.stdout)   # a traceback of its own; a log can have one of prepare.py
         return r.stdout
 
     def problem(self, expected, *args, **bad):
@@ -332,6 +346,28 @@ class PhoneTests(unittest.TestCase):
     def test_a_failed_check_ends_with_1(self):
         self.assertIn("FAIL Structs", self.phone("android", code=1, fail=True))
 
+    def test_an_old_fail_is_not_the_new_result(self):
+        """The same build runs again after a FAIL, whose file is still there when the app starts."""
+        for platform in ["ios", "android"]:
+            (self.fake / "result.txt").unlink(missing_ok=True)
+            self.phone(platform, "--app", "on", code=1, fail=True)
+            text = self.phone(platform, "--app", "on", slow=2)
+            self.assertIn("Built already.", text)
+            self.assertIn("XLUA_PHONE_RESULT PASS", text)
+            self.assertNotIn("RESULT FAIL", text + self.report(platform))
+
+    def test_the_report_says_why_luajit_is_missing(self):
+        self.project("android", luascript={"lua55": True}, luajit_failed=True)
+        log = self.work / "logs/native-android-luajit.log"
+        log.parent.mkdir()
+        log.write_text("lj_asm.c:1:1: error: no such register\nmake: stopped\n")
+        for _ in range(2):   # also when it goes on later
+            self.assertIn("Left out: LuaJIT", self.phone("android"))
+            report = self.report("android")
+            self.assertIn("PROBLEM: The LuaJIT build for android failed", report)
+            self.assertIn("lj_asm.c:1:1: error: no such register", report)
+            self.assertIn("make: stopped", report)
+
     def test_4k_aligned_library_fails(self):
         self.assertIn("16 KB pages: FAIL", self.phone("android", "--app", "on", code=1, elf=elf(0x1000).hex()))
         self.assertIn("16 KB pages: FAIL", self.report("android"))
@@ -436,6 +472,14 @@ class PhoneTests(unittest.TestCase):
 
     def test_prepare_makes_both_projects(self):
         """With the real prepare.py and source generator: needs the .NET SDK."""
+        # A run that stops halfway: this dotnet builds nothing. The next one goes on.
+        (self.work / "ios/phone.json").unlink()
+        self.problem("is not a project of phone.py", "prepare", *self.artifacts(b"off"))
+        self.project("ios", source="older")
+        self.problem("prepare.py for ios failed", "prepare", *self.artifacts(b"off"), path=self.tools("cmake", "dotnet"))
+        self.assertTrue((self.work / "ios.unfinished").is_file())
+        (self.work / "ios").mkdir(exist_ok=True)
+        (self.work / "ios/half").write_text("")
         text = self.phone("prepare", *self.artifacts(b"off"))
         self.assertIn("PREPARED", text)
         self.assertEqual(2, text.count("has no LuaScript"), text)
@@ -452,6 +496,8 @@ class PhoneTests(unittest.TestCase):
             self.assertFalse(json.loads((self.work / p / "phone.json").read_text())["luascript"]["lua55"])
             self.assertIn("com.unity.modules.imgui", (self.work / p / "Packages/manifest.json").read_text())
         self.assertTrue((self.work / "ios/Assets/Plugins/iOS/PhoneThermal.mm").is_file())
+        self.assertFalse((self.work / "ios.unfinished").exists())
+        self.assertFalse((self.work / "ios/half").exists())
         # Prepared again, and never over a folder that is not its own.
         (self.work / "ios/phone.json").unlink()
         self.problem("is not a project of phone.py", "prepare", *self.artifacts(b"on"))
