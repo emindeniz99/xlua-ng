@@ -33,8 +33,8 @@ public static class Calls
     {
         loop(n / 10);
         GC.Collect();
-        var watch = Stopwatch.StartNew();
         sampler_start();
+        var watch = Stopwatch.StartNew();
         loop(n);
         watch.Stop();
         sampler_stop(label);
