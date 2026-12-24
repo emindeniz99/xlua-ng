@@ -243,14 +243,14 @@ namespace XLua.SourceGenerator
                 GcmMismatch = gcmDefined != ctx.Gcm ? (gcmDefined ? "on" : "off") + "|" + (ctx.Gcm ? "with" : "without") : "",
             };
             ctx.Experimental = new Experimental();
-            ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx);
+            ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx, elsewhere);
             var callLuaUses = new List<string>();
             CallLuaBridges(set2, compilation, entries, typed, ctx, notWrapped, callLuaUses, ct);
             // XLSG014: before the struct set is trimmed to what the wrappers
             // use (a Nullable<T> or an array element is pushed boxed).
             var unbound = strictMinimal ? UnboundStructs(structs, ctx, elsewhere, callLuaUses) : new List<string>();
             var exposed = strictMinimal ? ExposedStructs(structs, ctx, elsewhere, models, callLuaUses) : new List<string>();
-            HotfixBridges(set2, compilation, entries, ctx);
+            HotfixBridges(set2, compilation, entries, ctx, notWrapped);
             set2.NotWrapped = string.Join("\n", notWrapped.OrderBy(x => x, StringComparer.Ordinal));
             var trimmed = structs.Copy();
             TrimStructs(trimmed, string.Concat(set2.Types.Select(t => t.Source)) + string.Concat(set2.Interfaces.Select(t => t.Source))
@@ -630,10 +630,10 @@ namespace XLua.SourceGenerator
         // Generator.cs GenLuaRegister: the extension methods Lua finds through
         // the map (InternalGlobals.extensionMethodMap): those of ReflectionUse
         // classes, and those of [LuaCallCSharp] classes for types without a
-        // wrapper, or named in DoNotGen (the lazy member of the wrapper finds
+        // wrapper of this assembly, or named in DoNotGen (the lazy member of the wrapper finds
         // them there).
         static void ExtensionMap(WrapperSet set, Compilation compilation, EquatableArray<ConfigEntry> entries, Dictionary<string, ITypeSymbol> typed,
-            List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx)
+            List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx, Dictionary<string, string> elsewhere)
         {
             var reflectionUse = new List<INamedTypeSymbol>();
             var seen = new HashSet<string>();
@@ -656,7 +656,9 @@ namespace XLua.SourceGenerator
                 foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx))
                 {
                     var extended = m.Parameters[0].Type;
-                    if (!ctx.Wrapped.Contains(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
+                    // A wrapper from a referenced assembly does not have this
+                    // assembly's extension methods.
+                    if (!ctx.Wrapped.Contains(Names.Clr(extended)) || elsewhere.ContainsKey(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
                     {
                         methods.Add(m);
                     }

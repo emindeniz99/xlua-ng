@@ -2068,6 +2068,8 @@ namespace XLua
 			int getter_idx = abs_idx(top, GETTER_IDX);
 			int setter_idx = abs_idx(top, SETTER_IDX);
 
+			if (type != null) registerExtensionMethods(L, type, method_idx);
+
 			//begin index gen
 			LuaAPI.xlua_pushasciistring(L, "__index");
 			LuaAPI.lua_pushvalue(L, method_idx);
@@ -2201,6 +2203,31 @@ namespace XLua
 			LuaAPI.lua_pushboolean(L, isStatic);
 			LuaAPI.lua_pushstdcallcfunction(L, InternalGlobals.LazyReflectionWrap, 4);
 			LuaAPI.lua_rawset(L, idx);
+		}
+
+		// The extension methods of a type whose wrapper is in another assembly
+		// than they are: the wrapper has only those of its own assembly, and the
+		// others are in the map (AssemblyBindings.ExtensionMethods). A member of
+		// the wrapper keeps its name, as in C#.
+		static void registerExtensionMethods(RealStatePtr L, Type type, int method_idx)
+		{
+			var map = InternalGlobals.extensionMethodMap; // no scan: only what is registered
+			IEnumerable<MethodInfo> methods;
+			if (map == null || !map.TryGetValue(type, out methods)) return;
+			foreach (var m in methods)
+			{
+				if (isLeftOutOverload(m)) continue;
+				if (LuaAPI.lua_isnil(L, method_idx)) // BeginObjectRegister of a type without methods
+				{
+					LuaAPI.lua_newtable(L);
+					LuaAPI.lua_replace(L, method_idx);
+				}
+				LuaAPI.xlua_pushasciistring(L, m.Name);
+				LuaAPI.lua_rawget(L, method_idx);
+				bool free = LuaAPI.lua_isnil(L, -1);
+				LuaAPI.lua_pop(L, 1);
+				if (free) RegisterLazyFunc(L, method_idx, m.Name, type, LazyMemberTypes.Method, false);
+			}
 		}
 
 		public static void RegisterObject(RealStatePtr L, ObjectTranslator translator, int idx, string name, object obj)
