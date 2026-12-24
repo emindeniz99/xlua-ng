@@ -115,6 +115,7 @@ namespace UnityEngine
 
     public static class Debug
     {
+        public static bool isDebugBuild { get { return true; } }
         public static void Log(object message) { Console.WriteLine(message ?? "Null"); }
         public static void LogWarning(object message) { Console.WriteLine("warning: " + message); }
         public static void LogError(object message) { Console.WriteLine("error: " + message); }
@@ -141,6 +142,8 @@ namespace UnityEngine
         public static string persistentDataPath { get { return dataPath + "/persistent"; } }
         public static RuntimePlatform platform { get { return RuntimePlatform.LinuxPlayer; } }
         public static bool isEditor { get { return false; } }
+        public static string unityVersion { get { return "2021.3.0f1"; } }
+        public static int targetFrameRate { get; set; }
         public static void Quit() { }
     }
 
@@ -183,6 +186,13 @@ namespace UnityEngine
     {
         public float r, g, b, a;
         public Color(float r, float g, float b, float a) { this.r = r; this.g = g; this.b = b; this.a = a; }
+        public Color(float r, float g, float b) : this(r, g, b, 1) { }
+        public static Color white { get { return new Color(1, 1, 1); } }
+        public static Color black { get { return new Color(0, 0, 0); } }
+        public static bool operator ==(Color a, Color b) { return a.Equals(b); }
+        public static bool operator !=(Color a, Color b) { return !a.Equals(b); }
+        public override bool Equals(object other) { return base.Equals(other); }
+        public override int GetHashCode() { return base.GetHashCode(); }
     }
 
     public struct Ray
