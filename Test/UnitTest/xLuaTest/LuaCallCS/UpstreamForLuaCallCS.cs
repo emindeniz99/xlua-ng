@@ -1907,8 +1907,9 @@ namespace Upstream
                 env.SetOwnerThread();
                 if (made != null) return "making the objects: " + made.Message;
                 var queue = typeof(LuaEnv).GetField("refQueue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                CollectUntil(() => queue.GetValue(env) != null);
-                if (queue.GetValue(env) == null) r += "no finalizer queued a release; ";
+                // Two at least: with one, a Tick that releases one alone would pass.
+                CollectUntil(() => Queued(queue.GetValue(env)).Count > 1);
+                if (Queued(queue.GetValue(env)).Count < 2) r += "the finalizers queued fewer than two releases; ";
                 // The finalizer thread may still add releases: Tick owes those that are there now.
                 var before = Queued(queue.GetValue(env));
                 env.Tick();

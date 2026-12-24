@@ -1471,11 +1471,15 @@ local function values(f, ...)
     if type(value) ~= "userdata" then return type(value), tostring(value), nil end
     return "struct", floats(value, 3), debug.getmetatable(value)
 end
+local results = {dot = "number", length = "number", square = "number", distance = "number", eq = "boolean", same = "boolean"}
 local compared = 0
 local function compare(copy, when, name, ...)
     local kind, text, meta = values(plain[name], ...)
     local kind2, text2, meta2 = values(copy[name], ...)
     assert(kind == kind2 and text == text2 and meta == meta2, when .. " " .. name .. ": " .. text2 .. " in place of " .. text)
+    -- Not two error texts ("invalid arguments") that are equal: each operation gives what it is for.
+    local op = name:match("%%a+")
+    assert(kind == (results[op] or "struct"), name .. " gives a " .. kind .. ": " .. text)
     assert(kind ~= "struct" or meta == registry[meta[1]], name)
     compared = compared + 1
 end
@@ -1488,7 +1492,8 @@ local function all(copy, when)
             for _, name in ipairs(names) do
                 local op, n = name:match("(%%a+)(%%d)")
                 local a, b = o[tonumber(n)][1], o[tonumber(n)][2]
-                if op == "new" then compare(copy, when, name, _G, 0.1, 2, 3, n == "4" and 4 or nil)
+                if name == "new3" then compare(copy, when, name, _G, 0.1, 2, 3)
+                elseif name == "new4" then compare(copy, when, name, _G, 0.1, 2, 3, 4)
                 elseif op == "mul" then compare(copy, when, name, a, 0.1) compare(copy, when, name, 0.1, b)
                 elseif op == "div" then compare(copy, when, name, a, 3)
                 elseif op == "length" or op == "square" then compare(copy, when, name, b)

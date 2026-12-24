@@ -9,7 +9,8 @@ copyright notices, and license obligations remain in force.
 | Topic | English guide |
 | --- | --- |
 | Getting started | [Repository README](../README.md) |
-| Migrating from xLua | [Behaviour changes](MIGRATING.md) |
+| Upgrading from Tencent/xLua | [What hits most projects, and what to do](UPGRADING.md) |
+| Every change against xLua | [Behaviour changes](MIGRATING.md) |
 | 中文 | [快速入门与迁移 (quick start and migration)](QUICKSTART_ZH.md) |
 | Tutorial | [Tutorial](../Assets/XLua/Doc/XLua_Tutorial_EN.md) |
 | Configuration | [Configuration](../Assets/XLua/Doc/Configure_EN.md) |

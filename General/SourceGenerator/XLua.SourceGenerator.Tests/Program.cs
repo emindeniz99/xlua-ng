@@ -1378,6 +1378,36 @@ namespace Game
         }
     }
 
+    // What a [LuaCallCSharp] class inherits from classes without configuration is
+    // reached by reflection, so a player must keep it (a new user's first game,
+    // 2026-12-24: GetComponent of a MonoBehaviour was nil in the player only).
+    public static void LinkXmlKeepsInheritedMembers()
+    {
+        const string source = Usings + @"
+namespace Game
+{
+    public class Root { public int Id { get; set; } public event Action Gone; protected void Hidden() { } public void Raise() { Gone(); } }
+    public class Middle<T> : Root { public T Value; public Middle() { } public void Find<U>() { } public void Look() { } public void Look<U>() { } void Secret() { } }
+    [LuaCallCSharp] public class Known : Middle<int> { public void Known1() { } }
+    [LuaCallCSharp] public class Player : Known { }
+}";
+        const string root = "Game|Game.Root||event:Gone,method:Raise,property:Id", middle = "Game|Game.Middle`1||field:Value,method:Look";
+        foreach (var c in new (string[] Defines, string[] Expected)[]
+        {
+            (new string[0], new[] { "Game|Game.Known|all|", middle, "Game|Game.Player|all|", root }),
+            (new[] { "XLUA_PRESET_MINIMAL", "XLUA_REFLECTION" }, new[] { middle, root }),
+            (new[] { "XLUA_PRESET_MINIMAL" }, null),
+        })
+        {
+            var runtime = c.Defines.Length == 0 ? Harness.Runtime : Harness.RuntimeWith(c.Defines);
+            var run = Harness.Generate(Harness.Compile("Game", new[] { source }, new[] { runtime }, Harness.ParseWith(c.Defines)));
+            Assert.Compiles(run);
+            var xml = LinkXmlOf(run);
+            if (c.Expected == null) Assert.True(xml == null, "link.xml without the reflection fallback:\n" + xml);
+            else Same(c.Expected.OrderBy(x => x, StringComparer.Ordinal).ToArray(), LinkXmlTypes(xml), string.Join(";", c.Defines) + " link.xml types");
+        }
+    }
+
     // The obfuz rule fragment as "type|obName|element:name=obName,..." lines
     // (assembly Game), or an empty array.
     static string[] ObfuzRulesTypes(Run run)

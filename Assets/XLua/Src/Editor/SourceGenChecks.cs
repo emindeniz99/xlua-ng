@@ -16,6 +16,9 @@
 // - before a build the same check, which fails an IL2CPP build when such an
 //   assembly has [CSharpCallLua] types (they would throw InvalidCastException
 //   in the player) and warns otherwise;
+// - after each reload and before a build, a warning that names upstream's configuration lists that no
+//   attribute replaces, which the generator does not read; an IL2CPP
+//   build fails if one is a [CSharpCallLua] list;
 // - for the managed code stripper, one link.xml made of the fragments the
 //   generator writes per assembly (LinkXml.Xml): the members Lua reaches by
 //   reflection.
@@ -127,6 +130,38 @@ namespace XLua
             return GeneratorInstalled() ? LikelyCauses : NotInstalled;
         }
 
+        // The configuration lists of upstream xLua that no attribute replaces
+        // (Generator.UnconvertedLists), in the assemblies that reference xLua.
+        public static List<CSObjectWrapEditor.UnconvertedList> UnconvertedLists()
+        {
+            var xlua = typeof(LuaEnv).Assembly;
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic
+                && (a == xlua || a.GetReferencedAssemblies().Any(r => r.Name == xlua.GetName().Name))).ToList();
+            var types = new List<Type>();
+            foreach (var assembly in assemblies)
+            {
+                try
+                {
+                    types.AddRange(assembly.GetTypes());
+                }
+                catch (ReflectionTypeLoadException e)
+                {
+                    types.AddRange(e.Types.Where(t => t != null));
+                }
+            }
+            return CSObjectWrapEditor.Generator.UnconvertedLists(types, assemblies);
+        }
+
+        // One message for all lists: the Editor hides what a player lacks.
+        internal static string ListsMessage(IEnumerable<CSObjectWrapEditor.UnconvertedList> lists)
+        {
+            return "xLua: these configuration lists are not converted: " + string.Join("; ", lists.Select(l => l.ToString()).ToArray())
+                + ". The xLua source generator reads attributes only. The Editor makes up for it, so all seems well here, but in a player "
+                + "a [CSharpCallLua] delegate or interface throws \"This type must add to CSharpCallLua\", and a [LuaCallCSharp] type goes through reflection: "
+                + "slow, and stripped members are nil. Convert the lists once with XLua > Migrate Configuration to Attributes, then delete them "
+                + "(docs/UPGRADING.md)";
+        }
+
         // The Editor layer: after each domain reload.
         [InitializeOnLoadMethod]
         static void CheckAfterReload()
@@ -139,6 +174,8 @@ namespace XLua
                     Debug.LogError("xLua: assembly " + kv.Key.GetName().Name + " has xLua configuration but no generated bindings, so its types are bound "
                         + "through reflection; " + LikelyCauses);
                 }
+                var lists = UnconvertedLists();
+                if (lists.Count > 0) Debug.LogWarning(ListsMessage(lists));
             };
         }
 
@@ -229,10 +266,13 @@ namespace XLua
 
         public void OnPreprocessBuild(BuildReport report)
         {
-            var missing = SourceGenChecks.AssembliesWithoutBindings();
-            if (missing.Count == 0) return;
             var target = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(report.summary.platformGroup);
             bool il2cpp = PlayerSettings.GetScriptingBackend(target) == ScriptingImplementation.IL2CPP;
+            var lists = SourceGenChecks.UnconvertedLists();
+            if (il2cpp && lists.Any(l => l.Kind == "CSharpCallLua" && l.Types.Count > 0)) throw new BuildFailedException(SourceGenChecks.ListsMessage(lists));
+            if (lists.Count > 0) Debug.LogWarning(SourceGenChecks.ListsMessage(lists));
+            var missing = SourceGenChecks.AssembliesWithoutBindings();
+            if (missing.Count == 0) return;
             var names = string.Join(", ", missing.Keys.Select(a => a.GetName().Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
             var callLua = missing.Where(kv => kv.Value).Select(kv => kv.Key.GetName().Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
             if (il2cpp && callLua.Length > 0)

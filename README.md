@@ -23,7 +23,7 @@ its own yet; it is not affiliated with or endorsed by Tencent. It keeps the `XLu
 - **New to xLua:** the [quick start](#quick-start) puts the package into your project, runs a script with a type of your game,
   and ends with the [build for a phone](#3-build-for-a-phone).
 - **Coming from Tencent/xLua:** [what is different](#what-is-different-from-xlua) and
-  [what to do once](#migrating-from-tencentxlua). 中文：[快速入门与迁移](docs/QUICKSTART_ZH.md).
+  [upgrading a project](docs/UPGRADING.md). 中文：[快速入门与迁移](docs/QUICKSTART_ZH.md).
 - **Not sure that it is the right library?**
   [MoonSharp or xLua-NG](https://github.com/emindeniz99/moonsharp/blob/master/docs/choosing.md), an interpreter in pure C#, side
   by side with measured numbers.
@@ -419,7 +419,8 @@ those systems ([compiler versions](build/SOURCEGEN_SPIKE.md#notes)).
 
 ## Migrating from Tencent/xLua
 
-[MIGRATING.md](docs/MIGRATING.md) lists every behaviour change against
+[UPGRADING.md](docs/UPGRADING.md) is one page with what most projects meet, each with
+its error text and the remedy. [MIGRATING.md](docs/MIGRATING.md) lists every behaviour change against
 upstream and what to do once: install the source generator, convert the
 configuration lists, delete the output of Generate Code, and check the asmdef
 references. [UPSTREAM.md](UPSTREAM.md) tracks the upstream issues and their

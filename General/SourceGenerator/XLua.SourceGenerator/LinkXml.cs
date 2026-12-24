@@ -10,6 +10,8 @@
 //   and minimal with HOTFIX_ENABLE), as LinkXmlGen did for every one; strict
 //   minimal keeps only what the wrappers call (owner decision Q75 of
 //   2026-10-29);
+// - the public members that a [LuaCallCSharp] class inherits from classes
+//   without configuration, where the build has the reflection fallback;
 // - lazy members of wrapped types: [DoNotGen] members and the members the
 //   generator left to reflection (section 5.5), one element per member name.
 //   A type kept whole needs no member entries, so LinkXmlDocument drops them.
@@ -95,6 +97,43 @@ namespace XLua.SourceGenerator
             if (!PreserveBoundTypes(compilation)) return lines;
             foreach (var t in luaCallCSharp) lines.Add(LinkLine(t, element, ""));
             return lines;
+        }
+
+        // The public members that a [LuaCallCSharp] class inherits from base classes
+        // that are not configured. Lua reaches them through reflection: without an
+        // entry, player:GetComponent(...) works in the Editor and is nil in a
+        // player, since [LuaCallCSharp] on the game's own class does not cover
+        // MonoBehaviour and Component. Only where the reflection fallback is
+        // compiled: without it such a type raises an error. The Editor's compiler
+        // also sees members that players do not have; UnityLinker ignores those.
+        // A name that only generic methods have is left out: Lua seldom reaches one,
+        // and those of UnityEngine.Object would double the cost.
+        static List<string> InheritedLinkLines(Compilation compilation, List<INamedTypeSymbol> luaCallCSharp)
+        {
+            var lines = new List<string>();
+            var set = Symbols(compilation);
+            if (set.Contains("XLUA_PRESET_MINIMAL") && !set.Contains("XLUA_REFLECTION")) return lines;
+            var done = new HashSet<string>(luaCallCSharp.Select(LinkName));
+            foreach (var t in luaCallCSharp.Where(x => x.TypeKind == TypeKind.Class))
+            {
+                for (var b = t.BaseType; b != null && b.SpecialType != SpecialType.System_Object; b = b.BaseType)
+                {
+                    if (!done.Add(LinkName(b))) continue;
+                    foreach (var m in b.GetMembers().Where(x => x.DeclaredAccessibility == Accessibility.Public))
+                    {
+                        string element = m is IMethodSymbol f ? f.MethodKind == MethodKind.Ordinary && !f.IsGenericMethod ? "method" : null
+                            : m is IPropertySymbol ? "property" : m is IFieldSymbol ? "field" : m is IEventSymbol ? "event" : null;
+                        if (element != null) lines.Add(LinkLine(b, element, m.MetadataName));
+                    }
+                }
+            }
+            return lines;
+        }
+
+        static HashSet<string> Symbols(Compilation compilation)
+        {
+            var options = compilation.SyntaxTrees.Select(x => x.Options).OfType<CSharpParseOptions>().FirstOrDefault();
+            return new HashSet<string>(options == null ? new string[0] : options.PreprocessorSymbolNames);
         }
 
         // ---- which builds keep [LuaCallCSharp] types whole ----

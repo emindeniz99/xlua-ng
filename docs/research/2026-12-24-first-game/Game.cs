@@ -49,6 +49,7 @@ public class Game : MonoBehaviour
     Buy buy;
     Reload reload;
     float nextShot;
+    bool patched;
 
     void Start()
     {
@@ -92,7 +93,7 @@ public class Game : MonoBehaviour
     public void OnReloadButton() { reload("shop"); }
 
     // Patches the released game: Tower.DamageTo is [Hotfix].
-    public void OnPatch(string lua) { luaEnv.DoString(lua, "@patch.lua"); }
+    public void OnPatch(string lua) { luaEnv.DoString(lua, "@patch.lua"); patched = true; }
 
     void OnDestroy()
     {
@@ -103,6 +104,7 @@ public class Game : MonoBehaviour
     void Release()
     {
         stop();
+        if (patched) luaEnv.DoString("xlua.hotfix(CS.Tower, 'DamageTo', nil)");   // Dispose refuses while a patch is installed
         start = stop = null;
         update = null;
         buy = null;

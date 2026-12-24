@@ -9,6 +9,7 @@ export const groups = [
       { slug: 'quickstart-zh', title: '中文快速入门', source: 'docs/QUICKSTART_ZH.md' },
       { slug: 'examples', title: 'Examples', source: 'docs/EXAMPLES.md' },
       { slug: 'contributing', title: 'Contributing', source: 'CONTRIBUTING.md' },
+      { slug: 'upgrading', title: 'Upgrading from Tencent/xLua', source: 'docs/UPGRADING.md' },
       { slug: 'migrating', title: 'Migrating from xLua', source: 'docs/MIGRATING.md' },
       { slug: 'changes', title: 'Changelog', source: 'CHANGELOG.md' },
       { slug: 'features', title: 'Features', source: 'Assets/XLua/Doc/features.md' },
