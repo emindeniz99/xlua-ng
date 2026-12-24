@@ -323,7 +323,7 @@ typedef struct GCstr {
 typedef struct GCudata {
   GCHeader;
   uint8_t udtype;	/* Userdata type. */
-  uint8_t unused2;
+  uint8_t plain;	/* xlua-ng: in the list of all objects, not in the userdata list. */
   GCRef env;		/* Should be at same offset in GCfunc. */
   MSize len;		/* Size of payload. */
   GCRef metatable;	/* Must be at same offset in GCtab. */

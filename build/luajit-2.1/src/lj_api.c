@@ -762,6 +762,16 @@ LUA_API void *lua_newuserdata(lua_State *L, size_t size)
   return uddata(ud);
 }
 
+/* xlua-ng: lua_newuserdata for a userdata that will have no finalizer. A
+** metatable with __gc still works when lua_setmetatable gives it one; a __gc
+** added to its metatable later does not, as in PUC Lua. */
+void *xlua_newuserdata_plain(lua_State *L, size_t size)
+{
+  void *data = lua_newuserdata(L, size);
+  lj_udata_plain(G(L), udataV(L->top-1));
+  return data;
+}
+
 LUA_API void lua_concat(lua_State *L, int n)
 {
   lj_checkapi_slot(n);
@@ -1037,6 +1047,8 @@ LUA_API int lua_setmetatable(lua_State *L, int idx)
     setgcref(udataV(o)->metatable, obj2gco(mt));
     if (mt)
       lj_gc_objbarrier(L, udataV(o), mt);
+    if (udataV(o)->plain && lj_meta_fastg(g, mt, MM_gc))  /* xlua-ng */
+      lj_udata_unplain(g, udataV(o));
   } else {
     /* Flush cache, since traces specialize to basemt. But not during __gc. */
     if (lj_trace_flushall(L))

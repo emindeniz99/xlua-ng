@@ -18,6 +18,7 @@ GCudata *lj_udata_new(lua_State *L, MSize sz, GCtab *env)
   newwhite(g, ud);  /* Not finalized. */
   ud->gct = ~LJ_TUDATA;
   ud->udtype = UDTYPE_USERDATA;
+  ud->plain = 0;  /* xlua-ng */
   ud->len = sz;
   /* NOBARRIER: The GCudata is new (marked white). */
   setgcrefnull(ud->metatable);
@@ -26,6 +27,32 @@ GCudata *lj_udata_new(lua_State *L, MSize sz, GCtab *env)
   setgcrefr(ud->nextgc, mainthread(g)->nextgc);
   setgcref(mainthread(g)->nextgc, obj2gco(ud));
   return ud;
+}
+
+/* xlua-ng: move a new userdata from the head of the userdata list to the list
+** of all other objects, which the atomic phase does not walk. */
+void lj_udata_plain(global_State *g, GCudata *ud)
+{
+  setgcrefr(mainthread(g)->nextgc, ud->nextgc);
+  setgcrefr(ud->nextgc, g->gc.root);
+  setgcref(g->gc.root, obj2gco(ud));
+  ud->plain = 1;
+}
+
+/* xlua-ng: a plain userdata got a metatable with __gc. Only the userdata list
+** is searched for finalizers, so it goes there, as luaC_checkfinalizer does in
+** PUC Lua. The walk ends at once for a new object. */
+void lj_udata_unplain(global_State *g, GCudata *ud)
+{
+  GCRef *p = &g->gc.root;
+  while (gcref(*p) != obj2gco(ud))
+    p = &gcref(*p)->gch.nextgc;
+  if (mref(g->gc.sweep, GCRef) == &ud->nextgc)
+    setmref(g->gc.sweep, p);  /* The sweep goes on after the object before it. */
+  setgcrefr(*p, ud->nextgc);
+  setgcrefr(ud->nextgc, mainthread(g)->nextgc);
+  setgcref(mainthread(g)->nextgc, obj2gco(ud));
+  ud->plain = 0;
 }
 
 void LJ_FASTCALL lj_udata_free(global_State *g, GCudata *ud)

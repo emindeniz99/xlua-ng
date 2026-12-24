@@ -359,6 +359,22 @@
     "dd23467f2d47 +/* xlua-ng: raises an error when little C stack is left (build/xlua_core.c). */"
    ]
   },
+  "Userdata without a finalizer in `lj_udata.c` and `lj_api.c` (LuaJIT)": {
+   "luajit-2.1/src/lj_api.c": [
+    "9a72bb20d100 +/* xlua-ng: lua_newuserdata for a userdata that will have no finalizer. A",
+    "bb6e30ed53b2 +    if (udataV(o)->plain && lj_meta_fastg(g, mt, MM_gc))  /* xlua-ng */"
+   ],
+   "luajit-2.1/src/lj_obj.h": [
+    "b7683a633a14 +  uint8_t plain;\t/* xlua-ng: in the list of all objects, not in the userdata list. */"
+   ],
+   "luajit-2.1/src/lj_udata.c": [
+    "c4b2fd84c64f +  ud->plain = 0;  /* xlua-ng */",
+    "0de78e4ea922 +}"
+   ],
+   "luajit-2.1/src/lj_udata.h": [
+    "33c2f2f27890 +LJ_FUNC void lj_udata_plain(global_State *g, GCudata *ud);  /* xlua-ng */"
+   ]
+  },
   "Static C runtime build script (LuaJIT)": {
    "luajit-2.1/src/msvcbuild_mt.bat": [
     "added-98af977a0172 the file is not in the release"
