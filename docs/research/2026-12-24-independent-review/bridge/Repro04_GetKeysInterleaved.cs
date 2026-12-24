@@ -9,7 +9,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro04.exe $HERE/Repro04_GetKeysInterleaved.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro04.exe zip
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro04_GetKeysInterleaved.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro04_GetKeysInterleaved.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll zip
 //
 // Argument "zip" (default): Enumerable.Zip over the keys of two tables.

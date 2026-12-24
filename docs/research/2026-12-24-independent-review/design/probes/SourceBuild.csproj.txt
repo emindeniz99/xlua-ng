@@ -7,6 +7,9 @@
     dotnet build -p:XLuaRepo=<path to the repository> [-p:XLuaDefines=XLUA_LUASCRIPT]
     cp <repository>/build/plugin_lua55/Plugins/x86_64/libxlua.so bin/Debug/net10.0/
     dotnet bin/Debug/net10.0/<name>.dll
+  With XLUA_LUASCRIPT, copy a library built with -DXLUA_LUASCRIPT=ON instead (LuaScriptProbe.cs
+  has the commands): the default library has no sandbox, and new LuaScript() then throws
+  NotSupportedException.
   With General/README.md's "Quick start" as the program, this prints
     XLua.LuaException: [string "chunk"]:1: No such type: System.Console.WriteLine
   unless C# has used System.Console before the script runs.

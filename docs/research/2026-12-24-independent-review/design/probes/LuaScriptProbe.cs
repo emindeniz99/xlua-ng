@@ -1,7 +1,7 @@
 // LuaScript first errors. LuaScript needs C# 7.2 or later, so Mono's mcs cannot compile it
 // (Tools/build_tools.py --define XLUA_LUASCRIPT fails with CS1644); use the .NET SDK.
 //
-// Build and run (repository root, .NET SDK 8 or later, Linux x64):
+// Build and run (repository root, .NET SDK 10 or later: the project targets net10.0; Linux x64):
 //   cmake -S build -B ../nat-ls -DXLUA_LUASCRIPT=ON && cmake --build ../nat-ls
 //   Put this file and SourceBuild.csproj.txt (renamed to ls.csproj) in ../ls-net, then
 //   (cd ../ls-net && dotnet build -p:XLuaDefines=XLUA_LUASCRIPT -p:XLuaRepo=<path to the repository>)

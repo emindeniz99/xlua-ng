@@ -10,7 +10,7 @@
 //   mcs -define:XLUA_GENERAL -r:$OUT/XLua.Mini.dll -out:$OUT/Repro02.exe $HERE/Repro02_ExceptionToStringThrows.cs
 //   LD_LIBRARY_PATH=$OUT timeout 60 mono $OUT/Repro02.exe
 // .NET 10 (CoreCLR), with the same $OUT:
-//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$HERE/Repro02_ExceptionToStringThrows.cs -o $OUT/dn
+//   dotnet build $HERE/dotnet/Repro.csproj -p:XLuaRepo=$PWD -p:Repro=$(realpath $HERE/Repro02_ExceptionToStringThrows.cs) -o $OUT/dn
 //   LD_LIBRARY_PATH=$OUT timeout 60 dotnet $OUT/dn/Repro.dll
 // For reflection wrappers add FORCE_REFLECTION to the first -define (or -p:ExtraDefines=FORCE_REFLECTION).
 //
