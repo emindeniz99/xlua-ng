@@ -371,9 +371,10 @@ def source_gen_pass():
     shutil.copy2(pristine, exe2)
     shutil.copy2(a.plugin, multi_sg / a.plugin.name)
     second_sg = multi_sg / "HotfixFixture.SecondSG.dll"
-    # C# 12 for the `ref readonly` parameters of RemoteReadonlyArgs*.
+    # C# 12 for the `ref readonly` parameters of RemoteReadonlyArgs*. Optimized, as players are compiled: the IL
+    # differs (RemoteCtorSwitch needs a switch whose cases jump straight to the constructor's ret).
     builder.compile(second_sg, [repo / "Test/Native/HotfixFixtureSecondSG.cs"], refs=[exe2], defines=DEFINES, library=True,
-                    langversion="12")
+                    langversion="12", extra=["-optimize+"])
     if not list(builder.generated(second_sg).rglob("XLua.HotfixBridges.g.cs")):
         raise SystemExit("the source generator wrote no HotfixBridges for " + second_sg.name)
     maps = []

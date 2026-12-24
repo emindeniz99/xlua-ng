@@ -242,7 +242,8 @@ namespace XLua
         {
             try
             {
-                for (int i = 0; i < ps.Length; i++)
+                // A null array (Sum(null)) is no arguments, as the bridges of the default mode pass it.
+                for (int i = 0; ps != null && i < ps.Length; i++)
                 {
                     luaEnv.translator.PushByType<T>(luaEnv.L, ps[i]);
                 }

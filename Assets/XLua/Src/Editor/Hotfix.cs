@@ -1358,6 +1358,20 @@ namespace XLua
                         instruction.Operand = originToNewTarget[target];
                     }
                 }
+                // A switch has one target per case. An optimizing compiler sends a
+                // case with an empty body straight to the ret; left alone, that
+                // case returned without the constructor's hotfix.
+                Instruction[] targets = instruction.Operand as Instruction[];
+                if (targets != null)
+                {
+                    for (int i = 0; i < targets.Length; i++)
+                    {
+                        if (originToNewTarget.ContainsKey(targets[i]))
+                        {
+                            targets[i] = originToNewTarget[targets[i]];
+                        }
+                    }
+                }
             }
 
             // A try block or handler that ended at an old ret (a try/finally or
@@ -2140,6 +2154,14 @@ namespace XLua
 #elif UNITY_EDITOR_WIN
             var mono_path = Path.Combine(Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName),
                 "Data/MonoBleedingEdge/bin/mono.exe");
+#else
+            // The Linux editor: Data/MonoBleedingEdge next to the Unity executable.
+            var mono_path = Path.Combine(Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName),
+                "Data/MonoBleedingEdge/bin/mono");
+            if (!File.Exists(mono_path))
+            {
+                UnityEngine.Debug.LogError("can not find mono!");
+            }
 #endif
             var inject_tool_path = "./Tools/XLuaHotfixInject.exe";
             // A missing injector or Cecil file stops injection; tools built from an

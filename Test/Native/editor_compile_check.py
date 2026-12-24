@@ -173,6 +173,7 @@ def configurations():
     editor("editor-win", host="win")
     editor("editor-linux", host="linux")
     editor("editor-osx-hotfix", ["HOTFIX_ENABLE"])
+    editor("editor-linux-hotfix", ["HOTFIX_ENABLE"], host="linux")
     editor("editor-osx-features", FEATURES)
     editor("editor-osx-thread-safe", ["THREAD_SAFE"])
     editor("editor-osx-gen-code-minimize", ["GEN_CODE_MINIMIZE"])

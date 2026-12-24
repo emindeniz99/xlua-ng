@@ -492,34 +492,60 @@ namespace XLua
             }
         }
 
+        // One step of a GetKeys traversal. Between two steps nothing of it stays
+        // on the Lua stack: the last key waits in `cursor`, a Lua table of its
+        // own. Enumerators can so be advanced in turn, from Lua (a C# call per
+        // step), with other use of the LuaEnv in between, or be left unfinished:
+        // the cursor is collected like any LuaTable. The traversal used to keep
+        // table, key and value on the stack across the yield, where every other
+        // user of the stack moved or removed them.
+        // True: the key is at -2 (below its value); the caller reads it and
+        // restores the stack to oldTop. False: the traversal ended.
+        bool nextKey(RealStatePtr L, LuaTable cursor, int oldTop)
+        {
+            LuaAPI.lua_getref(L, luaReference);
+            cursor.push(L, luaEnv);
+            LuaAPI.xlua_rawgeti(L, -1, 1);
+            int more = LuaAPI.xlua_pnext(L, -3);
+            if (more < 0)
+            {
+                luaEnv.ThrowExceptionFromError(oldTop);
+            }
+            if (more == 0)
+            {
+                return false;
+            }
+            LuaAPI.lua_pushvalue(L, -2);
+            LuaAPI.xlua_rawseti(L, -4, 1);
+            return true;
+        }
+
 #if THREAD_SAFE || HOTFIX_ENABLE
         [Obsolete("not thread safe!", true)]
 #endif
         public IEnumerable GetKeys()
         {
-            var L = State;
             var translator = luaEnv.translator;
-            int oldTop = LuaAPI.lua_gettop(L);
-            try
+            using (LuaTable cursor = luaEnv.NewTable())
             {
-                LuaAPI.lua_getref(L, luaReference);
-                LuaAPI.lua_pushnil(L);
-                int more;
-                while ((more = LuaAPI.xlua_pnext(L, -2)) > 0)
+                while (true)
                 {
-                    yield return translator.GetObject(L, -2);
-                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
-                }
-                if (more < 0)
-                {
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                }
-            }
-            finally
-            {
-                if (luaEnv.rawL != RealStatePtr.Zero)
-                {
-                    LuaAPI.lua_settop(L, oldTop);
+                    var L = State; // throws if the loop's body disposed the env or this table
+                    int oldTop = LuaAPI.lua_gettop(L);
+                    object key;
+                    try
+                    {
+                        if (!nextKey(L, cursor, oldTop))
+                        {
+                            yield break;
+                        }
+                        key = translator.GetObject(L, -2);
+                    }
+                    finally
+                    {
+                        LuaAPI.lua_settop(L, oldTop);
+                    }
+                    yield return key;
                 }
             }
         }
@@ -529,34 +555,35 @@ namespace XLua
 #endif
         public IEnumerable<T> GetKeys<T>()
         {
-            var L = State;
             var translator = luaEnv.translator;
-            int oldTop = LuaAPI.lua_gettop(L);
-            try
+            using (LuaTable cursor = luaEnv.NewTable())
             {
-                LuaAPI.lua_getref(L, luaReference);
-                LuaAPI.lua_pushnil(L);
-                int more;
-                while ((more = LuaAPI.xlua_pnext(L, -2)) > 0)
+                while (true)
                 {
-                    if (translator.Assignable<T>(L, -2))
+                    var L = State; // throws if the loop's body disposed the env or this table
+                    int oldTop = LuaAPI.lua_gettop(L);
+                    T key = default(T);
+                    bool found = false;
+                    try
                     {
-                        T v;
-                        translator.Get(L, -2, out v);
-                        yield return v;
+                        if (!nextKey(L, cursor, oldTop))
+                        {
+                            yield break;
+                        }
+                        if (translator.Assignable<T>(L, -2))
+                        {
+                            translator.Get(L, -2, out key);
+                            found = true;
+                        }
                     }
-                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
-                }
-                if (more < 0)
-                {
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                }
-            }
-            finally
-            {
-                if (luaEnv.rawL != RealStatePtr.Zero)
-                {
-                    LuaAPI.lua_settop(L, oldTop);
+                    finally
+                    {
+                        LuaAPI.lua_settop(L, oldTop);
+                    }
+                    if (found)
+                    {
+                        yield return key;
+                    }
                 }
             }
         }
