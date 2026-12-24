@@ -59,6 +59,7 @@ namespace XLua.SourceGenerator
                 foreach (var m in HotfixMethods(type, flags))
                 {
                     if (InjectByGeneric(m, flags)) continue;
+                    ctx.Experimental.Add(m);
                     string key = SignatureKey.Of(m, KeyPurpose.Hotfix, flags);
                     if (!keys.ContainsKey(key)) keys.Add(key, HotfixSignature(m, flags, objectType));
                 }

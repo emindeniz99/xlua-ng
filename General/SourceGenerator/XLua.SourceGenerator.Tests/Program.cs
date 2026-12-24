@@ -1847,6 +1847,39 @@ namespace Game
             Assert.True(Overloads(player, name, false).Length > 0, name + " is bound");
     }
 
+    // An [Experimental] member or type (C# 12) is a compile error with the id of
+    // the attribute. The files that name one turn off that id, and no other file
+    // turns off any. (The Roslyn of these tests does not know the attribute.)
+    public static void ExperimentalIdsAreTurnedOff()
+    {
+        var run = Harness.Generate("Game", Usings + @"
+using System.Diagnostics.CodeAnalysis;
+namespace System.Diagnostics.CodeAnalysis { public class ExperimentalAttribute : Attribute { public ExperimentalAttribute(string id) { } } }
+namespace Game
+{
+    [Experimental(""T1"")] public class New { public class Nested { } }
+    [LuaCallCSharp] public class Members { [Experimental(""M2"")] public int F() { return 1; } [Experimental(""M1"")] public int P { get; set; } public int G() { return 1; } }
+    [LuaCallCSharp] public class Signature { public int F(List<New.Nested[]> a) { return 1; } }
+    [LuaCallCSharp] public class Plain { public int F() { return 1; } [Experimental(""X1"")] internal int Hidden() { return 1; } }
+    [CSharpCallLua] public delegate void Callback(New a);
+    [CSharpCallLua] public interface IView { [Experimental(""I1"")] int Show(); }
+    [CSharpCallLua] public interface IPlain { int Show(); }
+    [GCOptimize] public struct Point { [Experimental(""S1"")] public int x; public int y; }
+}");
+        Assert.Compiles(run);
+        Func<string, string> pragma = part => string.Join("+", run.Result.GeneratedSources.Select(s => s.SourceText).Where(t => t.ToString().Contains(part))
+            .SelectMany(t => t.ToString().Split('\n')).Where(l => l.StartsWith("#pragma") && !l.Contains("CS0618")));
+        Assert.Equal("#pragma warning disable M1, M2", pragma("the Lua wrapper of Game.Members"), "members");
+        Assert.Equal("#pragma warning disable T1", pragma("the Lua wrapper of Game.Signature"), "a type in a signature");
+        Assert.Equal("", pragma("the Lua wrapper of Game.Plain"), "a type without any");
+        Assert.Equal("#pragma warning disable I1", pragma("the interface bridge of Game.IView"), "an interface");
+        Assert.Equal("", pragma("the interface bridge of Game.IPlain"), "an interface without any");
+        foreach (var file in new[] { "the registration of", "the delegate bridges of", "the GCOptimize push", "the GCOptimize struct packing" })
+            Assert.Equal("#pragma warning disable I1, M1, M2, S1, T1", pragma(file), file);
+        run = Harness.Generate("Game", WrapperSource);
+        Assert.True(!run.Result.GeneratedSources.Select(s => s.SourceText).Any(t => t.ToString().Split('\n').Any(l => l.StartsWith("#pragma") && !l.Contains("CS0618"))), "no other #pragma line");
+    }
+
     // Members that C# itself cannot call, or whose type it cannot name in a
     // wrapper, are left out: the code did not compile.
     public static void MembersCSharpCannotCallAreLeftOut()

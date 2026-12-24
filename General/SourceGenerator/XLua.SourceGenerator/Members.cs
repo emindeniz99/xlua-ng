@@ -114,6 +114,8 @@ namespace XLua.SourceGenerator
         // GEN_CODE_MINIMIZE wrappers (Wrappers.GcmParameters): XLua was compiled
         // with the define, so its Utils registers CSharpWrapper delegates.
         public bool Gcm;
+        // Of the file whose source is built now: every bound member passes IsObsolete.
+        public Experimental Experimental = new Experimental();
 
         public static readonly string[] OperatorNames =
         {
@@ -130,7 +132,11 @@ namespace XLua.SourceGenerator
 
         public bool IsObsolete(ISymbol symbol)
         {
-            return Names.IsObsolete(symbol, ObsoleteErrorsOnly) || Names.IsObsolete(FirstDeclaration(symbol), true);
+            var first = FirstDeclaration(symbol);
+            if (Names.IsObsolete(symbol, ObsoleteErrorsOnly) || Names.IsObsolete(first, true)) return true;
+            Experimental.Add(symbol);
+            Experimental.Add(first);
+            return false;
         }
 
         // The member an override replaces, at the start of the chain: C# binds a

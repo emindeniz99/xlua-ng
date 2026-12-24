@@ -29,7 +29,7 @@ programs, 116 written shapes, and every public type of the class library as
 | Class library | `LuaCallCSharp` | `CSharpCallLua` | `GCOptimize` |
 |---|---|---|---|
 | Mono 4.5 API, Roslyn 4.3.1, C# 9 | 3,265 types: 0 errors | 455: 0 | 652: 0 |
-| .NET 10, current Roslyn | 3,661: 97 errors, all `[Experimental]` members | 412: 0 | 989: 0 |
+| .NET 10, current Roslyn | 3,661: 97 errors, all `[Experimental]` members (0 since 2026-12-24) | 412: 0 | 989: 0 |
 
 ## Found and fixed
 
@@ -110,6 +110,5 @@ on LuaJIT. Not run: IL2CPP, Unity's own compiler, Windows and macOS.
    code and works in emitted code and reflection. Upstream is the same.
 3. A number or string for a `[GCOptimize]` class parameter raises in generated
    code and passes null in the others.
-4. `[Experimental]` members (C# 12) need a `#pragma` in the generated file; the
-   wrapper does not compile. Unity's C# 9 has no such members; .NET 10's class
-   library has 97 errors from them.
+4. `[Experimental]` members (C# 12) did not compile in a wrapper. Fixed on
+   2026-12-24: each generated file turns off the diagnostic ids it names.

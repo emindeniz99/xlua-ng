@@ -1430,6 +1430,9 @@ pushers (M4):
   before 4.10) get info `XLSG004` and no bridge, and convert as an
   unconfigured type does. The legacy generator wrote bridges for most of them
   that did not compile, or left a generic interface method unimplemented.
+- **`[Experimental]` members (C# 12)** are bound. A generated file that names one
+  turns off its diagnostic id with a `#pragma`; no other file does. Your own code
+  that uses the member still gets the error.
 - **GCOptimize as with the legacy generator:** packable `[GCOptimize]` structs
   and `[LuaCallCSharp]` enums are pushed, read and updated without boxing,
   `PackAsTable` structs as tables, unpackable ones and classes read from Lua
