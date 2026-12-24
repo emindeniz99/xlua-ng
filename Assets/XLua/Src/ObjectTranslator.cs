@@ -294,7 +294,7 @@ namespace XLua
         {
             foreach(var assemblie in assemblies_usorted)
             {
-                if (assemblie.FullName.StartsWith(name) && !assemblies.Contains(assemblie))
+                if (assemblie.FullName.StartsWith(name, StringComparison.Ordinal) && !assemblies.Contains(assemblie))
                 {
                     assemblies.Add(assemblie);
                     break;
@@ -773,7 +773,7 @@ namespace XLua
                     : bridge.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
                 for (int i = 0; i < methods.Length; i++)
                 {
-                    if (methods[i].IsGenericMethodDefinition || !(methods[i].Name.StartsWith("__Gen_Delegate_Imp") || methods[i].Name == "Action"))
+                    if (methods[i].IsGenericMethodDefinition || !(methods[i].Name.StartsWith("__Gen_Delegate_Imp", StringComparison.Ordinal) || methods[i].Name == "Action"))
                     {
                         continue;
                     }

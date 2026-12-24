@@ -884,7 +884,7 @@ namespace XLua
 					FieldInfo field = fields[i];
 					string fieldName = field.Name;
 					// skip hotfix inject field
-					if (field.IsStatic && (field.Name.StartsWith("__Hotfix") || field.Name.StartsWith("_c__Hotfix")) && typeof(Delegate).IsAssignableFrom(field.FieldType))
+					if (field.IsStatic && (field.Name.StartsWith("__Hotfix", StringComparison.Ordinal) || field.Name.StartsWith("_c__Hotfix", StringComparison.Ordinal)) && typeof(Delegate).IsAssignableFrom(field.FieldType))
 					{
 						continue;
 					}
@@ -1010,12 +1010,12 @@ namespace XLua
 						}
 					}
 
-					if ((method_name.StartsWith("add_") || method_name.StartsWith("remove_")) && method.IsSpecialName)
+					if ((method_name.StartsWith("add_", StringComparison.Ordinal) || method_name.StartsWith("remove_", StringComparison.Ordinal)) && method.IsSpecialName)
 					{
 						continue;
 					}
 
-					if (method_name.StartsWith("op_") && method.IsSpecialName) // Operators
+					if (method_name.StartsWith("op_", StringComparison.Ordinal) && method.IsSpecialName) // Operators
 					{
 						if (InternalGlobals.supportOp.ContainsKey(method_name))
 						{
@@ -1024,12 +1024,12 @@ namespace XLua
 						}
 						continue;
 					}
-					else if (method_name.StartsWith("get_") && method.IsSpecialName && method.GetParameters().Length != 1) // getter of property
+					else if (method_name.StartsWith("get_", StringComparison.Ordinal) && method.IsSpecialName && method.GetParameters().Length != 1) // getter of property
 					{
 						string prop_name = method.Name.Substring(4);
 						entries.Add(methodEntry(Kind.Getter, prop_name, method.IsStatic, method.DeclaringType, prop_name, new MemberInfo[] { method }));
 					}
-					else if (method_name.StartsWith("set_") && method.IsSpecialName && method.GetParameters().Length != 2) // setter of property
+					else if (method_name.StartsWith("set_", StringComparison.Ordinal) && method.IsSpecialName && method.GetParameters().Length != 2) // setter of property
 					{
 						string prop_name = method.Name.Substring(4);
 						entries.Add(methodEntry(Kind.Setter, prop_name, method.IsStatic, method.DeclaringType, prop_name, new MemberInfo[] { method }));
@@ -1093,7 +1093,7 @@ namespace XLua
 					MethodKey method_key = pending_order[i];
 					MemberInfo[] group = pending_methods[method_key].ToArray();
 					Entry entry;
-					if (method_key.Name.StartsWith("op_")) // Operators
+					if (method_key.Name.StartsWith("op_", StringComparison.Ordinal)) // Operators
 					{
 						entry = methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group);
 					}

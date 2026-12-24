@@ -1016,6 +1016,62 @@ namespace Upstream
         }
     }
 
+    // Internal, so every mode wraps it by reflection. Members told apart by the
+    // start of their name (get_, set_, add_, remove_, op_), next to ordinary
+    // methods whose names are close to those. "\u0640" (a letter that comparisons
+    // by culture skip) made a method of its own look like an operator.
+    internal class PrefixedNames
+    {
+        public int Id { get; set; }
+        public int ItemInfo { get { return 7; } }
+        public static int Instances { get; set; }
+        public event Action Initialized;
+        public int this[string key] { get { return key.Length; } }
+        public void Raise() { if (Initialized != null) Initialized(); }
+        public string get_info() { return "get_info"; }
+        public string add_item() { return "add_item"; }
+        public string \u0640op_Implicit() { return "letter op_"; }
+        public static PrefixedNames operator +(PrefixedNames a, PrefixedNames b) { return new PrefixedNames { Id = a.Id + b.Id }; }
+    }
+
+    public static class NamesInCultures
+    {
+        public static object Make() { return new PrefixedNames(); }
+
+        const string Chunk = @"
+            local o = CS.Upstream.NamesInCultures.Make()
+            o.Id = 5
+            local raised = 0
+            local function on() raised = raised + 1 end
+            o:Initialized('+', on) o:Raise() o:Initialized('-', on) o:Raise()
+            return table.concat({ o.Id, o.ItemInfo, raised, (o + o).Id, o:get_info(), o:add_item(),
+                o['\217\128op_Implicit'](o), tostring(rawequal(o.get_Id, nil)), CS.System.Int32.MaxValue }, ',')";
+
+        // A new env and the first look at the type with the thread set to culture.
+        public static string Check(string culture)
+        {
+            var thread = System.Threading.Thread.CurrentThread;
+            var before = thread.CurrentCulture;
+            thread.CurrentCulture = new System.Globalization.CultureInfo(culture);
+            try
+            {
+                using (var env = new LuaEnv())
+                {
+                    string got = (string)env.DoString(Chunk)[0];
+                    return got == "5,7,1,10,get_info,add_item,letter op_,true,2147483647" ? "" : culture + ": " + got + "; ";
+                }
+            }
+            catch (Exception e)
+            {
+                return culture + ": " + e.Message + "; ";
+            }
+            finally
+            {
+                thread.CurrentCulture = before;
+            }
+        }
+    }
+
     // Every LuaEnv wraps System.RuntimeType by reflection when it is created
     // (the Type object that ObjectTranslator.CreateArrayMetatable pushes),
     // three quarters of its creation time with generated code. What
