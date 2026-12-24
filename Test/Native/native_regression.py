@@ -996,6 +996,16 @@ assert(rawget(cls, "class_base_other") == 6)
 raises("no static field nope", cn_empty, cls, "nope", 1)
 raises("no static field nope", cn_empty, cls, "nope", 1)
 
+-- debug.setupvalue can put any value where the closures expect a table. In place of the static
+-- fields it was read as a table, which ended the process; the walk to the base class raises.
+debug.setupvalue(ci, 2, 7)
+assert(ci(cls, "g") == "static getter" and ci(cls, "f") == "class base f")
+debug.setupvalue(ci_empty, 3, 7)  -- the base type
+raises("attempt to index", ci_empty, cls, "x")
+debug.setupvalue(ci_empty, 3, {})
+debug.setupvalue(ci_empty, 4, 7)  -- the index functions
+raises("attempt to index", ci_empty, cls, "x")
+
 raises("after Lua collected it", oi, collected, "m")
 raises("after Lua collected it", on, collected, "s", 1)
 assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
