@@ -97,15 +97,33 @@ if (XLUA_PRESET STREQUAL "core")
     set (xlua_preset_XLUA_BUFFER ON)
 endif ()
 
+# xlua_env_option_changed(<option> <value>): the environment asks for this value of
+# an option. When the variable is new or has another value than at the last
+# configure of this build directory, it replaces the cached value; otherwise
+# "XLUA_LUASCRIPT=ON ./make_linux_lua55.sh" after a plain run built the same library
+# again and said nothing. A variable that stays the same leaves a later -D alone.
+function (xlua_env_option_changed option value)
+    if (XLUA_RECONFIGURE AND DEFINED CACHE{${option}} AND NOT "${XLUA_ENV_${option}}" STREQUAL "${value}"
+            AND NOT "$CACHE{${option}}" STREQUAL "${value}")
+        message (STATUS "${option}=${value} from the environment replaces $CACHE{${option}}, which this build directory had")
+        set_property (CACHE ${option} PROPERTY VALUE "${value}")
+    endif ()
+    set (XLUA_ENV_${option} "${value}" CACHE INTERNAL "${option} in the environment at the last configure")
+endfunction ()
+
 # xlua_option_default(<option>): sets <option>_DEFAULT to the environment variable of
 # that name when it is set and not empty (a CMake boolean: ON, 1, YES ... or OFF, 0,
 # NO ...), otherwise to the preset's value.
+# In a build directory configured before, option() would keep the cached value, so
+# a new value of the environment variable replaces it (xlua_env_option_changed).
 function (xlua_option_default option)
     if (DEFINED ENV{${option}} AND NOT "$ENV{${option}}" STREQUAL "")
         if ("$ENV{${option}}")
             set (${option}_DEFAULT ON PARENT_SCOPE)
+            xlua_env_option_changed (${option} ON)
         else ()
             set (${option}_DEFAULT OFF PARENT_SCOPE)
+            xlua_env_option_changed (${option} OFF)
         endif ()
     else ()
         set (${option}_DEFAULT ${xlua_preset_${option}} PARENT_SCOPE)

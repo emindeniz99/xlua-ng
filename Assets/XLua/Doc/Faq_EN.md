@@ -84,6 +84,8 @@ Keep what Lua uses through reflection:
 
 xLua cannot tell a stripped member from a misspelt one, so it gives no warning; test the reflected API in a player build.
 
+**A Lua table gives null for a class in C#** for the same reason, from Medium stripping up: xLua creates the object through reflection, and the linker removed a constructor that no C# code calls. `LuaTable.Get<T>`, `GetInPath<T>`, `Cast<T>` and `LuaFunction.Func` keep the constructor of the class you name there. For a class that a table reaches another way (the type of a field, the elements of a list, a delegate's result), put `[Preserve]` on its constructor or `[ReflectionUse]` on the class.
+
 ## What are the historical Unity 2018 compatibility issues?
 
 The upstream guide recommends upgrading versions older than xLua 2.1.14 to at least 2.1.14. It documents two Unity 2018 issues:

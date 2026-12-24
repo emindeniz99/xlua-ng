@@ -65,6 +65,9 @@ public class LuaTestCommon
 #elif   UNITY_EDITOR || UNITY_WSA
     public static string resultPath = Application.dataPath + "/xLuaTest/";
 	public static bool android_platform = false;
+#elif UNITY_STANDALONE
+    public static string resultPath = Application.persistentDataPath + "/";
+    public static bool android_platform = false;
 #elif XLUA_GENERAL
     public static string resultPath = ".";
     public static bool android_platform = false;
@@ -287,6 +290,43 @@ public class LuaTestCommon
 #else
         return false;
 #endif
+    }
+
+    // What in the xLua assembly lacks the mark that keeps it in a stripped player, for Unity's linker, which reads
+    // the marks by name. Test/UnityMatrix/il2cpp_linux.py runs that linker.
+    public static string StrippingGaps()
+    {
+        var gaps = new System.Collections.Generic.List<string>();
+#if !ENABLE_IL2CPP // the linker removes the marks themselves
+        // Only Lua names these types.
+        foreach (var type in typeof(LuaEnv).Assembly.GetTypes())
+        {
+            if (type.Namespace != "XLua.Cast" || type.ContainsGenericParameters || !typeof(RawObject).IsAssignableFrom(type)) continue;
+            foreach (var constructor in type.GetConstructors())
+                if (!HasMark(constructor.GetCustomAttributes(false), "PreserveAttribute")) gaps.Add(type.FullName);
+        }
+        // A method that returns a T from Lua creates it by reflection. Cast<T> of a function gives a delegate.
+        foreach (var type in new[] { typeof(LuaTable), typeof(LuaFunction) })
+            foreach (var method in type.GetMethods())
+            {
+                System.Type result = method.ReturnType;
+                foreach (var p in method.GetParameters())
+                    if (p.IsOut) result = p.ParameterType.GetElementType();
+                if (result.IsGenericParameter && !(type == typeof(LuaFunction) && method.Name == "Cast")
+                    && !HasMark(result.GetCustomAttributes(false), "DynamicallyAccessedMembersAttribute")) gaps.Add(method.ToString());
+            }
+        // Tells `in` from `ref`; the string constant in its Type.GetType keeps the attribute.
+        var field = typeof(Utils).GetField("isReadOnlyAttribute", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        if (field == null || field.GetValue(null) == null) gaps.Add("System.Runtime.CompilerServices.IsReadOnlyAttribute");
+#endif
+        return string.Join(", ", gaps.ToArray());
+    }
+
+    static bool HasMark(object[] attributes, string name)
+    {
+        foreach (var attribute in attributes)
+            if (attribute.GetType().Name == name) return true;
+        return false;
     }
 
     // Whether the xLua assembly declares a type, e.g. "XLua.SignatureLoader".
