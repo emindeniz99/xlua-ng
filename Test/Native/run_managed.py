@@ -27,7 +27,8 @@ Mono's coverage profiler; Test/Native/coverage_cs.py turns the result into a rep
 --timeout bounds every process the script starts (a compiler, a Mono run of the
 suite, a tool): each runs in its own process group, and on a timeout the whole
 group is killed and the run fails with the last lines of its output, which name
-the test that hung. No test host is left running.
+the test that hung. No test host is left running. A Mono process first prints
+the stacks of its threads.
 
 --define XLUA_PRESET_MINIMAL turns reflection off (XLUA_NO_REFLECTION, unless
 --define XLUA_REFLECTION): only the source-gen passes then run that way. The
@@ -104,6 +105,25 @@ def kill_group(proc):
         pass
 
 
+def dump_threads(proc):
+    """Ask a hung Mono process for the managed stacks of its threads (SIGQUIT) and give it ten seconds to print them.
+    Its finalizer thread does that, and cannot when a garbage collection itself hangs, so on Linux the kernel's
+    view of the threads comes first: a thread in sigsuspend is one that the collector has stopped."""
+    tasks = Path("/proc/%d/task" % proc.pid)
+    for task in sorted(tasks.iterdir(), key=lambda t: int(t.name)) if tasks.is_dir() else []:
+        try:
+            state = re.search(r"State:\s*(.*)", (task / "status").read_text()).group(1)
+            print("thread %s %s: %s in %s" % (task.name, (task / "comm").read_text().strip(), state,
+                                              (task / "wchan").read_text()))
+        except OSError:
+            pass  # it ended meanwhile
+    proc.send_signal(signal.SIGQUIT)
+    try:
+        proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def run(cmd, check=False, capture=False, **kwargs):
     """subprocess.run with a hard timeout (--timeout). The child runs in a new session, so that on a timeout, an
     error or Ctrl-C here its whole process group is killed and no test host outlives the run (the xctest leak of
@@ -114,10 +134,14 @@ def run(cmd, check=False, capture=False, **kwargs):
     try:
         out, _ = proc.communicate(timeout=a.timeout)
     except subprocess.TimeoutExpired:
+        if os.name == "posix" and str(cmd[0]) == a.mono:
+            dump_threads(proc)
         kill_group(proc)
         out, _ = proc.communicate()
         if out:
-            print("\n".join(out.splitlines()[-40:]))
+            head, title, stacks = out.partition("Full thread dump:")
+            print("\n".join(head.splitlines()[-40:]))
+            print(title + stacks)
         raise SystemExit("timed out after %d s (--timeout) and killed with its process group: %s%s"
                          % (a.timeout, " ".join(str(c) for c in cmd[:3]), " ..." if len(cmd) > 3 else ""))
     except BaseException:
