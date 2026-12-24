@@ -127,6 +127,10 @@ jobs:
             elif [[ "$PLATFORM" == macos ]]; then
               mkdir -p "$plugins/arm64"
               cp "$root/libxlua.dylib" "$plugins/arm64/"
+              # The universal bundle, which an Editor on an Intel Mac loads.
+              XLUA_BUILD_ROOT="$root" "build/make_osx_${short}.sh"
+              cp -R "$root/plugin_${short}/Plugins/xlua.bundle" "$plugins/"
+              lipo "$plugins/xlua.bundle/Contents/MacOS/xlua" -verify_arch x86_64 arm64
             else
               mkdir -p "$plugins/x86_64"
               cp "$root/libxlua.so" "$plugins/x86_64/"
@@ -138,7 +142,7 @@ jobs:
         # or when the simulator library is not built for the iOS Simulator.
         run: |
           if [[ "$PLATFORM" == macos ]]; then
-            python3 Test/Native/check_apple_minos.py --platform macos artifact/Plugins/arm64/libxlua.dylib
+            python3 Test/Native/check_apple_minos.py --platform macos artifact/Plugins/arm64/libxlua.dylib artifact/Plugins/xlua.bundle/Contents/MacOS/xlua
           else
             python3 Test/Native/check_apple_minos.py --platform ios artifact/Plugins/iOS/libxlua.a
             python3 Test/Native/check_apple_minos.py --platform iossimulator artifact/Plugins/iOS/xlua-variants/simulator/libxlua.a
@@ -278,7 +282,8 @@ jobs:
           name: xlua-lua-${{ matrix.lua }}-${{ matrix.platform }}
           path: artifact/
           if-no-files-found: error
-          retention-days: 7
+          # The quick start of README.md takes these; 90 days is the most a public repository gets.
+          retention-days: 90
       - name: Upload the Android symbols (the linked libraries, for crash symbolication)
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
