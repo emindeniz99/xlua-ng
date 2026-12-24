@@ -37,6 +37,7 @@ p.add_argument("--cc", default="gcc")
 p.add_argument("files", nargs="+", type=Path)
 a = p.parse_args()
 a.output.mkdir(parents=True, exist_ok=True)
+a.output = a.output.resolve()  # it runs programs from there
 (a.output / "main.c").write_text(C)
 
 

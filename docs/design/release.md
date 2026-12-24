@@ -106,6 +106,8 @@ The version, the package name and Unity 2021.3 are settled
      tar -xzf com.xlua-ng.xlua-0.1.0.tgz -C MyGame/Packages/com.xlua-ng.xlua --strip-components=1
      ```
 
+     The strict-arguments block of step 1 stays. Two later lines belong to the old step: "run `git -C xlua-ng fetch`" in the
+     paragraph on updating (now: download and extract again) and "`--plugins` then names" under the native libraries.
    - `docs/QUICKSTART_ZH.md`, line 11, says that nothing is released.
    - `SECURITY.md` (first line), `Assets/XLua/Doc/Security.md` ("Supported
      versions") and `Assets/XLua/Doc/LuaScript.md` ("The API can still change

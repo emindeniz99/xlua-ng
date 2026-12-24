@@ -18,7 +18,7 @@ build takes about two minutes with four jobs. `WORK` is a scratch folder; `libxl
 ```sh
 python3 Test/GameStart/inputs.py $WORK/in
 cat Test/GameStart/Program.cs $WORK/in/Types.cs > $WORK/main.cs
-export GAMESTART_DIR=$WORK/in GAMESTART_STEP=dump        # the build runs the program once: this writes the bytecode
+export GAMESTART_DIR=$(realpath $WORK/in) GAMESTART_STEP=dump        # the build runs the program once: this writes the bytecode
 python3 Test/UnityMatrix/il2cpp_linux.py --unity-data "$UNITY_DATA" --unity-version 6000.0.85f1 \
     --plugin build/plugin_lua55/Plugins/x86_64/libxlua.so --output $WORK/base --main $WORK/main.cs --jobs 4
 python3 Test/GameStart/run.py --work $WORK/in --build base=$WORK/base --rounds 25 --cpu 2

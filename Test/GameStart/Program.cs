@@ -131,7 +131,7 @@ static class Game
             Measure("first call, a number", 1000, () => { tick(0.5); return null; });
             Measure("get another delegate", 0, () => text = env.Global.Get<TextFunction>("text"));
             Measure("first call, a string", 1000, () => text("hello"));
-            Measure("first DoString", 100, () => env.DoString("return 1"));
+            Measure("second DoString", 100, () => env.DoString("return 1"));
             Measure("first print", 0, () => { env.DoString("print('x')"); return null; });
         }
         else

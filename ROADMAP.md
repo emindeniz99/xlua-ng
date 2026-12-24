@@ -347,7 +347,7 @@ Can wait until after the release:
 - OpenUPM: the [form](https://openupm.com/packages/add/), with `gitTagPrefix: upm/`, 15 minutes, once the tag `upm/v0.1.0` exists.
   Unity 6.7 blocks it by default like every registry but its own.
 - The secrets for the Unity CI (`UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`; the matrix skips without them) and
-  `RENOVATE_TOKEN`. With them, step 3 would run by itself.
+  `RENOVATE_TOKEN`. The matrix runs on Linux, so step 3 stays by hand even with them.
 
 **Not needed: a signature for Unity.** From 6.7 on, Unity's default level takes only packages from Unity, the Asset Store and
 the user's own organizations: a package signed by us is blocked like one without

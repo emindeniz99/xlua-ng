@@ -37,7 +37,7 @@ Median of three sessions with 18 processes each (9 of the base, 9 of its copy). 
 | the same, after bytecode | 0.93 | 0 | 0 | 209 | 172 |
 | `Global.Get` of a first delegate, of a second type | 0.15, 0.08 | 0 | 0 | 64, 0 | 0 |
 | first call of each | 0.005, 0.008 | 0 | 0 | 0 | 0 |
-| first `DoString`, first `print` | 0.025, 0.064 | 0, 4 | 0, 4 | 0, 2 | 0, 1 |
+| second `DoString` (the first defined the functions above), first `print` | 0.025, 0.064 | 0, 4 | 0, 4 | 0, 2 | 0, 1 |
 
 "Allocated" and "kept" are the managed heap (`GC.GetTotalMemory`, in steps of 4 KB; allocated with the collector off). "Native" is
 what `malloc` holds more afterwards (`mallinfo2`): Lua's heap and IL2CPP's own tables. The registration runs before the
