@@ -591,9 +591,18 @@ n = 5
                 "a script can catch the memory error");
             Check(lua.MemoryPeak <= (4 << 20) + 16 * 1024, "the peak stays within the limit: " + lua.MemoryPeak);
             // The host's own memory ran out once (no host has 2^61 bytes): the next error is the limit's again.
+            // Lua 5.4 refuses a string above INT_MAX bytes itself and never asks the host for it.
             lua.MemoryLimit = 0;
-            e = Throws<LuaMemoryLimitException>(() => lua.Load("return ('x'):rep(1 << 61)", "host"), "more than the host has");
-            Check(e == null || e.HostOutOfMemory, "the host's memory, not the limit");
+            if (lua.Load<string>("return _VERSION", "version") == "Lua 5.4")
+            {
+                var tooLarge = Throws<LuaRuntimeException>(() => lua.Load("return ('x'):rep(1 << 61)", "host"), "longer than a string of Lua 5.4");
+                if (tooLarge != null) Contains(tooLarge.Message, "resulting string too large", "Lua's own limit");
+            }
+            else
+            {
+                e = Throws<LuaMemoryLimitException>(() => lua.Load("return ('x'):rep(1 << 61)", "host"), "more than the host has");
+                Check(e == null || e.HostOutOfMemory, "the host's memory, not the limit");
+            }
             lua.MemoryLimit = 4 << 20;
             e = Throws<LuaMemoryLimitException>(() => lua.Load("return ('x'):rep(1 << 30)", "rep"), "a 1 GB string again");
             Check(e == null || !e.HostOutOfMemory, "the memory limit again");
