@@ -32,7 +32,7 @@ namespace XLua
         // lock, 40 to 80 ns per Lua -> C# call on Mono (docs/research/hotfix.md).
         Dictionary<RealStatePtr, WeakReference> translators = new Dictionary<RealStatePtr, WeakReference>();
 
-        sealed class Found
+        internal sealed class Found
         {
             internal readonly RealStatePtr Ptr;
             internal readonly RealStatePtr Main;
@@ -41,7 +41,7 @@ namespace XLua
             internal Found(RealStatePtr ptr, ObjectTranslator translator)
             {
                 Ptr = ptr;
-                Main = translator == null ? RealStatePtr.Zero : translator.luaEnv.rawL;
+                Main = translator.luaEnv.rawL;
                 Translator = translator;
             }
         }
@@ -82,8 +82,9 @@ namespace XLua
                 // Not Add: another thread may still remove an env that was closed
                 // at this address (Remove).
                 copy[ptr] = new WeakReference(translator);
+                translator.poolEntry = new Found(ptr, translator);
                 System.Threading.Interlocked.Exchange(ref translators, copy);
-                System.Threading.Interlocked.Exchange(ref last, new Found(ptr, translator));
+                System.Threading.Interlocked.Exchange(ref last, translator.poolEntry);
 #endif
             }
         }
@@ -103,9 +104,10 @@ namespace XLua
             if (translators.TryGetValue(ptr, out weak))
             {
                 var translator = weak.Target as ObjectTranslator;
+                if (translator == null) return null;
                 // Only callbacks of this env look it up, and they run in its Lua calls, which
                 // Dispose (Remove) does not overlap: this cannot bring back a removed entry.
-                System.Threading.Interlocked.Exchange(ref last, new Found(ptr, translator));
+                System.Threading.Interlocked.Exchange(ref last, translator.poolEntry);
                 return translator;
             }
             return null;
