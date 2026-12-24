@@ -624,7 +624,7 @@ static char *cstack_bottom(size_t *size) {
 	MEMORY_BASIC_INFORMATION info;
 	if (VirtualQuery(cstack_here(), &info, sizeof(info)) != 0) {
 		bottom = (char *)info.AllocationBase;
-		*size = (size_t)((char *)((NT_TIB *)NtCurrentTib())->StackBase - bottom);
+		*size = (size_t)((char *)((NT_TIB *)NtCurrentTeb())->StackBase - bottom);
 	}
 #elif defined(__APPLE__)
 	*size = pthread_get_stacksize_np(pthread_self());
