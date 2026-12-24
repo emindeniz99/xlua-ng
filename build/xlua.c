@@ -1202,6 +1202,27 @@ LUA_API int gen_obj_indexer(lua_State *L) {
 	return 0;
 }
 
+// The error of obj_newindexer. The one that raises is that of the last base type,
+// called from C, so luaL_error would find no line: take that of the first Lua function.
+static int no_such_field(lua_State *L) {
+	const char *type = NULL;
+	int level;
+	for (level = 1; level < 100; level++) {
+		luaL_where(L, level);
+		if (*lua_tostring(L, -1) != '\0') break;
+		lua_pop(L, 1);
+	}
+	if (level == 100) lua_pushliteral(L, "");
+	if (luaL_getmetafield(L, 1, "__name")) type = lua_tostring(L, -1); // the class; LuaJIT has none
+	if (type != NULL) {
+		lua_pushfstring(L, "%scannot set %s, no such field: %s has no public field or settable property of this name (upper and lower case count)",
+			lua_tostring(L, -2), lua_tostring(L, 2), type);
+	} else {
+		lua_pushfstring(L, "%scannot set %s, no such field", lua_tostring(L, -1), lua_tostring(L, 2));
+	}
+	return lua_error(L);
+}
+
 //upvalue --- [1]:setters, [2]:csnewindexer, [3]:base, [4]:newindexfuncs, [5]:arrayindexer, [6]:basenewindex
 //param   --- [1]: obj, [2]: key, [3]: value
 LUA_API int obj_newindexer(lua_State *L) {
@@ -1244,7 +1265,7 @@ LUA_API int obj_newindexer(lua_State *L) {
 		lua_call(L, 3, 0);
 		return 0;
 	} else {
-		return luaL_error(L, "cannot set %s, no such field", lua_tostring(L, 2));
+		return no_such_field(L);
 	}
 }
 

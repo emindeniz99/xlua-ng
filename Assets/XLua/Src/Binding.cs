@@ -876,6 +876,92 @@ namespace XLua.Binding
         static bool scanning = false; // under scanLock, which its own thread can enter again
         static volatile bool scanned = false;
 
+        // Set by every assembly load since this class was first used (the first
+        // registration or LuaEnv): a hot-update assembly has its unit, too. The
+        // event can come on any thread, inside a load, so it only counts; the next
+        // LuaEnv, or the next use of a type, delegate or interface that is new to
+        // an env, looks at the new assemblies.
+        static volatile bool late = false;
+        static int loads = 0; // under lateLock
+        static readonly object lateLock = new object();
+        // The assemblies looked at, under scanLock. Weak, so that a collectible
+        // AssemblyLoadContext can unload.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Assembly, object> seen
+            = new System.Runtime.CompilerServices.ConditionalWeakTable<Assembly, object>();
+
+        static BindingRegistry()
+        {
+            AssemblyLoadEventHandler onLoad = OnAssemblyLoad;
+            AppDomain.CurrentDomain.AssemblyLoad += onLoad;
+            // A code reload on CoreCLR unloads xLua's AssemblyLoadContext, which the
+            // handler would keep alive. By reflection, as in ObjectTranslator.OwnContextFirst.
+            try
+            {
+                Type contextType = System.Type.GetType("Mono.Runtime") != null ? null : System.Type.GetType("System.Runtime.Loader.AssemblyLoadContext");
+                if (contextType == null) return;
+                object own = contextType.GetMethod("GetLoadContext", new Type[] { typeof(Assembly) }).Invoke(null, new object[] { typeof(BindingRegistry).Assembly });
+                EventInfo unloading = contextType.GetEvent("Unloading");
+                unloading.AddEventHandler(own, System.Delegate.CreateDelegate(unloading.EventHandlerType,
+                    typeof(BindingRegistry).GetMethod("OnUnloading", BindingFlags.Static | BindingFlags.NonPublic)));
+            }
+            catch (Exception)
+            {
+                // A profile without the API: nothing unloads there.
+            }
+        }
+
+        static void OnUnloading(object context)
+        {
+            AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
+        }
+
+        static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args)
+        {
+            lock (lateLock)
+            {
+                loads++;
+                late = true;
+            }
+        }
+
+        // Registers the units of the assemblies loaded since the last call. Not
+        // under sync, as for the first scan (EnsureRegistered).
+        internal static void RegisterLate()
+        {
+            if (!late) return;
+            lock (scanLock)
+            {
+                if (scanning) return; // from inside a scan of this thread, which goes on
+                scanning = true;
+                try
+                {
+                    while (late)
+                    {
+                        int before;
+                        lock (lateLock) before = loads;
+                        ScanAssemblies();
+                        lock (lateLock)
+                        {
+                            // Only now, so that no other thread goes on without them.
+                            if (loads == before) late = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    scanning = false;
+                }
+            }
+        }
+
+        // How many initers there are: an env that has run fewer runs the others
+        // (ObjectTranslator.registerLateBindings).
+        static volatile int initerCount = 0;
+        internal static int IniterCount
+        {
+            get { return initerCount; }
+        }
+
         static readonly Dictionary<Type, Action<RealStatePtr>> loaders = new Dictionary<Type, Action<RealStatePtr>>();
         static readonly Dictionary<Type, string> names = new Dictionary<Type, string>();
         // The reverse of names, for CS.A.B and the other lookups by name
@@ -944,6 +1030,7 @@ namespace XLua.Binding
                     if (structTypes.Add(kv.Key)) initers.Add(kv.Value);
                 }
                 initers.AddRange(b.initers);
+                initerCount = initers.Count;
                 System.Threading.Interlocked.Exchange(ref arrayGetters, withMore(arrayGetters, b.arrayGetters));
                 if (b.hotfixSlots != null && !hotfixSlots.ContainsKey(b.name)) hotfixSlots.Add(b.name, b.hotfixSlots);
                 if (b.hotfixBridgeClass != null)
@@ -997,11 +1084,15 @@ namespace XLua.Binding
         }
 
         // Hosts without [RuntimeInitializeOnLoadMethod]: the first LuaEnv
-        // registers every [assembly: GeneratedBindings] unit it finds. Nothing is
-        // scanned once something registered.
+        // registers every [assembly: GeneratedBindings] unit it finds. Once
+        // something registered, only an assembly load starts a scan (RegisterLate).
         internal static void EnsureRegistered()
         {
-            if (scanned) return;
+            if (scanned)
+            {
+                RegisterLate();
+                return;
+            }
             // The first envs of several threads: the others wait for the whole
             // scan. Not under sync, which the static constructors of generated
             // code take (AllocateSlot).
@@ -1016,8 +1107,10 @@ namespace XLua.Binding
                 finally
                 {
                     scanned = true;
+                    scanning = false;
                 }
             }
+            RegisterLate();
 #if DEVELOPMENT_BUILD && !UNITY_EDITOR
             // The run-time layer of docs/design/source-generator.md section 5.3:
             // a development player without any registration binds every type by
@@ -1043,26 +1136,34 @@ namespace XLua.Binding
         // (Utils.GetAllTypes; owner's decision Q13, 2026-10-28).
         static void ScanAssemblies()
         {
+            object looked;
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                object[] attributes;
-                try
-                {
-                    if (assembly.IsDynamic) continue;
-                    attributes = assembly.GetCustomAttributes(typeof(GeneratedBindingsAttribute), false);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-                for (int i = 0; i < attributes.Length; i++)
-                {
-                    var bindings = ((GeneratedBindingsAttribute)attributes[i]).Bindings;
-                    if (bindings == null) continue;
-                    var register = bindings.GetMethod("Register", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
-                        null, System.Type.EmptyTypes, null);
-                    if (register != null) register.Invoke(null, null);
-                }
+                if (seen.TryGetValue(assembly, out looked)) continue;
+                seen.Add(assembly, lateLock);
+                RegisterAssembly(assembly);
+            }
+        }
+
+        internal static void RegisterAssembly(Assembly assembly)
+        {
+            object[] attributes;
+            try
+            {
+                if (assembly.IsDynamic) return;
+                attributes = assembly.GetCustomAttributes(typeof(GeneratedBindingsAttribute), false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            for (int i = 0; i < attributes.Length; i++)
+            {
+                var bindings = ((GeneratedBindingsAttribute)attributes[i]).Bindings;
+                if (bindings == null) continue;
+                var register = bindings.GetMethod("Register", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, System.Type.EmptyTypes, null);
+                if (register != null) register.Invoke(null, null);
             }
         }
 
@@ -1077,8 +1178,8 @@ namespace XLua.Binding
             }
             if (set == null)
             {
-                // An assembly loaded after the first LuaEnv (hosts without Unity).
-                ScanAssemblies();
+                // A host where the load event does not come.
+                lock (scanLock) ScanAssemblies();
                 lock (sync)
                 {
                     hotfixSlots.TryGetValue(assembly, out set);
@@ -1124,7 +1225,8 @@ namespace XLua.Binding
 #endif
         }
 
-        // Runs the struct registrations and initers in a new LuaEnv.
+        // Runs the struct registrations and initers that the env has not run:
+        // in a new LuaEnv all of them.
         internal static void ApplyTo(LuaEnv env, ObjectTranslator translator)
         {
             Action<LuaEnv, ObjectTranslator>[] all;
@@ -1132,9 +1234,10 @@ namespace XLua.Binding
             {
                 all = initers.ToArray();
             }
-            foreach (var initer in all)
+            if (translator.appliedIniters < 0) translator.appliedIniters = 0;
+            while (translator.appliedIniters < all.Length)
             {
-                initer(env, translator);
+                all[translator.appliedIniters++](env, translator);
             }
         }
 
