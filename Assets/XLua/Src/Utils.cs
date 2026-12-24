@@ -2583,12 +2583,17 @@ namespace XLua
 		// emitted and reflection wrappers leave out members that use them: the
 		// rule of isUnsupportedType in Editor/Generator.cs (Tencent/xLua#1114,
 		// #1167). Type.IsByRefLike is missing from Unity's .NET Framework
-		// profile, so the attribute is checked by name.
+		// profile, so the attribute is checked by name. nuint (UIntPtr) has no
+		// Lua value (ObjectTranslator.PushAny): a constant of the type made
+		// its whole class fail to load.
 		internal static bool IsUnsupportedType(Type type)
 		{
 			if (type.IsByRef) type = type.GetElementType();
 			if (type.IsPointer) return true;
-			if (!type.IsValueType() || type.IsPrimitive) return false;
+			// A function pointer (Type.IsFunctionPointer, .NET 8) has no name.
+			if (!type.IsValueType()) return type.FullName == null && !type.ContainsGenericParameters;
+			if (type == typeof(UIntPtr) || type == typeof(UIntPtr?)) return true;
+			if (type.IsPrimitive) return false;
 			var attributes = type.GetCustomAttributes(false);
 			for (int i = 0; i < attributes.Length; i++)
 			{

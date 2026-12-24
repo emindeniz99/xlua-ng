@@ -572,6 +572,8 @@ namespace XLua
                 IEnumerable<IGrouping<MethodInfo, Type>> groups = (from type in cs_call_lua
                               where typeof(Delegate).IsAssignableFrom(type) && type != typeof(Delegate) && type != typeof(MulticastDelegate)
                               where !type.GetMethod("Invoke").GetParameters().Any(paramInfo => paramInfo.ParameterType.IsGenericParameter)
+                              // Pointers, function pointers and ref structs have no bridge.
+                              where !Utils.HasUnsupportedType(type.GetMethod("Invoke"))
                                select type).GroupBy(t => t.GetMethod("Invoke"), new CompareByArgRet());
 
                 interfaces = cs_call_lua.Where(type=>type.IsInterface()).ToList();
@@ -623,7 +625,7 @@ namespace XLua
             }
             var parameters = delegateMethod.GetParameters();
             // The generic Action and Func methods take at most four parameters.
-            if (parameters.Length > 4
+            if (parameters.Length > 4 || Utils.IsUnsupportedType(delegateMethod.ReturnType)
 #if !XLUA_GENERAL
                 || (delegateMethod.ReturnType.IsValueType() && delegateMethod.ReturnType != typeof(void))
 #endif
@@ -635,7 +637,7 @@ namespace XLua
             {
                 foreach (var pinfo in parameters)
                 {
-                    if (pinfo.ParameterType.IsValueType() || pinfo.ParameterType.IsByRef)
+                    if (pinfo.ParameterType.IsValueType() || pinfo.ParameterType.IsByRef || Utils.IsUnsupportedType(pinfo.ParameterType))
                     {
                         genericDelegateCreator = (x) => null;
                         break;
