@@ -11,6 +11,7 @@ using XLua;
 [assembly: LuaCallCSharp(typeof(LuaCATSSample.Circle))]
 [assembly: LuaCallCSharp(typeof(LuaCATSSample.Circle.Style))]
 [assembly: LuaCallCSharp(typeof(LuaCATSSample.Point))]
+[assembly: GCOptimize(typeof(LuaCATSSample.Point))]
 [assembly: LuaCallCSharp(typeof(LuaCATSSample.Ledger))]
 [assembly: LuaCallCSharp(typeof(LuaCATSSample.ShapeExtensions))]
 [assembly: LuaCallCSharp(typeof(System.Collections.Generic.List<int>))]
