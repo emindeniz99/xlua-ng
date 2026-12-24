@@ -2546,6 +2546,10 @@ namespace XLua
 		const string IsReadOnlyAttributeName = "System.Runtime.CompilerServices.IsReadOnlyAttribute";
 		const string RequiresLocationAttributeName = "System.Runtime.CompilerServices.RequiresLocationAttribute";
 
+		// Unity's linker keeps a type whose name it finds in a Type.GetType call. Without this it removes the attribute
+		// from every parameter at Managed Stripping Level High, and an `in` parameter looks like `ref`.
+		static readonly Type isReadOnlyAttribute = Type.GetType(IsReadOnlyAttributeName);
+
 		// The attribute that makes a by-ref parameter readonly, or null:
 		// IsReadOnlyAttribute for `in`, RequiresLocationAttribute for C# 12
 		// `ref readonly`. Checked by name because older profiles define
@@ -2556,6 +2560,7 @@ namespace XLua
 			if (!parameter.ParameterType.IsByRef || IsOutParameter(parameter)) return null;
 			foreach (var attribute in parameter.GetCustomAttributes(false))
 			{
+				if (attribute.GetType() == isReadOnlyAttribute) return IsReadOnlyAttributeName;
 				string name = attribute.GetType().FullName;
 				if (name == IsReadOnlyAttributeName || name == RequiresLocationAttributeName) return name;
 			}

@@ -2955,6 +2955,12 @@ function CMyTestCaseLuaCallCS.CaseNoReflectionPrivateAccessible(self)
 	ASSERT_EQ(a.hidden, 12)
 end
 
+-- What Lua reaches and no C# code calls stays in a player stripped at Medium or High.
+function CMyTestCaseLuaCallCS.CaseStrippedPlayersKeepWhatLuaReaches(self)
+    self.count = 1 + self.count
+	ASSERT_EQ(CS.LuaTestCommon.StrippingGaps(), "")
+end
+
 -- XLUA_NO_SIGNATURE_LOADER: SignatureLoader is not compiled.
 function CMyTestCaseLuaCallCS.CaseSignatureLoaderFollowsTheDefine(self)
     self.count = 1 + self.count

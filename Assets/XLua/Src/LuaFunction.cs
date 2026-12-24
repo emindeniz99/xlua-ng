@@ -18,6 +18,7 @@ using LuaCSFunction = XLua.LuaDLL.lua_CSFunction;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace XLua
 {
@@ -56,7 +57,7 @@ namespace XLua
 #endif
         }
 
-        public TResult Func<T, TResult>(T a)
+        public TResult Func<T, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(T a)
         {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
@@ -107,7 +108,7 @@ namespace XLua
 #endif
         }
 
-        public TResult Func<T1, T2, TResult>(T1 a1, T2 a2)
+        public TResult Func<T1, T2, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(T1 a1, T2 a2)
         {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)

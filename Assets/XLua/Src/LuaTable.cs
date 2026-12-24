@@ -18,6 +18,7 @@ using LuaCSFunction = XLua.LuaDLL.lua_CSFunction;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Collections;
 
@@ -186,7 +187,7 @@ namespace XLua
         }
 
         // no boxing version get
-        public void Get<TKey, TValue>(TKey key, out TValue value)
+        public void Get<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(TKey key, out TValue value)
         {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
@@ -326,7 +327,7 @@ namespace XLua
         }
 
 
-        public T GetInPath<T>(string path)
+        public T GetInPath<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(string path)
         {
             if (path == null) throw new ArgumentNullException("path"); // xlua.c reads the path as a C string
 #if THREAD_SAFE || HOTFIX_ENABLE
@@ -590,21 +591,21 @@ namespace XLua
         }
 
         [Obsolete("use no boxing version: Get<TKey, TValue> !")]
-        public T Get<T>(object key)
+        public T Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(object key)
         {
             T ret;
             Get(key, out ret);
             return ret;
         }
 
-        public TValue Get<TKey, TValue>(TKey key)
+        public TValue Get<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(TKey key)
         {
             TValue ret;
             Get(key, out ret);
             return ret;
         }
 
-        public TValue Get<TValue>(string key)
+        public TValue Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(string key)
         {
             TValue ret;
             Get(key, out ret);
@@ -628,7 +629,7 @@ namespace XLua
 #endif
         }
 
-        public T Cast<T>()
+        public T Cast<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>()
         {
             var L = State;
             var translator = luaEnv.translator;
