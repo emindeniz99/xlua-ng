@@ -864,6 +864,17 @@ fails when the test that each one names does not notice. Run it after rewriting 
 test of the limits, the sandbox, the memory limit or host functions, or after moving
 one of their checks ([Test/Controls](Controls/README.md)).
 
+### The line about reflection
+
+```sh
+python3 Test/Native/reflection_warning.py --plugin /absolute/path/libxlua.so --output /absolute/path/output
+```
+
+Development builds with IL2CPP, and play mode of a project that builds with IL2CPP, name the first
+type that Lua uses without generated bindings. The check compiles xLua with
+`XLUA_TEST_REFLECTION_WARNING` (Mono, no Unity) and looks at which types get the line:
+not `[ReflectionUse]` types, enums, nested types and what a new `LuaEnv` loads itself.
+
 ### Beginner mistakes
 
 ```sh

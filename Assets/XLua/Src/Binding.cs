@@ -1268,6 +1268,67 @@ namespace XLua.Binding
 #endif
         }
 
+#if (UNITY_EDITOR || DEVELOPMENT_BUILD || XLUA_TEST_REFLECTION_WARNING) && !XLUA_NO_REFLECTION && !NOT_GEN_WARNING
+        // One line per play session, for the first type that Lua uses without
+        // generated bindings, where that costs: in a development build with
+        // IL2CPP, and in play mode when the project builds with IL2CPP.
+        // [ReflectionUse] says that reflection is meant: no line.
+        // XLUA_TEST_REFLECTION_WARNING: Test/Native/reflection_warning.py.
+#if UNITY_EDITOR
+        static bool unboundPending;
+
+        // The Editor itself never has ENABLE_IL2CPP, and PlayerSettings
+        // answers on the main thread only.
+        [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void PlaySessionStarts()
+        {
+            unboundPending = UnityEditor.PlayerSettings.GetScriptingBackend(UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(
+                UnityEditor.EditorUserBuildSettings.selectedBuildTargetGroup)) == UnityEditor.ScriptingImplementation.IL2CPP;
+        }
+#elif ENABLE_IL2CPP || XLUA_TEST_REFLECTION_WARNING
+        static bool unboundPending = true;
+#else
+        static bool unboundPending = false;
+#endif
+        static HashSet<Type> reflectionMeant;
+
+        internal static void ReportUnbound(Type type)
+        {
+            // Nested types load together with their outer type, used or not.
+            // A new LuaEnv loads the reflection types (System.Type) itself.
+            // Generated code has no wrappers for the other kinds.
+            if (!unboundPending || type.IsNested || type.IsArray || type.IsEnum || !type.IsPublic
+                || typeof(Delegate).IsAssignableFrom(type) || typeof(MemberInfo).IsAssignableFrom(type)
+                || type.Assembly == typeof(LuaEnv).Assembly && type.Namespace == "XLua") return;
+#if DEVELOPMENT_BUILD && !UNITY_EDITOR
+            // EnsureRegistered has said that nothing has bindings.
+            if (registered.Count == 0) return;
+#endif
+            lock (sync)
+            {
+                if (reflectionMeant == null)
+                {
+                    var types = new List<Type>();
+                    Utils.AddAssemblyConfigTypes(AppDomain.CurrentDomain.GetAssemblies(), typeof(ReflectionUseAttribute), types);
+                    reflectionMeant = new HashSet<Type>(types);
+                }
+                if (!unboundPending || reflectionMeant.Contains(type) || type.IsDefined(typeof(ReflectionUseAttribute), false)) return;
+                unboundPending = false;
+            }
+            string message = "xLua: " + type + " has no generated bindings. In an IL2CPP player Lua reaches it through reflection: each call takes five to "
+                + "eleven times as long, and stripping can remove members that only Lua uses. "
+                + (type.IsDefined(typeof(LuaCallCSharpAttribute), false)
+                    ? "It has [LuaCallCSharp], so the xLua source generator did not run for its assembly: look for warning CS9057 or CS8032 in the compiler output. "
+                    : "Add [LuaCallCSharp] to it, or [assembly: XLua.LuaCallCSharp(typeof(...))] if it is not yours. ")
+                + "If reflection is meant, use [ReflectionUse] in the same way. This is said once, for the first type; the define NOT_GEN_WARNING names every type.";
+#if XLUA_GENERAL
+            Console.WriteLine("Warning: " + message);
+#else
+            UnityEngine.Debug.LogWarning(message);
+#endif
+        }
+#endif
+
         // Runs the struct registrations and initers that the env has not run:
         // in a new LuaEnv all of them.
         internal static void ApplyTo(LuaEnv env, ObjectTranslator translator)

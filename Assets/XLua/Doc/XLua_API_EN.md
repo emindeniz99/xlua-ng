@@ -565,7 +565,7 @@ This enables the hotfix function.
 
 #### NOT_GEN_WARNING
 
-This prints warning when there is reflection.
+This prints a warning for every type that is reached through reflection, in every build. Without it, a development build with IL2CPP, and play mode of a project that builds with IL2CPP, print one line for the first such type.
 
 #### GEN_CODE_MINIMIZE
 
