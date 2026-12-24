@@ -24,6 +24,7 @@ import hashlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -95,6 +96,13 @@ def changes(old, new):
     return result
 
 
+def build_outputs(root, files):
+    """Those of the files that git ignores and does not track: a LuaJIT build leaves its objects in the tree."""
+    result = subprocess.run(["git", "check-ignore", "--stdin", "-z"], input="\0".join(files), cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    return set(result.stdout.split("\0")) if result.returncode == 0 else set()
+
+
 def compare(name, tree, upstream):
     """All changes of a vendored tree, {file: [(hash, text, line)]}. A file that is only in one of the two trees is
     one change, "added" or "removed"."""
@@ -103,6 +111,8 @@ def compare(name, tree, upstream):
     expected = {renamed.get(f, f): data for f, data in upstream.items()}
     found = {}
     present = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
+    for f in build_outputs(root, [f for f in present if f not in expected]):
+        present.pop(f, None)
     for f in sorted(set(expected) | set(present)):
         if f not in present:
             found[f] = [("removed", "the file is missing", 0)]
