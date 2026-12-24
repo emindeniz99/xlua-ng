@@ -24,6 +24,10 @@
 
 #if defined(USING_LUAJIT)
 #include "lj_obj.h"
+#include "lj_gc.h"
+#include "lj_meta.h"
+#include "lj_str.h"
+#include "lj_tab.h"
 /* xlua_gl reads lua_State through lj_obj.h, whose layout follows LJ_GC64. A
  * 64-bit LuaJIT is supported in GC64 mode only, the mode of every 64-bit
  * plugin (build/README.md, "LuaJIT GC64"); 32-bit targets have one mode. This
@@ -36,6 +40,7 @@
 #include "lapi.h"
 #include "lgc.h"
 #include "lstate.h"
+#include "lstring.h"
 #include "ltable.h"
 #endif
 
@@ -67,7 +72,7 @@ LUA_API int xlua_get_registry_index(void) {
 }
 
 LUA_API int xlua_get_lib_version(void) {
-	return 117;
+	return 118;
 }
 
 #if LUA_VERSION_NUM >= 505
@@ -822,6 +827,283 @@ LUA_API int xlua_getref_setfield(lua_State *L, int ref, const char *key, int len
 	lua_pushlstring(L, key, (size_t)len);
 	lua_insert(L, -2);                                /* k v */
 	return getref_settable(L, ref);
+}
+
+/* LuaTable.Get, Set, GetInPath and SetInPath for the plain case, in the tables
+ * themselves: the API takes some ten calls for a field, each with its own way to the
+ * stack. The key is C#'s UTF-16 text. Not plain, and left to the functions above
+ * (OTHER_WAY): a key that is not ASCII or longer than Lua's short strings, a value
+ * that is no table, a field that only an __index function can give, and a write to an
+ * absent field. An __index that is a table, as classes in Lua have it, is followed. */
+#define OTHER_WAY (-2)
+#define FIELD_KEY 40 /* LUAI_MAXSHORTLEN */
+
+#if defined(USING_LUAJIT)
+typedef GCtab field_table;
+typedef GCstr field_name;
+#define field_table_of(o) (tvistab(o) ? tabV(o) : NULL)
+#define field_nil(o) tvisnil(o)
+#define new_name lj_str_new
+#else
+typedef Table field_table;
+typedef TString field_name;
+#define field_table_of(o) (ttistable(o) ? object_of(Table, o) : NULL)
+#define field_nil(o) ttisnil(o)
+#define new_name luaS_newlstr
+#if LUA_VERSION_NUM >= 504
+#define found_type ttype
+#else
+#define found_type ttnov
+#endif
+#if LUA_VERSION_NUM >= 505
+#define collection_due(L) (G(L)->GCdebt <= 0) /* as luaC_checkGC */
+#else
+#define collection_due(L) (G(L)->GCdebt > 0)
+#endif
+#endif
+
+/* The table of a registry reference, or NULL. */
+static field_table *referenced_table(lua_State *L, int ref) {
+#if defined(USING_LUAJIT)
+	cTValue *o = lj_tab_getint(tabV(registry(L)), ref);
+	return o != NULL ? field_table_of(o) : NULL;
+#else
+	Table *registry = object_of(Table, &G(L)->l_registry);
+#if LUA_VERSION_NUM >= 505
+	TValue o;
+	setnilvalue(&o);
+	luaH_getint(registry, ref, &o);
+	return field_table_of(&o);
+#else
+	const TValue *o = luaH_getint(registry, ref);
+	return field_table_of(o);
+#endif
+#endif
+}
+
+/* The raw t[name]. */
+static void raw_field(field_table *t, field_name *name, TValue *value) {
+#if defined(USING_LUAJIT)
+	cTValue *o = lj_tab_getstr(t, name);
+	if (o != NULL) {
+		*value = *o;
+	} else {
+		setnilV(value);
+	}
+#elif LUA_VERSION_NUM >= 505
+	if (tagisempty(luaH_getshortstr(t, name, value))) {
+		setnilvalue(value);
+	}
+#else
+	const TValue *o = luaH_getshortstr(t, name);
+	value->value_ = o->value_;
+	value->tt_ = o->tt_;
+#endif
+}
+
+#define INDEX_TABLES 100 /* Lua gives up after 2000; the other way raises its error */
+
+/* t[name] as lua_gettable gives it: 1, or 0 when that needs an __index that is no table. */
+static int plain_field(lua_State *L, field_table *t, field_name *name, TValue *value) {
+	int i;
+	for (i = 0; i < INDEX_TABLES; i++) {
+		const TValue *index;
+		raw_field(t, name, value);
+		if (!field_nil(value)) {
+			return 1;
+		}
+#if defined(USING_LUAJIT)
+		index = lj_meta_fast(L, tabref(t->metatable), MM_index);
+#else
+		index = fasttm(L, t->metatable, TM_INDEX);
+#endif
+		if (index == NULL) {
+			return 1;
+		}
+		t = field_table_of(index);
+		if (t == NULL) {
+			return 0;
+		}
+	}
+	return 0;
+}
+
+/* The name of the len characters at key, or NULL. It is on no stack: the caller uses it
+ * before anything can collect garbage. */
+static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int path) {
+	char bytes[FIELD_KEY];
+	unsigned int all = 0;
+	int i, nul = 0;
+	if (len > FIELD_KEY) {
+		return NULL;
+	}
+	for (i = 0; i < len; i++) {
+		all |= key[i];
+		nul |= key[i] == 0;
+		bytes[i] = (char)key[i];
+	}
+	/* The other way refuses a path with a NUL. */
+	return all < 0x80 && !(path && nul) ? new_name(L, bytes, (size_t)len) : NULL;
+}
+
+/* Goes along the names of a path up to its last one, *key and *len. Returns 1 with the
+ * table that has it, 0 when a value on the way is no table, or OTHER_WAY. */
+XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t **key, int *len) {
+	int i = 0;
+	while (i < *len) {
+		TValue value;
+		field_name *name;
+		if ((*key)[i] != '.') {
+			i++;
+			continue;
+		}
+		name = field_name_of(L, *key, i, 1);
+		if (name == NULL || !plain_field(L, *t, name, &value)) {
+			return OTHER_WAY;
+		}
+		*t = field_table_of(&value);
+		if (*t == NULL) {
+			return 0;
+		}
+		*key += i + 1;
+		*len -= i + 1;
+		i = 0;
+	}
+	return 1;
+}
+
+/* Reads t[key], or with path the last name of a.b.c, for the table of the reference ref.
+ * conv: 1 to 3 as read_value, the value in *value; -1 the type only; 0 pushes the value,
+ * with the stack top before it in *value. Returns the value's type, or OTHER_WAY with
+ * nothing pushed. */
+LUA_API int xlua_ref_getfield(lua_State *L, int ref, const uint16_t *key, int len, int path, int conv, int64_t *value, int *valid) {
+	field_table *t = referenced_table(L, ref);
+	TValue found;
+	int type;
+	*value = 0;
+	*valid = 1;
+	memset(&found, 0, sizeof found);
+	if (t == NULL) {
+		return OTHER_WAY;
+	}
+	if (path && (type = walk_path(L, &t, &key, &len)) <= 0) {
+		if (type != 0) {
+			return type;
+		}
+#if defined(USING_LUAJIT)
+		setnilV(&found);
+#else
+		setnilvalue(&found);
+#endif
+	} else {
+		field_name *name = field_name_of(L, key, len, path);
+		if (name == NULL || !plain_field(L, t, name, &found)) {
+			return OTHER_WAY;
+		}
+	}
+	/* The new name may have been the last bit that starts a step of the collector, as in
+	 * lua_pushlstring; the value is on the stack by then. */
+#if defined(USING_LUAJIT)
+	lua_pushnil(L);
+	copyTV(L, L->top - 1, &found);
+	lj_gc_check(L);
+#else
+	if (conv != 0 && !collection_due(L)) {
+		if (conv == 1 && ttisinteger(&found)) {
+			*value = (int64_t)ivalue(&found);
+			return LUA_TNUMBER;
+		}
+		if (conv == 2 && ttisnumber(&found)) {
+			double d = (double)nvalue(&found);
+			memcpy(value, &d, sizeof d);
+			return LUA_TNUMBER;
+		}
+		if (conv == 3 || conv == -1) {
+			*value = !l_isfalse(&found);
+			return found_type(&found);
+		}
+	}
+	running_free(L)->value_ = found.value_;
+	running_free(L)->tt_ = found.tt_;
+	running_top(L)++;
+	luaC_checkGC(L);
+#endif
+	type = lua_type(L, -1);
+	if (conv == 0) {
+		*value = lua_gettop(L) - 1;
+		return type;
+	}
+	if (conv > 0) {
+		*valid = read_value(L, -1, conv, value);
+	}
+	lua_pop(L, 1);
+	return type;
+}
+
+/* Writes a number or a boolean where t[key], or the last name of a path, is not nil: 1, or
+ * 0 with nothing done. conv: 1 an integer, 2 a double's bits, 3 a boolean. */
+LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int len, int path, int conv, int64_t value) {
+	field_table *t = referenced_table(L, ref);
+	field_name *name;
+	double number;
+	TValue v;
+	memcpy(&number, &value, sizeof number);
+	memset(&v, 0, sizeof v);
+	if (t == NULL || (path && walk_path(L, &t, &key, &len) != 1) || (name = field_name_of(L, key, len, path)) == NULL) {
+		return 0;
+	}
+#if defined(USING_LUAJIT)
+	{
+		TValue *slot = (TValue *)(uintptr_t)lj_tab_getstr(t, name);
+		if (slot == NULL || tvisnil(slot)) {
+			return 0;
+		}
+		if (conv == 1) {
+			setintptrV(&v, (lua_Integer)value);
+		} else if (conv == 2) {
+			setnumV(&v, number);
+			if (tvisnan(&v)) {
+				setnanV(&v);
+			}
+		} else {
+			setboolV(&v, value != 0);
+		}
+		copyTV(L, slot, &v);
+		return 1;
+	}
+#else
+	if (conv == 1) {
+		setivalue(&v, (lua_Integer)value);
+	} else if (conv == 2) {
+		setfltvalue(&v, (lua_Number)number);
+#if LUA_VERSION_NUM >= 504
+	} else if (value != 0) {
+		setbtvalue(&v);
+	} else {
+		setbfvalue(&v);
+	}
+#else
+	} else {
+		setbvalue(&v, value != 0);
+	}
+#endif
+#if LUA_VERSION_NUM >= 505
+	{
+		TValue old; /* luaH_psetshortstr may put a new key into a table without a metatable */
+		return !tagisempty(luaH_getshortstr(t, name, &old)) && luaH_psetshortstr(t, name, &v) == HOK;
+	}
+#else
+	{
+		TValue *slot = (TValue *)(uintptr_t)luaH_getshortstr(t, name);
+		if (ttisnil(slot)) {
+			return 0;
+		}
+		slot->value_ = v.value_;
+		slot->tt_ = v.tt_;
+		return 1;
+	}
+#endif
+#endif
 }
 
 static int c_lua_settable_bypath(lua_State* L) {
