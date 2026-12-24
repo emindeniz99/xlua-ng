@@ -70,6 +70,13 @@ now listed below. Six calls are still printed: overloads of equal cost where
 the one that generated code tries first raises before it logs its name.
 The same seeds of `delegates` (5,232 calls) showed nothing.
 
+One exemption was still wide: any assignment of an enum. It now needs the
+number of the enum in reflection and 0 in the other modes. Seeds 311 to 330 of
+`shapes` and `families` (38,435 calls) showed that it had hidden nothing else.
+Ten calls are printed: two are overloads of equal cost as above, and in eight a
+C# object of another class is an element of a `params` array, which reflection
+refuses. The others take null, or for an `IntPtr` the address of the userdata.
+
 One seed each ran on Lua 5.3.6 and on Lua 5.4.9 with the minimal preset, and two
 on LuaJIT. Not run: IL2CPP, Unity's own compiler, Windows and macOS.
 
@@ -78,10 +85,11 @@ on LuaJIT. Not run: IL2CPP, Unity's own compiler, Windows and macOS.
 - **Errors.** The modes word the same mistake differently, and they read a
   bridge's `out` values and result in another order, so the first error can
   differ.
-- **A C# object of another class for a number or bool** (`o.speed = enemy`):
-  generated and emitted code store 0 or true, reflection raises. An enum value
-  there is its number in reflection and 0 in the others. The same holds for an
-  element of a `params` array.
+- **A C# object of another class for a number, bool or string**
+  (`o.speed = enemy`): generated and emitted code store 0, true or null,
+  reflection raises. An enum value for a `float`, `double` or `decimal` is its
+  number in reflection and 0 in the others. The same holds for an element of a
+  `params` array.
 - **Overloads of equal cost** are tried in another order in generated code
   (accepted on 2026-10-18).
 - **`[Obsolete("...", true)]` on a virtual member** whose override is not

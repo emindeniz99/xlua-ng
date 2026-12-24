@@ -77,6 +77,7 @@ def normal(label, value):
 # An assignment to a field, property or element: the assigned expression is the group.
 ASSIGNMENT = r"^\d+ (?:local old = \S+ )?(?:o|CS\.\w+)(?:\.\w+|\[[^\]]*\]) ?= ?(.*?)(?: local r = | return |$)"
 OBJECT = r"(?:V|CS|N)\.|typeof\("  # a C# object or enum in shapes.py's Lua
+ENUMS = {"CS.E1.A": 0, "CS.E1.B": 1, "CS.E1.C": 7, "CS.E2.X": 1, "CS.E2.Y": 200, "CS.E3.A": 1, "CS.E3.Big": 1 << 40, "CS.E3.Neg": -5}
 
 
 def known(label, values):
@@ -94,23 +95,28 @@ def known(label, values):
         return True
     # Overloads of equal cost: generated wrappers try them in another order. The
     # logs name the overload, so another result of the same one is a difference.
-    called = {mode: re.findall(r"[\w.]+#\d+\w*(?=\()", x) for mode, x in v.items()}
+    called = {mode: re.findall(r"[\w.]+(?:#\d+\w*|\(\w+\))(?=\()", x) for mode, x in v.items()}
     if v["emit"] == v["refl"] and called["gen"] and called["emit"] and called["gen"] != called["emit"]:
         return True
     # Mono's ConstructorInfo.Invoke does not write a ref T? back.
     if re.match(r"\d+ CS\.T\d+\(", label) and len({x.partition("\t")[2] for x in v.values()}) == 1 and v["gen"] == v["emit"]:
         return True
-    # A C# object of another class or an enum for a number or bool: some modes
-    # raise, the others agree.
+    # An enum for a float, double or decimal: reflection stores its number, the others 0.
+    for name in re.findall(r"CS\.E\d\.\w+", label):
+        for zero in re.finditer(r"(?<=float |ouble |cimal )0\b", v["gen"]):
+            if v["gen"] == v["emit"] and v["refl"] == v["gen"][:zero.start()] + str(ENUMS.get(name)) + v["gen"][zero.end():]:
+                return True
+    # A C# object of another class for a number, bool or string: some modes raise,
+    # the others agree.
     cast = {mode: x.startswith("ERR cast") for mode, x in v.items()}
     agree = len({x for mode, x in v.items() if not cast[mode]}) == 1
     assigned = re.match(ASSIGNMENT, label)
     if assigned and re.match(OBJECT, assigned.group(1)):
-        return agree or re.match(r"CS\.E\d\.", assigned.group(1)) is not None
+        return agree
     # The same for an element of a params array. Mono's Array.SetValue also
     # refuses a string[] in an object[][].
     return (agree and cast["refl"] and v["gen"] == v["emit"] and re.search(r"[(, ](" + OBJECT + ")", label) is not None
-            and re.search(r"(Boolean|Char|Byte|Int\d+|Single|Double|Decimal)\[\]\{|\[\]\[\]\{", v["gen"].partition("\t")[2]) is not None)
+            and re.search(r"(Boolean|Char|Byte|Int\d+|Single|Double|Decimal|String)\[\]\{|\[\]\[\]\{", v["gen"].partition("\t")[2]) is not None)
 
 
 def method(value):
