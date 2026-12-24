@@ -46,7 +46,7 @@ using XLua;
 namespace CSObjectWrapEditor
 {
     // "XLua/Validate Setup": reports configuration problems and changes
-    // nothing. Generator's static constructor creates a LuaEnv, which throws
+    // nothing. Generator makes a LuaEnv for some of its work, which throws
     // when the native plugin is missing or does not match, so the plugin is
     // checked first and Generator is only used once it passed.
     //

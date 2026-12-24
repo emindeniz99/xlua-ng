@@ -136,8 +136,10 @@ namespace CSObjectWrapEditor
 
     public static partial class Generator
     {
-        // LuaCATS asks it which Lua runtime the plugin has (LuaCATSRuntime).
-        static LuaEnv luaenv = new LuaEnv();
+        // LuaCATS asks it which Lua runtime the plugin has (LuaCATSRuntime). Made on first use: converting
+        // the configuration lists, an early step of a move from upstream, works without the native plugin.
+        static LuaEnv luaenvInstance;
+        static LuaEnv luaenv { get { return luaenvInstance ?? (luaenvInstance = new LuaEnv()); } }
 
         static int OverloadCosting(MethodBase mi)
         {
