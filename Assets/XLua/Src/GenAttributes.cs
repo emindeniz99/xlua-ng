@@ -649,3 +649,26 @@ namespace XLua
     }
 }
 
+namespace System.Diagnostics.CodeAnalysis
+{
+    // Tells Unity's linker what a type parameter needs, by the name of this attribute of .NET 5, which Unity's
+    // class libraries lack. LuaTable.Get<T> creates a T by reflection: at Managed Stripping Level Medium and High
+    // the constructor of a class that no code creates was gone, and the call returned null.
+    [AttributeUsage(AttributeTargets.GenericParameter, Inherited = false)]
+    internal sealed class DynamicallyAccessedMembersAttribute : Attribute
+    {
+        public DynamicallyAccessedMembersAttribute(DynamicallyAccessedMemberTypes memberTypes)
+        {
+            MemberTypes = memberTypes;
+        }
+
+        public DynamicallyAccessedMemberTypes MemberTypes { get; private set; }
+    }
+
+    [Flags]
+    internal enum DynamicallyAccessedMemberTypes
+    {
+        PublicParameterlessConstructor = 1,
+    }
+}
+
