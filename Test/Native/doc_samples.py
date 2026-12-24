@@ -188,16 +188,18 @@ RUN_LUA = {
     "print(obj:ToString(nil, invariant))   -- decimal, double, DateTime and other IFormattable types":
         ("obj = CS.System.DateTime(2026, 1, 2)", ["01/02/2026 00:00:00"]),
     "enemy.Position.x = 1            -- changes a copy that nobody keeps":
-        ("enemy = {Position = CS.UnityEngine.Vector3(0, 0, 0)}", ["1.0"], "print(enemy.Position.x)"),
+        ("enemy = CS.CopiedPosition()", ["1.0\t0 0 1 "], "print(enemy.Position.x, enemy.Reads)"),  # the first write had no effect
     "behaviour:StartCoroutine(util.cs_generator(function()   -- behaviour: any MonoBehaviour of the scene":
         ("behaviour = CS.UnityEngine.GameObject('waves'):AddComponent(typeof(CS.XLuaTest.Coroutine_Runner))",
          ["wave 1", "wave 2", "wave 3", "no more waves"], "for _ = 1, 400 do CS.UnityEngine.MonoBehaviour.Advance() end"),
-    # The module shop changes, then has a mistake; the function that main has keeps the table.
+    # The module shop changes, then has a mistake. raise writes to its own module, and the table that main has shows it.
     "function reload(name)":
-        ("local shop shop = 'return {price = 5}' "
+        ("local shop shop = 'local M = {price = 5} function M.raise() M.price = M.price + 1 end return M' "
          "package.preload.shop = function() return assert(load(shop))() end "
-         "local held = require 'shop' function change(text) shop = text reload('shop') print(held.price, held.old) end",
-         ["7\tnil", "[string \"return {\"]:1:", "7\tnil"], "change('return {price = 7}') change('return {')"),
+         "local held = require 'shop' function change(text) shop = text reload('shop') if held.raise then held.raise() end "
+         "local n = 0 for _ in pairs(held) do n = n + 1 end print(held.price, held.old, n) end",
+         ["8\tnil\t2", "[string \"return {\"]:1:", "9\tnil\t2"],
+         "change('local M = {price = 7} function M.raise() M.price = M.price + 1 end return M') change('return {')"),
     "player.Gold = player.Gold + 5": ("player = {Gold = 0}", ["gold: 5"]),
     "function quest(level)": ("", []),
     "print(profiler.report('TOTAL'))": ("", ["FUNCTION"]),

@@ -21,6 +21,15 @@ namespace Game
     }
 }
 
+// The tutorial, "A struct from a property is a copy": what each read of the property gave.
+[LuaCallCSharp]
+public class CopiedPosition
+{
+    UnityEngine.Vector3 position;
+    public string Reads = "";
+    public UnityEngine.Vector3 Position { get { Reads += position.x + " "; return position; } set { position = value; } }
+}
+
 namespace MyGame
 {
     [LuaCallCSharp]
