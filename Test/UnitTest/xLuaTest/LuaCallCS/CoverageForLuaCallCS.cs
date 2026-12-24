@@ -968,6 +968,49 @@ namespace Coverage
             });
         }
 
+        // The errors of typical beginner mistakes in C# say what is wrong and what to do.
+        public static void BeginnerErrors()
+        {
+            Action<string, Action> says = (text, action) =>
+            {
+                string error = throws(action);
+                expect(error.Contains(text), "expected '" + text + "' in: " + error);
+            };
+
+            fresh(env =>
+            {
+                const string nullCode = "ArgumentNullException: the Lua code is null: the file or asset it comes from was not found or not loaded";
+                says(nullCode, () => env.DoString((string)null));
+                says(nullCode, () => env.DoString((byte[])null));
+                says(nullCode, () => env.LoadString((string)null));
+                says(nullCode, () => env.LoadString<LuaFunction>((byte[])null));
+                says("ArgumentNullException", () => env.AddLoader(null));
+                expectEqual(false, env.Global.ContainsKey("missing"), "ContainsKey");
+                expectEqual(null, env.Global.Get<object>("missing"), "nil read as object");
+                says("LuaException: the Lua error is a table (table :", () => env.DoString("error({code = 1})"));
+                says("raise a string, error('...'), or catch the table in Lua with pcall", () => env.DoString("error({code = 1})"));
+                // A string error keeps the chunk, the line and the traceback.
+                says("LuaException: game/main.lua:2: boom", () => env.DoString("\nerror('boom')", "@game/main.lua"));
+                says("stack traceback:", () => env.DoString("\nerror('boom')", "@game/main.lua"));
+            });
+
+            var disposed = new LuaEnv();
+            LuaTable table = disposed.NewTable();
+            disposed.Dispose();
+            foreach (var use in new Action[] { () => disposed.DoString("x = 1"), () => disposed.Tick(), () => table.Set("x", 1) })
+            {
+                says("ObjectDisposedException: this lua env had disposed! The LuaEnv, or a LuaTable, LuaFunction, delegate or interface"
+                    + " that came from it, was used after LuaEnv.Dispose()", use);
+            }
+
+            var env2 = new LuaEnv();
+            Action held = env2.LoadString<Action>("x = 1");
+            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates."
+                + " Before Dispose, set the fields that hold them to null", () => env2.Dispose());
+            ((LuaBase)held.Target).Dispose();
+            env2.Dispose();
+        }
+
         // The messages name the type with TypeExtensions.GetFriendlyName.
         public static string FriendlyNames()
         {
@@ -983,7 +1026,9 @@ namespace Coverage
                     }
                     catch (InvalidCastException e)
                     {
-                        names.Add(e.Message.Replace("can not assign nil to ", ""));
+                        // "can not assign nil to T: the table has no value for 'x'. ..."
+                        expect(e.Message.Contains(": the table has no value for 'x'. "), "the message names the key: " + e.Message);
+                        names.Add(e.Message.Substring(0, e.Message.IndexOf(": the table")).Replace("can not assign nil to ", ""));
                     }
                 };
                 add(() => t.GetInPath<int>("x"));
@@ -1150,7 +1195,8 @@ namespace Coverage
                 expectEqual(true, double.IsNaN(vals.Get<string, double>("nan")), "NaN");
                 expectEqual("InvalidCastException: number has no integer representation",
                     throws(() => vals.Get<string, int>("frac")), "a fraction for an int");
-                expectEqual("InvalidCastException: can not assign nil to int",
+                expectEqual("InvalidCastException: can not assign nil to int: the table has no value for 'missing'. Check the name and that"
+                    + " the Lua code that sets it has run; if it may be missing, use ContainsKey first or read it as object",
                     throws(() => vals.Get<string, int>("missing")), "nil for an int");
 
                 // Integer keys: the same values in a sequence, against their string-keyed copies.

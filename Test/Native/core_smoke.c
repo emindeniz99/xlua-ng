@@ -2415,6 +2415,229 @@ static void check_coverage_edges(void) {
     xlua_core_close(L);
 }
 
+/* ---- wrong state after a memory error, and stops a script can avoid ---- */
+
+static void seven_dispatch(void *ud, int32_t id, xlua_core_frame *f) {
+    (void)ud;
+    (void)id;
+    f->results[0].type = T_INT;
+    f->results[0].len = 0;
+    f->results[0].u.i = 7;
+    f->nresults = 1;
+}
+
+static int64_t used(lua_State *L) {
+    xlua_core_stats s;
+    xlua_core_get_stats(L, &s);
+    return s.memory_used;
+}
+
+#define MANY 3000
+static xlua_value many[MANY];
+
+/* A memory error inside an export must leave the state as a second try
+ * expects it. The limit is moved byte by byte over the range in which the
+ * export fails, in a fresh state each time, so that every allocation of the
+ * export fails once. */
+static void check_memory_errors(void) {
+    host h;
+    int32_t status;
+    int64_t delta;
+    int failed, passed;
+    xlua_value r[4];
+    xlua_core_call_t c;
+    const char *out;
+    int32_t out_len;
+
+    /* 1. Results that became handles before the memory error are released:
+     * the caller, who sees no result, cannot do it. */
+    failed = 0;
+    passed = 0;
+    for (delta = 1024; delta < 600000 && !passed; delta += 2048) {
+        lua_State *L;
+        int st;
+        memset(&h, 0, sizeof(h));
+        L = open_state(0, 0, &h, &status);
+        CHECK(L != NULL);
+        if (L == NULL) {
+            return;
+        }
+        expect_run(L, 0, "list = {} weak = setmetatable({}, {__mode = 'k'})\n"
+                         "for i = 1, 3000 do list[i] = {} weak[list[i]] = true end\n"
+                         "function f() return table.unpack(list) end\n"
+                         "function drop() list = nil end\n"
+                         "function count() local n = 0 for _ in pairs(weak) do n = n + 1 end return n end", OK, NULL, "many tables");
+        xlua_gc(L, 2, 0);
+        xlua_core_set_memory_limit(L, used(L) + delta);
+        st = call(L, CALL_GLOBAL, 0, "f", NULL, 0, many, MANY, &c);
+        xlua_core_set_memory_limit(L, 0);
+        if (st == OK) {
+            passed = 1;
+            CHECK(c.nresults == MANY);
+        }
+        else {
+            failed++;
+            CHECK((st == ERRMEM || st == ERRRUN) && c.nresults == 0);  /* ERRRUN: no memory to grow the stack for the results */
+            CHECK(call(L, CALL_GLOBAL, 0, "drop", NULL, 0, r, 4, &c) == OK);
+            xlua_gc(L, 2, 0);
+            xlua_gc(L, 2, 0);
+            CHECK(call(L, CALL_GLOBAL, 0, "count", NULL, 0, r, 4, &c) == OK);
+            if (r[0].type != T_INT || r[0].u.i != 0) {
+                fprintf(stderr, "results of a call that failed with a memory error: %lld tables still referenced (limit + %lld)\n",
+                        (long long)r[0].u.i, (long long)delta);
+                failures++;
+                passed = 1;  /* one report is enough */
+            }
+        }
+        xlua_core_close(L);
+    }
+    CHECK(failed > 0 && passed);
+
+    /* 2. A failed coroutine that is closed is dead, for the host and for the
+     * script, and a resume does not call its error value. */
+    {
+        lua_State *L;
+        xlua_value v[4];
+        int32_t co;
+        memset(&h, 0, sizeof(h));
+        L = open_state(0, 0, &h, &status);
+        CHECK(L != NULL);
+        if (L == NULL) {
+            return;
+        }
+        expect_run(L, 0, "ran = 0\n"
+                         "function f() co = coroutine.running(); error(function() ran = ran + 1; return 'the error value ran' end) end\n"
+                         "function st() return coroutine.status(co) end\n"
+                         "function res() local ok = coroutine.resume(co) return ok, ran end", OK, NULL, "the failing coroutine");
+        CHECK(call(L, CALL_GLOBAL | CALL_START, 0, "f", NULL, 0, r, 4, &c) == ERRRUN);
+        co = c.fn;
+        if (c.error_ref != 0) {
+            xlua_core_unref(L, c.error_ref);
+        }
+        memset(&c, 0, sizeof(c));
+        c.kind = CALL_CLOSE;
+        c.fn = co;
+        c.results = r;
+        c.results_cap = 4;
+        CHECK(xlua_core_call(L, &c) == ERRRUN);  /* the close reports the coroutine's error */
+        if (c.error_ref != 0) {
+            xlua_core_unref(L, c.error_ref);
+        }
+        memset(v, 0, sizeof(v));
+        v[0].u.i = co;
+        CHECK(xlua_core_handle(L, H_REF, v) == OK);
+        CHECK(v[2].len == CO_FINISHED || v[2].len == CO_FAILED);
+        xlua_core_unref(L, (int32_t)v[2].u.i);
+        CHECK(call(L, CALL_GLOBAL, 0, "st", NULL, 0, r, 4, &c) == OK);
+        CHECK(r[0].type == T_STR && r[0].len == 4 && memcmp(r[0].u.s, "dead", 4) == 0);
+        memset(&c, 0, sizeof(c));
+        c.kind = CALL_RESUME;
+        c.fn = co;
+        c.results = r;
+        c.results_cap = 4;
+        CHECK(xlua_core_call(L, &c) == ERRHANDLE);
+        CHECK(call(L, CALL_GLOBAL, 0, "res", NULL, 0, r, 4, &c) == OK);
+        CHECK(r[0].type == T_BOOL && r[0].u.i == 0 && r[1].type == T_INT && r[1].u.i == 0);
+        xlua_core_unref(L, co);
+        xlua_core_close(L);
+    }
+
+    /* 3. A require that failed with a memory error is tried again: no
+     * "loading" marker stays behind ("loop requiring module"). */
+    xlua_core_set_resolver(resolver);
+    failed = 0;
+    passed = 0;
+    for (delta = 0; delta < 200000 && !passed; delta += 64) {
+        lua_State *L;
+        memset(&h, 0, sizeof(h));
+        L = open_state(0, 0, &h, &status);
+        CHECK(L != NULL);
+        if (L == NULL) {
+            return;
+        }
+        h.L = L;
+        CHECK(xlua_core_set_require(L, 1) == OK);
+        expect_run(L, 0, "function try() local ok, e = pcall(require, 'empty') return ok, tostring(e) end", OK, NULL, "try");
+        xlua_gc(L, 2, 0);
+        xlua_core_set_memory_limit(L, used(L) + delta);
+        memset(r, 0, sizeof(r));
+        status = call(L, CALL_GLOBAL, 0, "try", NULL, 0, r, 4, &c);
+        xlua_core_set_memory_limit(L, 0);
+        if (status == OK && r[0].u.i != 0) {
+            passed = 1;
+        }
+        else {
+            failed++;
+            CHECK(call(L, CALL_GLOBAL, 0, "try", NULL, 0, r, 4, &c) == OK);
+            if (r[0].u.i == 0) {
+                fprintf(stderr, "require after a require that failed with a memory error (limit + %lld): %.*s\n",
+                        (long long)delta, (int)r[1].len, r[1].u.s);
+                failures++;
+                passed = 1;
+            }
+        }
+        xlua_core_close(L);
+    }
+    CHECK(failed > 0 && passed);
+
+    /* 4. A registration that failed with a memory error and is tried again
+     * reaches the environments that exist, and reports no old id to free. */
+    xlua_core_set_dispatcher(seven_dispatch);
+    failed = 0;
+    passed = 0;
+    for (delta = 0; delta < 100000 && !passed; delta += 16) {
+        lua_State *L;
+        int32_t old = -1, first;
+        memset(&h, 0, sizeof(h));
+        L = open_state(0, 0, &h, &status);
+        CHECK(L != NULL);
+        if (L == NULL) {
+            return;
+        }
+        xlua_gc(L, 2, 0);
+        xlua_core_set_memory_limit(L, used(L) + delta);
+        first = xlua_core_register(L, 0, "game.seven", 10, 1, &old);
+        xlua_core_set_memory_limit(L, 0);
+        if (first == OK) {
+            passed = 1;
+        }
+        else {
+            failed++;
+            CHECK(first == ERRMEM);
+            CHECK(xlua_core_register(L, 0, "game.seven", 10, 1, &old) == OK);
+            CHECK(old == 0);
+            if (run(L, 0, "return game.seven()", 19, &out, &out_len) != OK || out_len != 1 || out[0] != '7') {
+                fprintf(stderr, "a registration tried again after a memory error (limit + %lld) is not in the default environment\n",
+                        (long long)delta);
+                failures++;
+                passed = 1;
+            }
+        }
+        xlua_core_close(L);
+    }
+    CHECK(failed > 0 && passed);
+
+    /* 5. load with a C function as reader runs no instruction between the
+     * pieces; the instruction limit stops it all the same, long before the
+     * memory limit does. */
+    {
+        lua_State *L;
+        xlua_core_stats s;
+        memset(&h, 0, sizeof(h));
+        L = open_state(256 * 1024 * 1024, 0, &h, &status);
+        CHECK(L != NULL);
+        if (L == NULL) {
+            return;
+        }
+        if (xlua_core_set_limits(L, 100000, 0, SMALL_SLICES) == 1) {
+            expect_run(L, 0, "return load(math.random)", LIMIT_INSTR, "instruction limit exceeded", "load with a C reader");
+            CHECK(xlua_core_get_stats(L, &s) == 1);
+            CHECK(s.memory_peak < 16 * 1024 * 1024);
+        }
+        xlua_core_close(L);
+    }
+}
+
 int main(int argc, char **argv) {
     char *text = read_file(argc > 1 ? argv[1] : "Test/Native/core_sandbox_cases.txt");
     parse(text);
@@ -2435,6 +2658,7 @@ int main(int argc, char **argv) {
     check_tables();
     check_coroutines();
     check_coverage_edges();
+    check_memory_errors();
     run_cases();
     free(text);
     if (failures) {

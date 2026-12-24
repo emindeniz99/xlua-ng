@@ -500,6 +500,8 @@ namespace XLua
         // wrapper knows its type; operatorType is set for a binary operator
         // (BindingApi.InvalidOperatorArguments).
         internal string invalidArguments;
+        // With invalidArguments: how the wrapper is called (BindingApi.StaticCall, InstanceCall or ConstructorCall).
+        internal int call;
         internal Type operatorType;
         private List<OverloadMethodWrap> overloads = new List<OverloadMethodWrap>();
         private bool forceCheck;
@@ -592,12 +594,18 @@ namespace XLua
             // type, message and stack trace.
             catch (System.Reflection.TargetInvocationException e)
             {
-                return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+                return exceptionError(L, e.InnerException);
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception:" + e);
+                return exceptionError(L, e);
             }
+        }
+
+        int exceptionError(RealStatePtr L, Exception e)
+        {
+            return call == Binding.BindingApi.InstanceCall ? Binding.BindingApi.InstanceException(L, e)
+                : LuaAPI.luaL_error(L, "c# exception:" + e);
         }
 
         // Whether an overload takes the arguments of the call.
@@ -612,7 +620,8 @@ namespace XLua
             {
                 return Binding.BindingApi.InvalidOperatorArguments(ObjectTranslatorPool.Instance.Find(L), L, operatorType, methodName);
             }
-            return LuaAPI.luaL_error(L, invalidArguments ?? ("invalid arguments to " + methodName));
+            return invalidArguments != null ? Binding.BindingApi.InvalidArguments(L, invalidArguments, call)
+                : LuaAPI.luaL_error(L, "invalid arguments to " + methodName);
         }
 
         // The error text of generated code for a method or the constructors of type.
@@ -656,7 +665,8 @@ namespace XLua
                         {
                             if (LuaAPI.lua_gettop(L) != 1)
                             {
-                                return LuaAPI.luaL_error(L, MethodWrap.InvalidArgumentsText(type, ".ctor"));
+                                return Binding.BindingApi.InvalidArguments(L, MethodWrap.InvalidArgumentsText(type, ".ctor"),
+                                    Binding.BindingApi.ConstructorCall);
                             }
                             translator.PushAny(L, Activator.CreateInstance(type));
                             return 1;
@@ -671,6 +681,7 @@ namespace XLua
                 {
                     var ctorWrap = _GenMethodWrap(type, ".ctor", constructors, true);
                     ctorWrap.invalidArguments = MethodWrap.InvalidArgumentsText(type, ".ctor");
+                    ctorWrap.call = Binding.BindingApi.ConstructorCall;
                     LuaCSFunction ctor = ctorWrap.Call;
                     
                     if (type.IsValueType())
@@ -807,7 +818,7 @@ namespace XLua
                             object handlerDelegate = translator.GetObject(L, start_idx + 2, eventInfo.EventHandlerType);
                             if (handlerDelegate == null)
                             {
-                                return LuaAPI.luaL_error(L, needHandler);
+                                return Binding.BindingApi.HandlerExpected(L, needHandler, eventName, is_static);
                             }
                             switch (LuaAPI.lua_tostring(L, start_idx + 1))
                             {

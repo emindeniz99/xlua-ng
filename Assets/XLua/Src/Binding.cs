@@ -273,6 +273,99 @@ namespace XLua.Binding
                 + " hand of " + symbol + " operator, need " + type + "!");
         }
 
+        // How a wrapper that raises InvalidArguments is called.
+        internal const int StaticCall = 0, InstanceCall = 1, ConstructorCall = 2;
+
+        // The error when no overload takes the arguments, for the wrappers of
+        // every binding mode: message ("invalid arguments to T.Method!") and what
+        // Lua passed. call: 0 a static method, 1 an instance method (argument 1
+        // is the object), 2 a constructor (argument 1 is the class table).
+        public static int InvalidArguments(RealStatePtr L, string message, int call)
+        {
+            var translator = ObjectTranslatorPool.Instance.Find(L);
+            int top = LuaAPI.lua_gettop(L);
+            var text = new System.Text.StringBuilder(message).Append(" got (");
+            int first = call == StaticCall ? 1 : 2;
+            for (int i = first; i <= top; i++)
+            {
+                if (i > first) text.Append(", ");
+                if (i == first + 16)
+                {
+                    text.Append("...");
+                    break;
+                }
+                text.Append(ArgumentName(translator, L, i));
+            }
+            text.Append(')');
+            if (call == InstanceCall)
+            {
+                text.Append(NoSelfHint(L));
+            }
+            else if (call == StaticCall && top > 0 && ClassOf(translator, L, 1) != null)
+            {
+                text.Append(": call a static method with '.', T.Method(...), not with ':'");
+            }
+            return LuaAPI.luaL_error(L, text.ToString());
+        }
+
+        // The error of an exception in the wrapper of an instance method:
+        // "c# exception:" and the exception, as for other members. Called
+        // with '.' instead of ':', the method has no object, and what it then
+        // throws (most often NullReferenceException) does not say so.
+        public static int InstanceException(RealStatePtr L, Exception e)
+        {
+            string hint = NoSelfHint(L);
+            return LuaAPI.luaL_error(L, "c# exception:" + (hint.Length == 0 ? e.ToString()
+                : e.GetType() + ": " + e.Message + hint + Environment.NewLine + e.StackTrace));
+        }
+
+        // The error of an event without a handler: message is "#3 need
+        // System.Action!" ("#2 ..." for a static event).
+        public static int HandlerExpected(RealStatePtr L, string message, string eventName, bool isStatic)
+        {
+            string call = (isStatic ? "T." : "obj:") + eventName;
+            return LuaAPI.luaL_error(L, message + " Add a handler with " + call + "('+', handler) and remove it with " + call + "('-', handler)");
+        }
+
+        // "" when argument 1 can be the object of an instance method.
+        internal static string NoSelfHint(RealStatePtr L)
+        {
+            if (LuaAPI.lua_type(L, 1) == LuaTypes.LUA_TUSERDATA)
+            {
+                return "";
+            }
+            return " (argument 1 is " + (LuaAPI.lua_gettop(L) == 0 ? "missing" : "a " + TypeName(LuaAPI.lua_type(L, 1)) + ", not a C# object")
+                + ": call an instance method with ':', obj:Method(...), not with '.')";
+        }
+
+        static string TypeName(LuaTypes type)
+        {
+            string name = type.ToString();
+            return name.StartsWith("LUA_T", StringComparison.Ordinal) ? name.Substring(5).ToLowerInvariant() : name;
+        }
+
+        static string ArgumentName(ObjectTranslator translator, RealStatePtr L, int index)
+        {
+            LuaTypes type = LuaAPI.lua_type(L, index);
+            Type cls = type == LuaTypes.LUA_TUSERDATA ? translator.UserdataType(L, index) : ClassOf(translator, L, index);
+            return cls == null ? TypeName(type) : type == LuaTypes.LUA_TTABLE ? "the class " + cls.GetFriendlyName() : cls.GetFriendlyName();
+        }
+
+        // The type of a class table (CS.T) at index, null for any other value. Raw reads: no metamethod runs.
+        static Type ClassOf(ObjectTranslator translator, RealStatePtr L, int index)
+        {
+            if (LuaAPI.lua_type(L, index) != LuaTypes.LUA_TTABLE)
+            {
+                return null;
+            }
+            Utils.EnsureStack(L, 1);
+            LuaAPI.xlua_pushasciistring(L, "UnderlyingSystemType");
+            LuaAPI.lua_rawget(L, index);
+            Type type = LuaAPI.lua_type(L, -1) == LuaTypes.LUA_TUSERDATA ? translator.SafeGetCSObj(L, -1) as Type : null;
+            LuaAPI.lua_pop(L, 1);
+            return type;
+        }
+
         public static ObjectCast GetCaster(ObjectTranslator translator, Type type)
         {
             return translator.objectCasters.GetCaster(type);

@@ -142,7 +142,7 @@ if a.mono_version != "any" and not netfx:
         raise SystemExit("Expected Mono " + a.mono_version + ", found: " + banner.splitlines()[0])
 repo = Path(__file__).resolve().parents[2]
 # Lua test cases in Test/UnitTest/StreamingAssets; each mode must run and pass all of them.
-EXPECTED_TESTS = 568
+EXPECTED_TESTS = 571
 out = a.output.resolve()
 out.mkdir(parents=True, exist_ok=True)
 def sources(name):
@@ -238,18 +238,14 @@ run_suite(out / "XLuaUnitTest.exe", "managed-suite.log", [out / "XLua.Mini.dll",
 print("XLUA_MANAGED_SUITE_PASS: %d tests in each of two modes" % EXPECTED_TESTS)
 
 def build_tools(defines, suffix):
-    """XLuaGenerate and the other tools (Tools/build_tools.py), with the native plugin next to them;
-    returns their folder and the environment to run XLuaGenerate in."""
+    """XLuaGenerate and the other tools (Tools/build_tools.py); returns their folder and the environment
+    to run XLuaGenerate in. No native plugin is next to them or on the library path: --migrate must work without
+    one, since a project that moves from upstream may not have the new plugin yet."""
     tools = out / ("tools" + suffix)
     run([sys.executable, str(repo / "Tools/build_tools.py"), "--output", str(tools),
                     "--compiler", a.compiler] + ["--define=" + d for d in defines]
                    + (["--debug"] if a.coverage else []), check=True)
-    # XLuaGenerate starts a LuaEnv, so it needs the native plugin next to it.
-    shutil.copy2(a.plugin, tools / a.plugin.name)
-    gen_env = dict(env)
-    for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
-        gen_env[key] = str(tools) + os.pathsep + gen_env.get(key, "")
-    return tools, gen_env
+    return tools, dict(os.environ)
 
 
 MIGRATED_CONFIG = repo / "Test/Native/XLuaUnitTest.XLuaConfig.cs"

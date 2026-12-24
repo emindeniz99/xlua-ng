@@ -43,6 +43,7 @@ namespace XLua.LuaDLL
 {
 
     using System;
+    using System.Collections.Generic;
     using System.Globalization;
     using System.Runtime.InteropServices;
     using System.Text;
@@ -167,11 +168,56 @@ namespace XLua.LuaDLL
         internal static extern int xlua_call_values(IntPtr L, int error_func_ref, int func_ref, int convs, long a, long b, long c,
             out long value, out int valid);
 
+        // Whether C# must keep a delegate alive while Lua holds its function pointer.
+        // CoreCLR (.NET, and the editor and players of Unity 7) frees the native entry
+        // with the delegate; a call through it then ends the process. Mono and IL2CPP
+        // are left as they were. Until 2026-12-24 the hosts that need it took a strong
+        // GCHandle per push and never freed it: every pushed closure, its translator
+        // and its LuaEnv stayed for the life of the process, and the handles kept a
+        // collectible AssemblyLoadContext from unloading.
+        internal static readonly bool keepCallbacks =
+#if XLUA_GENERAL || (UNITY_WSA && !UNITY_EDITOR)
+            true;
+#elif ENABLE_IL2CPP && !UNITY_EDITOR
+            false;
+#else
+            Type.GetType("Mono.Runtime") == null;
+#endif
+
+        // Delegates of static methods, one per method. Two delegates of one method are
+        // equal but have a native entry each, so the first one is the one Lua gets.
+        static readonly Dictionary<lua_CSFunction, lua_CSFunction> staticCallbacks = new Dictionary<lua_CSFunction, lua_CSFunction>();
+
+        static lua_CSFunction KeepCallback(IntPtr L, lua_CSFunction function)
+        {
+            Dictionary<lua_CSFunction, lua_CSFunction> kept = staticCallbacks;
+            if (function.Target != null)
+            {
+                // A closure lives as long as its env: Lua cannot call it after that.
+                ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
+                if (translator != null)
+                {
+                    kept = translator.callbacks;
+                }
+            }
+            lock (kept)
+            {
+                lua_CSFunction first;
+                if (kept.TryGetValue(function, out first))
+                {
+                    return first;
+                }
+                kept.Add(function, function);
+                return function;
+            }
+        }
+
 		public static void lua_pushstdcallcfunction(IntPtr L, lua_CSFunction function, int n = 0)//[-0, +1, m]
         {
-#if XLUA_GENERAL || (UNITY_WSA && !UNITY_EDITOR)
-            GCHandle.Alloc(function);
-#endif
+            if (keepCallbacks)
+            {
+                function = KeepCallback(L, function);
+            }
             IntPtr fn = Marshal.GetFunctionPointerForDelegate(function);
             xlua_push_csharp_function(L, fn, n);
         }
@@ -1283,11 +1329,9 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern void xlua_push_csharp_wrapper(IntPtr L, int wrapperID);
 
+        // The caller keeps the delegate alive (InternalGlobals.CSharpWrapperCallerPtr).
         public static void xlua_set_csharp_wrapper_caller(CSharpWrapperCaller wrapper_caller)
         {
-#if XLUA_GENERAL || (UNITY_WSA && !UNITY_EDITOR)
-            GCHandle.Alloc(wrapper_caller);
-#endif
             xlua_set_csharp_wrapper_caller(Marshal.GetFunctionPointerForDelegate(wrapper_caller));
         }
 #endif

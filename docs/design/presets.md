@@ -201,7 +201,7 @@ new LuaEnv(new LuaOptions {
   `LuaEnv(LuaOptions)`; see core-luascript.md, section 8.2).
 - **`Libraries`** (done 2026-10-18 for `LuaEnv`,
   [below](#library-parts-and-the-run-time-mask)): `LuaLibs` with the bits of
-  `xlua_core_open`; `LuaScript` is not implemented.
+  `xlua_core_open`. `LuaScript` followed as a preview.
 - **Known limit:** the instruction hook does not fire inside a single C
   function. A pattern such as `("a"):rep(1e5):find(".-.-.-.-b")` can run for a
   long time. This is documented rather than disabling the pattern functions.

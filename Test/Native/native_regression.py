@@ -9,7 +9,8 @@ struct_accessors, struct_clone, struct_bounds, indexers, indexer_base_walk, path
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
-memory_snapshot_reentrancy, memory_snapshot_out_of_memory, memory_snapshot_core_limit, uint64_table,
+memory_snapshot_reentrancy, memory_snapshot_out_of_memory, memory_snapshot_core_limit,
+memory_snapshot_instruction_limit, uint64_table,
 std_libraries, library_parts, csharp_wrapper_error, open_selected_libs, core_limits, core_stop_after_last_instruction, core_watchdog_race, core_stop_latency_env, core_sandbox, core_sandbox_abi, core_lua_api (default: all). Works with Lua
 5.3, 5.4, 5.5 and LuaJIT plugins (LuaJIT also checks int64).
 
@@ -4331,6 +4332,46 @@ XLUA_LIMIT_INSTR, XLUA_LIMIT_TIME, XLUA_INTERRUPTED = 10, 11, 12
 CLOCK_CHECK, SMALL_SLICES = 1, 2
 
 
+def check_memory_snapshot_instruction_limit(state):
+    # A snapshot removes the hook for its walk and installs it again, which
+    # starts a full count slice (lua_sethook). The slice that was running must
+    # go on where it was: a script that has a snapshot taken more often than
+    # once per slice would otherwise never reach its count hook, so the
+    # instruction limit (and the time limit) would not stop it.
+    if not snapshot_built() or is_luajit(state):
+        return
+    lib.xlua_push_csharp_function.argtypes = [P, P, C.c_int]
+    lib.xlua_core_set_limits.argtypes = [P, C.c_int64, C.c_int64, C.c_int32]
+    lib.xlua_core_set_limits.restype = C.c_int
+    lib.xlua_core_close.argtypes = [P]
+    L, status = core_newstate()
+    assert L and status == 0
+    results = []
+
+    def snap_in_csharp(state_):
+        results.append(snapshot(state_)[0])
+        return 0
+
+    callback = CSFunction(snap_in_csharp)
+    try:
+        if not lib.xlua_core_set_limits(L, 100000, 0, 2):  # 2: small slices
+            print("memory_snapshot_instruction_limit: no limits on this runtime")
+            return
+        lib.luaopen_xlua(L)
+        lib.xlua_push_csharp_function(L, C.cast(callback, P), 0)
+        lib.lua_setglobal(L, b"snap_in_csharp")
+        assert lib.luaL_loadstring(L, b"for i = 1, 400000 do if i % 100 == 0 then snap_in_csharp() end end") == 0
+        status = lib.lua_pcall(L, 0, 0, 0)
+        message = (lib.lua_tolstring(L, -1, None) or b"").decode() if status != 0 else ""
+        lib.lua_settop(L, 0)
+        assert status != 0 and "instruction limit exceeded" in message, \
+            "a loop that takes a snapshot every 100 iterations ran past its instruction limit: %r %r" % (status, message)
+        assert results and set(results) == {0}, set(results)
+        assert core_stats(L)[1].instructions >= 100000, core_stats(L)[1].instructions
+    finally:
+        lib.xlua_core_close(L)
+
+
 def check_core_limits(state):
     # Instruction and time limits of core states (build/xlua_core.c,
     # core-luascript.md sections 3.5, 3.6 and 3.11): the budget hook, the stop
@@ -4935,7 +4976,7 @@ try:
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
                                     "memory_snapshot_limits", "memory_snapshot_reentrancy", "memory_snapshot_out_of_memory",
-                                    "memory_snapshot_core_limit", "core_limits", "core_stop_after_last_instruction", "core_watchdog_race", "core_stop_latency_env"] + (["core_sandbox"] if hasattr(lib, "xlua_core_open") else []):
+                                    "memory_snapshot_core_limit", "memory_snapshot_instruction_limit", "core_limits", "core_stop_after_last_instruction", "core_watchdog_race", "core_stop_latency_env"] + (["core_sandbox"] if hasattr(lib, "xlua_core_open") else []):
         if name.startswith("core_sandbox") or name == "core_lua_api":  # XLUA_LUASCRIPT=ON on the full library
             assert core_checks([name] if name != "core_sandbox" else []) == 0
             continue

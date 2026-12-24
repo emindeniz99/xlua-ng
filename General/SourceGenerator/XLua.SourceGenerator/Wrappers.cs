@@ -1292,14 +1292,16 @@ namespace XLua.SourceGenerator
             w.Indent++;
         }
 
-        static void Catch(Writer w)
+        // instance: the wrapper of an instance member, whose error says when the object is missing.
+        static void Catch(Writer w, bool instance = false)
         {
             if (w.Gcm) return;
             w.Indent--;
             w.Line("}");
             w.Line("catch (global::System.Exception gen_e)");
             w.Line("{");
-            w.Line("    return " + LuaAPI + ".luaL_error(L, \"c# exception:\" + gen_e);");
+            w.Line(instance ? "    return global::XLua.Binding.BindingApi.InstanceException(L, gen_e);"
+                : "    return " + LuaAPI + ".luaL_error(L, \"c# exception:\" + gen_e);");
             w.Line("}");
         }
 
@@ -1978,7 +1980,7 @@ namespace XLua.SourceGenerator
                 w.Close();
             }
             Catch(w);
-            w.Line("return " + LuaAPI + ".luaL_error(L, " + Names.Literal("invalid arguments to " + Display(type) + " constructor!") + ");");
+            w.Line("return global::XLua.Binding.BindingApi.InvalidArguments(L, " + Names.Literal("invalid arguments to " + Display(type) + " constructor!") + ", 2);");
             w.Close();
         }
 
@@ -2155,8 +2157,12 @@ namespace XLua.SourceGenerator
                 else MethodBody(w, type, group, first, offset, c, values);
                 w.Close();
             }
-            Catch(w);
-            if (many) w.Line("return " + LuaAPI + ".luaL_error(L, " + Names.Literal("invalid arguments to " + Display(type) + "." + group.Overloads[0].Method.Name + "!") + ");");
+            Catch(w, !group.IsStatic);
+            if (many)
+            {
+                w.Line("return global::XLua.Binding.BindingApi.InvalidArguments(L, "
+                    + Names.Literal("invalid arguments to " + Display(type) + "." + group.Overloads[0].Method.Name + "!") + ", " + offset + ");");
+            }
             w.Close();
         }
 
@@ -2284,7 +2290,8 @@ namespace XLua.SourceGenerator
             if (!e.IsStatic) w.Line(Self(type, c) + ";");
             w.Line(Cast(e.Type, argument, "gen_delegate", true, false, c) + ";");
             w.Open("if (gen_delegate == null)");
-            w.Line("return " + LuaAPI + ".luaL_error(L, " + Names.Literal("#" + argument + " need " + Display(e.Type) + "!") + ");");
+            w.Line("return global::XLua.Binding.BindingApi.HandlerExpected(L, " + Names.Literal("#" + argument + " need " + Display(e.Type) + "!")
+                + ", " + Names.Literal(e.Name) + ", " + (e.IsStatic ? "true" : "false") + ");");
             w.Close();
             if (e.IsStatic)
             {
