@@ -55,7 +55,8 @@ namespace XLua
     {
         System.Collections.IEnumerator enumerator;
         bool started;
-        PropertyInfo[] keyValue; // Key and Value when the elements are KeyValuePairs
+        PropertyInfo[] keyValue; // Key and Value when the elements are KeyValuePairs; noProperties for a dictionary's
+        static readonly PropertyInfo[] noProperties = new PropertyInfo[0];
 
         // The commonest number types get their elements without a box each.
         internal static PairsWalk Of(System.Collections.IEnumerator enumerator)
@@ -101,8 +102,9 @@ namespace XLua
         {
             object current = enumerator.Current;
             Type type = current is ValueType ? current.GetType() : null;
-            return type != null && type.IsGenericType() && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>)
-                ? new PropertyInfo[] { type.GetProperty("Key"), type.GetProperty("Value") } : null;
+            if (type == null || !type.IsGenericType() || type.GetGenericTypeDefinition() != typeof(KeyValuePair<,>)) return null;
+            return enumerator is System.Collections.IDictionaryEnumerator ? noProperties
+                : new PropertyInfo[] { type.GetProperty("Key"), type.GetProperty("Value") };
         }
 
         protected virtual void PushCurrent(RealStatePtr L, ObjectTranslator translator, System.Collections.IEnumerator enumerator)
