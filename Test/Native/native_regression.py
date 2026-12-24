@@ -1447,17 +1447,67 @@ end
 assert(not native(wrong_struct, 3) and not native(wrong_kind, 3) and (debug.getupvalue(script, 3)) == nil and missing == nil)
 for _, f in ipairs({add3, eq3, dot3, new3, turn4, same4}) do assert(native(f, 3) and native(f, 4)) end
 """)
-    # xlua.setmetatable gives the type another metatable: results have the new one, as C#'s do.
-    lib.xlua_rawgeti(state, REGISTRY, metas[3])
-    run(state, "changed = {%d, __tostring = function() return 'changed' end}" % metas[3])
-    lib.lua_getglobal(state, b"changed")
-    lib.xlua_rawseti(state, REGISTRY, metas[3])
+    # xlua.setmetatable gives a type another metatable: before an operation's first use, after it, and
+    # between two uses. Everything is compared with the function alone, as C# answers without xlua.c.
+    good = [e for e in entries if e[-2] in "34" and not e.startswith(("wrong", "raises"))]
     run(state, """
-for _, value in ipairs({add3(p3, q3), new3(_G, 1, 2, 3), turn4(q4, p3), cross3(p3, q3)}) do
-    assert(debug.getmetatable(value) == changed and tostring(value) == "changed")
+names, plain, fresh = {%s}, {}, {before = {}, after = {}, between = {}}
+for _, name in ipairs(names) do
+    plain[name] = select(2, debug.getupvalue(_G[name], 1))
+    for _, copy in pairs(fresh) do copy[name] = plain[name] end
+end""" % ", ".join('"%s"' % e.split(" ")[0] for e in good))
+    lib.lua_getfield.argtypes = [P, C.c_int, C.c_char_p]
+    for when in ("before", "after", "between"):
+        lib.lua_getglobal(state, b"fresh")
+        lib.lua_getfield(state, -1, when.encode())
+        lib.xlua_struct_maths(state, -1, "".join(good).encode())
+        lib.lua_settop(state, 0)
+    run(state, """
+local registry, ids = debug.getregistry(), {[3] = %d, [4] = %d}
+local originals = {[3] = registry[ids[3]], [4] = registry[ids[4]]}
+local function retype(tag) for n, id in pairs(ids) do registry[id] = {id, tag = tag} end end
+local function values(f, ...)
+    local value = f(...)
+    if type(value) ~= "userdata" then return type(value), tostring(value), nil end
+    return "struct", floats(value, 3), debug.getmetatable(value)
 end
-changed = nil""")
-    lib.xlua_rawseti(state, REGISTRY, metas[3])
+local compared = 0
+local function compare(copy, when, name, ...)
+    local kind, text, meta = values(plain[name], ...)
+    local kind2, text2, meta2 = values(copy[name], ...)
+    assert(kind == kind2 and text == text2 and meta == meta2, when .. " " .. name .. ": " .. text2 .. " in place of " .. text)
+    assert(kind ~= "struct" or meta == registry[meta[1]], name)
+    compared = compared + 1
+end
+local function all(copy, when)
+    local new3, new4 = plain.new3, plain.new4
+    -- Structs with the present metatable, and p and q with the first one, which a script may still hold.
+    for _, o in ipairs({{[3] = {p3, q3}, [4] = {p4, q4}},
+            {[3] = {new3(_G, 1.5, -2, 4), new3(_G, 0.1, 0.2, 0.3)}, [4] = {new4(_G, 1.5, -2, 4, 0.5), new4(_G, 0.1, 0.2, 0.3, 0.4)}}}) do
+        for _ = 1, 2 do
+            for _, name in ipairs(names) do
+                local op, n = name:match("(%%a+)(%%d)")
+                local a, b = o[tonumber(n)][1], o[tonumber(n)][2]
+                if op == "new" then compare(copy, when, name, _G, 0.1, 2, 3, n == "4" and 4 or nil)
+                elseif op == "mul" then compare(copy, when, name, a, 0.1) compare(copy, when, name, 0.1, b)
+                elseif op == "div" then compare(copy, when, name, a, 3)
+                elseif op == "length" or op == "square" then compare(copy, when, name, b)
+                else compare(copy, when, name, a, b) end
+                if op == "unm" then compare(copy, when, name, b, b) end
+                if op == "turn" then compare(copy, when, name, b, o[3][1]) end
+            end
+        end
+    end
+end
+all(fresh.after, "first use") all(fresh.between, "first use")
+retype("one")
+all(fresh.before, "before") all(fresh.after, "after") all(fresh.between, "after")
+retype("two")
+all(fresh.between, "between")
+for n, id in pairs(ids) do registry[id] = originals[n] end
+all(fresh.between, "back")
+assert(compared > 500, compared)
+names, plain, fresh = nil""" % (metas[3], metas[4]))
     # Everything else goes to the function.
     before = dict(calls)
     header = push_userdata(state, 20)  # the metatable of a struct on a block that is none
