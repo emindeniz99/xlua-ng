@@ -121,8 +121,7 @@ namespace XLua.SourceGenerator
             {
                 foreach (var line in wrappers.BoxedStructs.Split('\n'))
                 {
-                    var parts = line.Split('|');
-                    spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.BoxedStruct, Location.None, parts[0], parts[1]));
+                    spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.BoxedStruct, Location.None, line));
                 }
             }
             if (wrappers.UnboundStructs.Length > 0)

@@ -1389,7 +1389,9 @@ namespace XLua
             translator.ClearTypeOps();
         }
 
-        private ObjectCast genCaster(Type type)
+        // useReader: false for the caster that the generated reader of the type
+        // itself asks for a table (TableCaster).
+        private ObjectCast genCaster(Type type, bool useReader = true)
         {
             ObjectCast fixTypeGetter = (RealStatePtr L, int idx, object target) =>
             {
@@ -1614,7 +1616,7 @@ namespace XLua
             else if ((type.IsClass() && type.GetConstructor(System.Type.EmptyTypes) != null) || (type.IsValueType() && !type.IsEnum())) //class has default construtor
             {
 #if XLUA_NO_REFLECTION
-                return genGeneratedTableCaster(type, fixTypeGetter);
+                return genGeneratedTableCaster(type, fixTypeGetter, useReader);
 #else
                 // Not the static fields, which GetFields() lists too: a key of the
                 // table with the name of one would change it for the whole program.
@@ -1636,7 +1638,7 @@ namespace XLua
                     // [AdditionalProperties] are set on every path (owner
                     // decision 2026-10-28, docs/design/presets.md Q48).
                     ObjectTranslator.GetCSObject generated;
-                    if (translator.TryGetGeneratedReader(type, out generated))
+                    if (useReader && translator.TryGetGeneratedReader(type, out generated))
                     {
                         return generated(L, idx);
                     }
@@ -1732,7 +1734,7 @@ namespace XLua
         // builds. Any other type raises an error that names it
         // and the fix (Utils.NoTableConverterMessage). A C# object of the type
         // and values that are not tables convert as before.
-        ObjectCast genGeneratedTableCaster(Type type, ObjectCast fixTypeGetter)
+        ObjectCast genGeneratedTableCaster(Type type, ObjectCast fixTypeGetter, bool useReader)
         {
             return (RealStatePtr L, int idx, object target) =>
             {
@@ -1744,7 +1746,7 @@ namespace XLua
                     return null;
                 }
                 ObjectTranslator.GetCSObject get;
-                if (translator.TryGetGeneratedReader(type, out get))
+                if (useReader && translator.TryGetGeneratedReader(type, out get))
                 {
                     return get(L, idx);
                 }
@@ -1768,6 +1770,15 @@ namespace XLua
                     return oc(L, idx, target);
                 }
             };
+        }
+
+        // The caster that a struct without a registered one has.
+        readonly Dictionary<Type, ObjectCast> tableCasters = new Dictionary<Type, ObjectCast>();
+        internal ObjectCast TableCaster(Type type)
+        {
+            ObjectCast caster;
+            if (!tableCasters.TryGetValue(type, out caster)) tableCasters.Add(type, caster = genCaster(type, false));
+            return caster;
         }
 
         public ObjectCast GetCaster(Type type)

@@ -93,9 +93,9 @@ def compile_app(work, engine, defines, extra_sources, options):
     core, xlua, app = work / "XLua.Core.dll", work / "XLua.dll", work / "Assembly-CSharp.dll"
     compile_cs(core, runtime_sources("Assets/XLua/Core"), engine, defines, ["-target:library", "-unsafe", "-warn:0"])
     compile_cs(xlua, runtime_sources("Assets/XLua/Src"), engine + [core], defines + STRICT, ["-target:library", "-unsafe", "-warn:0"])
-    # A warning in the phone test is an error, but not the generator's XLSG010, which PhoneHidden asks for.
+    # A warning in the phone test is an error, the generator's included.
     compile_cs(app, sorted((REPO / "Test/MobileSmoke/Phone").glob("*.cs")) + extra_sources, engine + [core, xlua], defines,
-               options + ["-warnaserror+", "-warnaserror-:XLSG010"])
+               options + ["-warnaserror+"])
     return app
 
 
@@ -124,7 +124,7 @@ for name, command, framework, defines in hosts:
     stubs = out / "stubs" / work.name / "UnityEngine.dll"
     stubs.parent.mkdir(parents=True, exist_ok=True)
     compile_cs(stubs, [REPO / "Test/Native/DocSamples/UnityStubs.cs", REPO / "Test/Native/PhoneCheck/PhoneStubs.cs"], framework, [],
-               ["-target:library", "-warn:0"])
+               ["-target:library", "-unsafe", "-warn:0"])
     app = compile_app(work, framework + [stubs], defines, [REPO / "Test/Native/PhoneCheck/PhoneHost.cs"], ["-target:exe"])
     shutil.copy2(stubs, work)
     shutil.copy2(a.plugin, work / a.plugin.name)

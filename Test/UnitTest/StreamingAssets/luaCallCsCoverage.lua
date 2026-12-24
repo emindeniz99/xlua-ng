@@ -2280,3 +2280,55 @@ function CMyTestCaseLuaCallCSCoverage.CaseCallOverloads(self)
     ASSERT_EQ(C.Nested(nested, 5), "3:5,in 5,5.5")
     ASSERT_EQ(table.concat(seen, " "), "3:0,in 0,0.5 3:1,in 1,1.5 3:2,in 2,2.5 3:3,in 3,3.5 3:4,in 4,4.5")
 end
+
+-- A struct with private fields and without references: Lua gets a copy of its bytes.
+function CMyTestCaseLuaCallCSCoverage.CaseStructAsBytes(self)
+    local C = CS.Coverage.RayHits
+    local all = "4,-4,9,True,40,9223372036854775803,4"
+    local ok, hit = C.Raycast(4)
+    ASSERT_EQ(ok, true)
+    ASSERT_EQ(hit:All(), all)
+    ASSERT_EQ(C.Read(hit), all)
+    ASSERT_EQ(C.ReadObject(hit), all)
+    ASSERT_EQ(hit.Point.Y, -4)
+    ASSERT_EQ(hit.Distance, 4.5)
+    ASSERT_EQ(hit.Front, true)
+    ASSERT_EQ(hit.Collider, "collider 40")
+    ASSERT_EQ(hit.Weight, 1)
+
+    -- Lua's copy changes, by a property and by a method, and the original does not.
+    hit = C.Hits[1]
+    hit.Distance = 7
+    hit:Move(5)
+    ASSERT_EQ(hit:All(), "7,3,14,True,20,9223372036854775805,2")
+    ASSERT_EQ(C.Hits[1]:All(), "2,-2,5,True,20,9223372036854775805,2")
+    ASSERT_EQ(C.Closer(hit).Distance, 6)
+    ASSERT_EQ(hit.Distance, 6)
+    C.Hits[2] = hit
+    ASSERT_EQ(C.Hits[2]:All(), "7,3,12,True,20,9223372036854775805,2")
+    C.Hits[2] = CS.Coverage.RayHit(3)
+    ASSERT_EQ(C.List[0]:All(), "1,-1,3,False,10,9223372036854775806,1")
+    ASSERT_EQ(C.Nearest, nil)
+    C.Nearest = hit
+    ASSERT_EQ(C.Nearest:All(), C.Read(hit))
+    C.Nearest = nil
+    ASSERT_EQ(C.DayOf(C.Day(24)), 24)
+
+    -- What is no such struct raises.
+    for _, wrong in ipairs({ C.Other(), CS.Coverage.PackedPoint(1, 2), "x", 5 }) do
+        ASSERT_EQ(pcall(C.Read, wrong), false)
+    end
+    -- A table has no field to set, as without [GCOptimize].
+    ASSERT_EQ(pcall(C.Read, { Nothing = 1 }), not CS.LuaTestCommon.NoReflection())
+    ASSERT_EQ(pcall(C.Read, nil), false)
+
+    if not CS.LuaTestCommon.NoReflection() and CS.XLua.DelegateBridge.Gen_Flag then
+        local bytes = CS.StaticPusherStructFlags.Allocated(function(n)
+            for i = 1, n do
+                local _, hit = C.Raycast(i)
+                local x = hit.Distance
+            end
+        end, 2000)
+        ASSERT_EQ(bytes < 2000 or bytes, true)
+    end
+end

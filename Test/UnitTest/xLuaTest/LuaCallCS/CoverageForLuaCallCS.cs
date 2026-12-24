@@ -3631,4 +3631,60 @@ namespace Coverage
     }
 
     public class ShapesCallsArgument { public override string ToString() { return "argument"; } }
+
+    // Like UnityEngine.RaycastHit: no public field, and properties without a
+    // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.PackBytes).
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct RayHit
+    {
+        PackedPoint point;
+        float distance;
+        bool front;
+        int collider;
+        long id;
+        double weight;
+
+        public RayHit(int n)
+        {
+            point = new PackedPoint(n, -n);
+            distance = n + 0.5f;
+            front = n % 2 == 0;
+            collider = n * 10;
+            id = long.MaxValue - n;
+            weight = n / 4.0;
+        }
+
+        public PackedPoint Point { get { return point; } set { point = value; } }
+        public float Distance { get { return distance; } set { distance = value; } }
+        public bool Front { get { return front; } }
+        public string Collider { get { return "collider " + collider; } }
+        public double Weight { get { return weight; } }
+        public void Move(int by) { point = new PackedPoint(point.X + by, point.Y + by); }
+        public string All() { return point.X + "," + point.Y + "," + (int)(distance * 2) + "," + front + "," + collider + "," + id + "," + (int)(weight * 4); }
+    }
+
+    // The same bytes, but another type.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct OtherHit
+    {
+        RayHit hit;
+        public int Dummy { get { return 1; } }
+    }
+
+    [LuaCallCSharp]
+    public static class RayHits
+    {
+        public static RayHit[] Hits = { new RayHit(1), new RayHit(2), new RayHit(3) };
+        public static List<RayHit> List { get { return new List<RayHit>(Hits); } }
+        public static RayHit? Nearest;
+        public static bool Raycast(int n, out RayHit hit) { hit = new RayHit(n); return n > 0; }
+        public static string Read(RayHit hit) { return hit.All(); }
+        public static string ReadObject(object hit) { return ((RayHit)hit).All(); }
+        public static void Closer(ref RayHit hit) { hit.Distance -= 1; }
+        public static DateTime Day(int day) { return new DateTime(2026, 12, day); }
+        public static int DayOf(DateTime d) { return d.Day; }
+        public static OtherHit Other() { return new OtherHit(); }
+    }
 }

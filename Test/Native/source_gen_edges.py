@@ -52,14 +52,7 @@ EXPECTED = [
     ("XLSG004", "'Edges.TargetOperators': op_Addition: an extension operator"),
     ("XLSG004", "'System.UIntPtr': xLua does not convert nuint"),
     ("XLSG008", "'Lib.Shared' is already wrapped by the referenced assembly 'Lib'"),
-    ("XLSG010", "GCOptimize type 'Edges.Auto' keeps the property 'X' " + FIELD),
-    ("XLSG010", "GCOptimize type 'Edges.Half' has the field 'secret', which is not public"),
-    ("XLSG010", "GCOptimize type 'Edges.Opt' has the public field 'Level' of type System.Nullable`1[System.Int32]"),
-    ("XLSG010", "GCOptimize type 'Edges.Pos' keeps the property 'X' " + FIELD),
-    ("XLSG010", "GCOptimize type 'Edges.Sized' has the field 'hidden', which is not public"),
     ("XLSG010", "GCOptimize type 'Edges.Tabled' keeps the property 'P' " + FIELD),
-    ("XLSG010", "GCOptimize type 'System.DateTime' keeps its value in fields that are not public"),
-    ("XLSG010", "GCOptimize type 'System.TimeSpan' keeps its value in fields that are not public"),
 ]
 BRIDGE_CASES = {"OverrideKeepsBaseOverloads": "OverrideKeepsBaseOverloads", "ExceptionTextThrows": "ExceptionTextThrows",
                 "InheritedOverloadsAreScored": None}  # the last is in SourceGenEdges/BridgeCases.cs

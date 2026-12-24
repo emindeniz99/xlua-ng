@@ -61,6 +61,11 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Reflection;
+#if XLUA_GENERAL
+using System.Runtime.InteropServices;
+#else
+using Unity.Collections.LowLevel.Unsafe;
+#endif
 
 namespace XLua.Binding
 {
@@ -523,6 +528,79 @@ namespace XLua.Binding
         {
             int[] ids = translator.bindingTypeIds;
             return slot < ids.Length && ids[slot] != -1 ? LuaAPI.xlua_tostructbuffer(L, index, ids[slot]) : IntPtr.Zero;
+        }
+
+        // A struct without references whose fields C# cannot all read and set, such
+        // as UnityEngine.RaycastHit, goes to Lua as the bytes that this process
+        // keeps it in. Nothing about the layout is decided when the code is
+        // generated, so the Editor's cannot be mistaken for a player's.
+        static class StructBytes<T> where T : struct
+        {
+            internal static readonly int Size = check();
+
+            static int check()
+            {
+#if XLUA_GENERAL
+                return MemoryMarshal.AsBytes(new Span<T>(new T[1])).Length; // throws when T has a reference inside
+#else
+                // Lua aligns the block to 8 bytes. That T has no reference inside is
+                // the compiler's own answer (ITypeSymbol.IsUnmanagedType).
+                if (UnsafeUtility.AlignOf<T>() > 8)
+                {
+                    throw new InvalidOperationException(typeof(T) + " cannot be copied to Lua: it needs more than 8 bytes of alignment. Leave out its [GCOptimize]");
+                }
+                return UnsafeUtility.SizeOf<T>();
+#endif
+            }
+        }
+
+        public static uint BytesOf<T>() where T : struct
+        {
+            return (uint)StructBytes<T>.Size;
+        }
+
+        // The data of a block that holds a T, else null. The block is build/xlua.c's
+        // CSharpStruct: -1, the length of the data, the data.
+        static unsafe byte* bytesOf<T>(IntPtr buff) where T : struct
+        {
+            byte* block = (byte*)buff;
+            return block != null && *(int*)block == -1 && *(uint*)(block + 4) == (uint)StructBytes<T>.Size ? block + 8 : null;
+        }
+
+        public static unsafe bool PackBytes<T>(IntPtr buff, ref T value) where T : struct
+        {
+            byte* data = bytesOf<T>(buff);
+            if (data == null) return false;
+#if XLUA_GENERAL
+            Span<T> block = MemoryMarshal.Cast<byte, T>(new Span<byte>(data, StructBytes<T>.Size));
+            block[0] = value;
+#else
+            UnsafeUtility.CopyStructureToPtr(ref value, data);
+#endif
+            return true;
+        }
+
+        public static unsafe bool UnPackBytes<T>(IntPtr buff, out T value) where T : struct
+        {
+            byte* data = bytesOf<T>(buff);
+            if (data == null)
+            {
+                value = default(T);
+                return false;
+            }
+#if XLUA_GENERAL
+            value = MemoryMarshal.Read<T>(new ReadOnlySpan<byte>(data, StructBytes<T>.Size));
+#else
+            UnsafeUtility.CopyPtrToStructure(data, out value);
+#endif
+            return true;
+        }
+
+        // A Lua table for such a struct that generated code cannot fill: as for
+        // a struct without [GCOptimize].
+        public static object TableToStruct(ObjectTranslator translator, RealStatePtr L, int index, Type type)
+        {
+            return translator.objectCasters.TableCaster(type)(L, index, null);
         }
 
         // The errors of the generated GCOptimize pushers, shared so that each

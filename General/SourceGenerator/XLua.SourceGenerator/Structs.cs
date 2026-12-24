@@ -41,6 +41,8 @@ namespace XLua.SourceGenerator
         public List<StructField> Fields;
         public List<List<StructField>> Groups;   // float fields packed together, or null
         public bool IsRoot;          // configured (not only a nested field type): has the table reader
+        public bool Bytes;           // copied as a block of bytes (BindingApi.PackBytes): Size is -1, but it is pushed as a packed one
+        public string FromTable;     // with Bytes: why generated code cannot fill it from a table, or null
         public bool Own;             // configured by this assembly (or a [LuaCallCSharp] enum): always written and registered
     }
 
@@ -55,7 +57,7 @@ namespace XLua.SourceGenerator
         public readonly HashSet<string> Pushed = new HashSet<string>();     // wrappers push and update through Structs (genPushAndUpdateTypes)
         public readonly Dictionary<string, StructType> Getters = new Dictionary<string, StructType>();   // wrappers read through Structs (StructGetName)
         public readonly List<string> NotPackable = new List<string>();       // XLSG010: "type|reason" of the GCOptimize types that are not packed
-        public readonly List<string> Boxed = new List<string>();             // XLSG015: "CLR name|C# name|size" of the [LuaCallCSharp] structs that could be packed
+        public readonly List<string> Boxed = new List<string>();             // XLSG015: "CLR name|C# name" of the [LuaCallCSharp] structs that could be packed
         public string Fingerprint = "";
 
         public StructSet Copy()
@@ -454,6 +456,7 @@ namespace XLua.SourceGenerator
             foreach (var s in gc) s.Own = cfg.Own.Contains(s.Clr);
             foreach (var s in enums) s.Own = true;
             var all = new List<StructType>();
+            bool canCopyBytes = !compilation.GetTypeByMetadataName("XLua.Binding.BindingApi").GetMembers("PackBytes").IsEmpty;
             var seen = new HashSet<string>();
             foreach (var s in gc.Concat(enums))
             {
@@ -464,15 +467,23 @@ namespace XLua.SourceGenerator
                 string why = s.IsEnum ? null : refStruct ? "is a ref struct, which cannot cross the bridge" : Unassignable(s.Type, cfg);
                 // No public field that generated code could fill from a table.
                 if (why == null && IsCopyStruct(s.Type) && s.Fields.Count == 0) why = HiddenState(s.Type, cfg);
+                // What C# cannot copy field by field it can copy as a whole, unless
+                // something in it is a reference.
+                if (s.Size == -1 && !refStruct && s.Flag == 0 && IsCopyStruct(s.Type) && canCopyBytes && s.Type.IsUnmanagedType)
+                {
+                    s.Bytes = true;
+                    s.FromTable = why ?? (s.Fields.Count == 0 ? "has no public field" : null);
+                    why = null;
+                }
                 if (why == null) all.Add(s);
                 else if (s.Own) set.NotPackable.Add(s.Clr + "|" + why + (refStruct ? "" : "; it is pushed boxed, and Lua tables convert to it through reflection"));
             }
             // genPushAndUpdateTypes: the packable GCOptimize types and the [LuaCallCSharp] enums.
-            foreach (var s in all.Where(s => !s.IsEnum && s.Size != -1)) set.Pushed.Add(s.Clr);
+            foreach (var s in all.Where(s => !s.IsEnum && (s.Size != -1 || s.Bytes))) set.Pushed.Add(s.Clr);
             foreach (var s in enums) set.Pushed.Add(s.Clr);
             foreach (var s in all.OrderBy(s => s.Clr, StringComparer.Ordinal))
             {
-                if (s.IsEnum || s.Size != -1)
+                if (s.IsEnum || s.Size != -1 || s.Bytes)
                 {
                     // A GCOptimize enum that is not [LuaCallCSharp] gets registered
                     // pushers, but wrappers box it (StructGetName).
@@ -489,10 +500,12 @@ namespace XLua.SourceGenerator
             }
 
             // XLSG015: structs Lua gets boxed for want of [GCOptimize], here or in a reference.
-            foreach (var t in luaCallCSharp.Where(t => IsCopyStruct(t) && !cfg.Seen.Contains(Names.Clr(t))))
+            foreach (var t in luaCallCSharp.Where(t => IsCopyStruct(t) && !cfg.Seen.Contains(Names.Clr(t))
+                && t.SpecialType != SpecialType.System_Decimal && t.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T))
             {
                 int size = SizeOf(t, cfg);
-                if (size > 0 && t.SpecialType == SpecialType.None) set.Boxed.Add(Names.Clr(t) + "|" + t.ToDisplayString() + "|" + size);
+                if (size > 0 || size == -1 && canCopyBytes && !MemberContext.IsUnsupported(t) && t.IsUnmanagedType)
+                    set.Boxed.Add(Names.Clr(t) + "|" + t.ToDisplayString());
             }
 
             // Generator.cs GenPackUnpack: the packable GCOptimize structs and the
@@ -515,6 +528,12 @@ namespace XLua.SourceGenerator
             {
                 roots.Add(s.Clr);
                 walk(s.Type);
+            }
+            foreach (var s in all.Where(s => s.Bytes))
+            {
+                roots.Add(s.Clr);
+                packed.Add(s.Clr, s);
+                order.Add(s.Clr);
             }
             foreach (var clr in order.OrderBy(x => x, StringComparer.Ordinal))
             {
@@ -643,7 +662,7 @@ namespace XLua.SourceGenerator
             }
             else
             {
-                w.Line("global::System.IntPtr buff = " + LuaAPI + ".xlua_pushstruct(L, " + s.Size + ", type_id);");
+                w.Line("global::System.IntPtr buff = " + LuaAPI + ".xlua_pushstruct(L, " + (s.Bytes ? Api + ".BytesOf<" + cs + ">()" : s.Size.ToString()) + ", type_id);");
                 w.Open("if (!" + pack + ".Pack(buff, 0, " + value + "))");
                 w.Line("throw " + Api + ".StructPackFailed(" + name + ", val, true);");
                 w.Close();
@@ -844,6 +863,18 @@ namespace XLua.SourceGenerator
             {
                 string cs = Names.Cs(s.Type);
                 if (s.IsRoot) RootUnPack(w, s, c);
+                if (s.Bytes)
+                {
+                    w.Line();
+                    w.Open("internal static bool Pack(global::System.IntPtr buff, int offset, " + cs + " field)");
+                    w.Line("return " + Api + ".PackBytes(buff, ref field);");
+                    w.Close();
+                    w.Line();
+                    w.Open("internal static bool UnPack(global::System.IntPtr buff, int offset, out " + cs + " field)");
+                    w.Line("return " + Api + ".UnPackBytes(buff, out field);");
+                    w.Close();
+                    continue;
+                }
 
                 w.Line();
                 w.Open("internal static bool Pack(global::System.IntPtr buff, int offset, " + cs + " field)");
@@ -923,6 +954,14 @@ namespace XLua.SourceGenerator
             string cs = Names.Cs(s.Type);
             w.Line();
             w.Open("internal static void UnPack(global::XLua.ObjectTranslator translator, global::System.IntPtr L, int idx, out " + cs + " val)");
+            if (s.FromTable != null)
+            {
+                w.Line("object obj = " + Api + ".TableToStruct(translator, L, idx, typeof(" + cs + "));");
+                w.Line("if (obj == null) throw " + Api + ".StructExpected(L, idx, typeof(" + cs + "));");
+                w.Line("val = (" + cs + ")obj;");
+                w.Close();
+                return;
+            }
             w.Line("val = " + (s.Type.IsTupleType ? "default(" + cs + ")" : New(s.Type)) + ";");
             if (s.Fields.Count > 0)
             {
@@ -1048,7 +1087,7 @@ namespace XLua.SourceGenerator
             var json = new Json().BeginArray();
             foreach (var s in set.Values.Concat(set.Tables).OrderBy(s => s.Clr, StringComparer.Ordinal))
             {
-                bool value = s.IsEnum || s.Size != -1;
+                bool value = s.IsEnum || s.Size != -1 || s.Bytes;
                 json.BeginObject().Key("type").Value(s.Clr).Key("kind").Value(s.IsEnum ? "enum" : value ? "value" : "table")
                     .Key("pushed").Value(set.Pushed.Contains(s.Clr)).Key("flag").Value(s.IsEnum ? 0 : s.Flag).Key("size").Value(value ? s.Size : -1);
                 json.Key("fields").BeginArray();

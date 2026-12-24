@@ -83,7 +83,7 @@ namespace XLua.SourceGenerator
         public string StructManifest = "[]";   // JSON: the GCOptimize types and their layout
         public string PackManifest = "[]";     // JSON: the types with Pack/UnPack
         public string NotPackable = "";        // "type|reason" lines: GCOptimize types that are not packed (XLSG010)
-        public string BoxedStructs = "";       // "C# name|size" lines: [LuaCallCSharp] structs that [GCOptimize] would pack (XLSG015)
+        public string BoxedStructs = "";       // the C# names, a line each: [LuaCallCSharp] structs that [GCOptimize] would pack (XLSG015)
         public string UnboundStructs = "";     // "type|C# name|fields" lines: GCOptimize structs Lua cannot read without reflection (XLSG014)
         public string ExposedStructs = "";     // "type|C# name|fields|member|assembly" lines: the same for a referenced assembly's struct that a bound member passes (XLSG014)
         public string LinkXml = "";            // the link.xml fragment (LinkXml.cs), or ""
@@ -351,15 +351,20 @@ namespace XLua.SourceGenerator
         {
             var users = FirstUsers(callLuaUses);
             return structs.Values.Concat(structs.Tables)
-                .Where(s => s.Own && !s.IsEnum && s.Type.IsValueType && s.Fields.Count > 0 && !(s.Flag == 1 && s.Size != -1)
+                .Where(s => s.Own && !s.IsEnum && s.Type.IsValueType && (s.Fields.Count > 0 || s.Bytes) && !(s.Flag == 1 && s.Size != -1)
                     && !ctx.Wrapped.Contains(s.Clr) && !elsewhere.ContainsKey(s.Clr))
                 .Select(s =>
                 {
                     string user;
-                    return s.Clr + "|" + s.Type.ToDisplayString() + "|" + string.Join(", ", s.Fields.Select(f => f.Name))
+                    return s.Clr + "|" + s.Type.ToDisplayString() + "|" + FieldNames(s)
                         + "|" + (users.TryGetValue(s.Clr, out user) ? user : "");
                 })
                 .Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        }
+
+        static string FieldNames(StructType s)
+        {
+            return s.Fields.Count > 0 ? string.Join(", ", s.Fields.Select(f => f.Name)) : "which are properties";
         }
 
         // "CLR name|user" lines as a map, the first line of each struct.
@@ -391,7 +396,7 @@ namespace XLua.SourceGenerator
             var candidates = new Dictionary<string, StructType>();
             foreach (var s in structs.Values.Concat(structs.Tables))
             {
-                if (!s.Own && !s.IsEnum && s.Type.IsValueType && s.Fields.Count > 0 && !(s.Flag == 1 && s.Size != -1)
+                if (!s.Own && !s.IsEnum && s.Type.IsValueType && (s.Fields.Count > 0 || s.Bytes) && !(s.Flag == 1 && s.Size != -1)
                     && !ctx.Wrapped.Contains(s.Clr) && !elsewhere.ContainsKey(s.Clr) && !candidates.ContainsKey(s.Clr))
                 {
                     candidates.Add(s.Clr, s);
@@ -414,7 +419,7 @@ namespace XLua.SourceGenerator
             return first.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
             {
                 var s = candidates[kv.Key];
-                return s.Clr + "|" + s.Type.ToDisplayString() + "|" + string.Join(", ", s.Fields.Select(f => f.Name)) + "|" + kv.Value
+                return s.Clr + "|" + s.Type.ToDisplayString() + "|" + FieldNames(s) + "|" + kv.Value
                     + "|" + (s.Type.ContainingAssembly == null ? "" : s.Type.ContainingAssembly.Name);
             }).ToList();
         }

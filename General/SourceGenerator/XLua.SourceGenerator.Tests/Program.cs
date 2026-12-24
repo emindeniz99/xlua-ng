@@ -2009,9 +2009,9 @@ namespace Game
         }
     }
 
-    // [GCOptimize] types whose members the generated code cannot assign are
-    // pushed boxed and read through reflection (XLSG010), and those that need
-    // no code get none.
+    // [GCOptimize] types whose members the generated code cannot assign: structs
+    // are copied as bytes, the others pushed boxed and read through reflection
+    // (XLSG010), and those that need no code get none.
     public static void GCOptimizeOfTypesThatCannotBeFilled()
     {
         var run = Harness.Generate("Game", Usings + @"
@@ -2032,13 +2032,14 @@ namespace Game
 }");
         Assert.Compiles(run);
         var structs = ManifestType(run, null).GetProperty("structs").EnumerateArray().Select(s => s.GetProperty("type").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-        Same(new[] { "Game.Good", "System.ValueTuple`2[System.Int32,System.Single]" }, structs, "types with generated code");
-        foreach (var name in new[] { "ReadOnly", "Fixed", "GetOnly", "PrivateSet", "NoConstructor", "Abstract", "Window" })
+        Same(new[] { "Game.Fixed", "Game.GetOnly", "Game.Good", "Game.PrivateSet", "Game.ReadOnly", "System.ValueTuple`2[System.Int32,System.Single]" }, structs, "types with generated code");
+        foreach (var name in new[] { "NoConstructor", "Abstract", "Window" })
             Assert.True(run.Result.Diagnostics.Any(d => d.Id == "XLSG010" && d.GetMessage().Contains("'Game." + name + "'")), name + " is reported:\n" + string.Join("\n", run.Result.Diagnostics));
     }
 
     // [GCOptimize] structs with state that Pack and UnPack do not carry, which
-    // gave Lua and C# default values without a word: they are pushed boxed. Not
+    // gave Lua and C# default values without a word: they are copied as bytes, or
+    // pushed boxed when they have a reference inside. Not
     // when [AdditionalProperties] or an explicit layout hold the state, as in
     // UnityEngine's Ray and Color32, here also from metadata.
     public static void GCOptimizeOfHiddenState()
@@ -2071,18 +2072,26 @@ namespace Game
     [GCOptimize] public struct Two { [AdditionalProperties] public int X { get; set; } public int Y { get; set; } }
     [GCOptimize] public struct One { [AdditionalProperties] public int X { get; set; } }
     [GCOptimize] public struct Empty { }
+    [GCOptimize] public struct Text { public int Id; string text; public string Value { get { return text; } } }
+    [GCOptimize] public struct Texts { public Text Inner; }
     [LuaCallCSharp] public class Player { public Engine.Secret Pass(Engine.Secret s, Engine.Auto a, DateTime d, Level l) { return s; } }
 }";
         var reference = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("Engine", new[] { library })));
         foreach (var run in new[] { Harness.Generate(Harness.Compile("Game", new[] { game }, new[] { Harness.Runtime, reference })), Harness.Generate("Game", library, game.Replace(Usings, "using System; using XLua;\n")) })
         {
             Assert.Compiles(run);
-            Same(new[] { "Engine.Color32", "Engine.Ray", "Engine.Vec", "Game.Empty", "Game.One" }, ManifestType(run, null).GetProperty("structs").EnumerateArray()
-                .Where(s => s.GetProperty("kind").GetString() == "value").Select(s => s.GetProperty("type").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray(), "packed structs");
-            Assert.Diagnostics(run, Enumerable.Repeat("XLSG010:Warning", 8).ToArray());
+            Func<bool, string[]> values = bytes => ManifestType(run, null).GetProperty("structs").EnumerateArray()
+                .Where(s => s.GetProperty("kind").GetString() == "value" && (s.GetProperty("size").GetInt32() == -1) == bytes)
+                .Select(s => s.GetProperty("type").GetString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            Same(new[] { "Engine.Color32", "Engine.Ray", "Engine.Vec", "Game.Empty", "Game.One" }, values(false), "packed structs");
+            Same(new[] { "Engine.Auto", "Engine.Half", "Engine.Secret", "Game.Level", "Game.Outer", "Game.Two", "System.DateTime", "System.TimeSpan" }, values(true), "structs as bytes");
+            string pack = run.Source(Emitter.PackFile);
+            Assert.Equal(8, Count(pack, "BindingApi.PackBytes(buff, ref field)"), "copies");
+            Assert.True(pack.Contains("TableToStruct(translator, L, idx, typeof(global::System.DateTime))") && !pack.Contains("TableToStruct(translator, L, idx, typeof(global::Engine.Secret))"),
+                "a table fills Secret in generated code, and DateTime as without [GCOptimize]");
+            Assert.Diagnostics(run, "XLSG010:Warning", "XLSG010:Warning");
             var text = string.Join("\n", run.Result.Diagnostics.Select(d => d.GetMessage()));
-            foreach (var expected in new[] { "'Engine.Secret' has the field 'y', which is not public", "'Engine.Half' has the field 'all'", "'Engine.Auto' keeps the property 'X'", "'System.DateTime' keeps its value",
-                "'System.TimeSpan' has the field '_ticks'", "'Game.Level' has the public field 'Best' of type System.Nullable`1[System.Int32]", "'Game.Outer' has the public field 'Inner' of type Engine.Secret", "'Game.Two' keeps the property 'Y'" })
+            foreach (var expected in new[] { "'Game.Text' has the field 'text', which is not public", "'Game.Texts' has the public field 'Inner' of type Game.Text" })
                 Contains(text, expected);
             // A project with warnings as errors: no counter that nothing reads (CS0219).
             Assert.True(!run.Output.GetDiagnostics().Any(d => d.Id == "CS0219"), "CS0219 in the generated code");
@@ -2476,18 +2485,18 @@ namespace Game
     [LuaCallCSharp] public struct Ray { float m_Origin; public float Origin { get { return m_Origin; } set { m_Origin = value; } } }
     [LuaCallCSharp, GCOptimize] public struct Packed { public int X; }
     [LuaCallCSharp, GCOptimize(OptimizeFlag.PackAsTable)] public struct Tabled { public int X; }
-    [LuaCallCSharp] public struct Named { public string Name; }        // these cannot be packed
     [LuaCallCSharp] public struct Hidden { public int X; int y; public int Y { get { return y; } } }
     [LuaCallCSharp] public struct Fixed { public readonly int X; }
+    [LuaCallCSharp] public struct Named { public string Name; }        // these two cannot be copied
+    [LuaCallCSharp] public struct Secret { public int X; string y; public string Y { get { return y; } } }
     [LuaCallCSharp] public struct Empty { }
     [LuaCallCSharp] public enum Kind { A }
     [LuaCallCSharp] public class Player { public Hit Last; public Vec NotListed; }
 }" }, new[] { Harness.Runtime, MetadataReference.CreateFromImage(Harness.Emit(lib.Output)) }));
         Assert.Compiles(run);
         var messages = run.Result.Diagnostics.Where(d => d.Id == "XLSG015").Select(d => d.GetMessage()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-        Assert.Equal("Game.Hit 16, Game.Listed 8, Game.Ray 4", string.Join(", ", messages.Select(m =>
-            m.Split('\'')[1] + " " + m.Substring(m.IndexOf("Its ") + 4).Split(' ')[0])), "the structs and their bytes");
-        Assert.True(messages[1].Contains("[assembly: XLua.GCOptimize(typeof(Game.Listed))]"), messages[1]);
+        Assert.Equal("Game.Fixed, Game.Hidden, Game.Hit, Game.Listed, Game.Ray, System.DateTime", string.Join(", ", messages.Select(m => m.Split('\'')[1])), "the structs");
+        Assert.True(messages[3].Contains("[assembly: XLua.GCOptimize(typeof(Game.Listed))]"), messages[3]);
     }
 
     // XLSG014 (owner decision 2026-10-28): in strict minimal (XLUA_NO_REFLECTION,

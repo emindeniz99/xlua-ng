@@ -435,3 +435,18 @@ namespace UnityEditor.Build
     }
 }
 #endif
+
+namespace Unity.Collections.LowLevel.Unsafe
+{
+    using System.Runtime.InteropServices;
+
+    public static unsafe class UnsafeUtility
+    {
+        struct After<T> where T : struct { public byte Byte; public T Value; }
+
+        public static int SizeOf<T>() where T : struct { return MemoryMarshal.AsBytes(new Span<T>(new T[1])).Length; }
+        public static int AlignOf<T>() where T : struct { return SizeOf<After<T>>() - SizeOf<T>(); }
+        public static void CopyStructureToPtr<T>(ref T input, void* ptr) where T : struct { MemoryMarshal.Cast<byte, T>(new Span<byte>(ptr, SizeOf<T>()))[0] = input; }
+        public static void CopyPtrToStructure<T>(void* ptr, out T output) where T : struct { output = MemoryMarshal.Read<T>(new ReadOnlySpan<byte>(ptr, SizeOf<T>())); }
+    }
+}
