@@ -643,7 +643,7 @@ namespace XLua
             }
             catch
             {
-                DisposeResult(__makeref(v1));
+                DisposeRead(v1);
                 throw;
             }
         }
@@ -670,8 +670,8 @@ namespace XLua
             catch
             {
                 ReleaseResults(r, n, read + 1, 3);
-                if (read > 0) DisposeResult(__makeref(v1));
-                if (read > 1) DisposeResult(__makeref(v2));
+                if (read > 0) DisposeRead(v1);
+                if (read > 1) DisposeRead(v2);
                 throw;
             }
         }
@@ -762,6 +762,7 @@ namespace XLua
         // LuaFunctionRef, LuaBufferRef, LuaCoroutine and LuaValue, released for every other T.
         // The generic part is only this: ReadInto converts through a TypedReference, so IL2CPP
         // makes no reader delegate or reader class per T (section 8.15).
+#if !(XLUA_NO_TYPED_REFERENCE || (ENABLE_IL2CPP && !UNITY_2022_1_OR_NEWER))  // else LuaConversions2021.cs
         internal T Read<T>(ref xlua_value v)
         {
             T value = default(T);
@@ -793,6 +794,7 @@ namespace XLua
                     throw new NotSupportedException(__reftype(value) + " is not a LuaScript result type (long, int, double, float, bool, string, byte[], LuaValue, LuaTableRef, LuaFunctionRef, LuaBufferRef, LuaCoroutine)");
             }
         }
+#endif
 
         unsafe int Invoke(int kind, int env, int fn, string name, string code, ReadOnlySpan<byte> utf8Code, Args args, Span<LuaValue> results)
         {

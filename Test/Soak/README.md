@@ -22,7 +22,7 @@ about five minutes together; the second only two parts.
 | `errors` | Errors of scripts and of C#, caught by `pcall`, by `xpcall` and by C# |
 | `values` | `LuaTable` and `LuaFunction` with and without `Dispose`, an interface over a Lua table, collections, bytes, paths, new string keys all the time |
 | `reload` | One `LuaEnv` loads a file again, code that is new each time and a module through `require` |
-| `envs` | Every 500 frames a `LuaEnv` is made, used and disposed |
+| `envs` | Every 500 frames a `LuaEnv` is made, used and disposed; one that a delegate still holds, which IL2CPP's collector can cause, later |
 | `scripts` | `LuaScript`: host functions, handles, coroutines that are disposed while they wait, an instruction limit that ends a loop, loads, and every 200 frames a script that is made and disposed. .NET only: `mcs` does not compile `LuaScript` |
 
 Every `LuaEnv` is ticked once per frame. Every sample is taken after full

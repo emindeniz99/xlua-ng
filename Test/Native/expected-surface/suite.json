@@ -3678,6 +3678,13 @@
      ]
     },
     {
+     "name": "Il2CppHidesNullableEnumDefaults",
+     "static": true,
+     "overloads": [
+      "LuaTestCommon::Il2CppHidesNullableEnumDefaults()"
+     ]
+    },
+    {
      "name": "Il2CppNoFullGenericSharing",
      "static": true,
      "overloads": [

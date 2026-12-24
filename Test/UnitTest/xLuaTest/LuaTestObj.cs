@@ -795,12 +795,16 @@ public struct StaticPusherStructFlags
 	// call, or -1 when the runtime cannot tell. A double, as Ptr.
 	public static double Allocated(LuaFunction f, int n)
 	{
+#if ENABLE_IL2CPP // it is there, but libil2cpp has no code for it: a call runs into the next function
+		return -1;
+#else
 		var counter = typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread", Type.EmptyTypes);
 		if (counter == null) return -1;
 		f.Call(10);
 		long before = (long)counter.Invoke(null, null);
 		f.Call(n);
 		return (long)counter.Invoke(null, null) - before;
+#endif
 	}
 }
 
