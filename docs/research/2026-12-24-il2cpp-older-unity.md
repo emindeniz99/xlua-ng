@@ -53,6 +53,28 @@ generated bindings.
 which libil2cpp declares without code. The call ran into the next function and
 came back with luck.
 
+## What il2cpp cannot convert
+
+One instruction that il2cpp does not know stops the build of the whole game. To find them, 40 small programs, each with one unusual IL
+instruction, went through the linker and il2cpp of both versions, and those that converted were compiled and run [C]:
+
+| Instruction | In C# | 2021.3.45f2 | 2022.3.62f3 |
+|---|---|---|---|
+| `refanyval` | `__refvalue` | no | yes |
+| `arglist` | `__arglist` | no | no |
+| `jmp` | none | no | no |
+| `ckfinite` | none | no | no |
+| `calli` to an instance method | none; function pointers are static | no | no |
+
+The rest converts and gives the right value on both, among them `mkrefany`, `refanytype`, static and unmanaged `calli`, `cpblk`, `initblk`, `localloc`,
+`tail.`, `volatile.`, `unaligned.`, exception filters and fault blocks. Not tried: instructions together with generic sharing, and what a library
+itself lacks, such as `System.Reflection.Emit`.
+
+`phone_check.py` compiles xLua with the defines of an IL2CPP player of 2021.3
+and searches it for these five (`Test/Native/Il2cppInstructions.cs`). CI runs
+it; it needs nothing of Unity's. With the 2021.3 path of `LuaScript` switched
+off, it fails.
+
 ## In libil2cpp
 
 What libil2cpp does not implement ends in `__builtin_unreachable`, and clang

@@ -161,7 +161,9 @@ and the [documentation](https://emindeniz99.github.io/xlua-ng/) the guides.
   and so did a phone with 4 KB pages.
 - **The changes of December 2026** (more than 100 commits with fixes in the
   runtime, the source generator, the native library and the Lua sources) in any
-  Unity version. The test suites outside Unity pass with them. The Unity editor
+  Unity editor or player. The test suites outside Unity pass with them, also
+  built and run as IL2CPP code with 2021.3, 2022.3 and 6000.0, without the
+  engine, on Linux. The Unity editor
   suite last ran in October 2026, on macOS.
 - **macOS on an Intel Mac**, and IL2CPP players on macOS.
 - **WebGL with the source generator's bindings**, and a WebGL release build
