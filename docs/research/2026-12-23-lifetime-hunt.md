@@ -113,17 +113,17 @@ so the same numbers give other sequences now; the unit tests keep the cases.
   environment can read freed memory. Fixed on 2026-12-24: the statistics take
   the lock of `Interrupt`, which no running call holds.
 
-## Open: a huge `__len`
+## A huge `__len`
 
-A table whose `__len` returns a number just below 2^31 is accepted, and the
-conversion to `List<T>` reads that many elements: 2^26 took 23 seconds. For an
-array it first allocates that many elements. No Lua limit stops it, because C#
-runs. Elements are read raw, so everything past the table's own entries is nil.
+A table whose `__len` returned a number just below 2^31 was accepted, and the
+conversion to `List<T>` read that many elements: 2^26 took 23 seconds. For an
+array it first allocated that many elements. No Lua limit stops it, because C#
+runs. `#` alone can do the same without `__len`: for a table with `t[1]`,
+`t[2]`, `t[4]` and so on up to `t[2^30]`, Lua 5.3, 5.4 and LuaJIT give 2^30.
 
-Proposal, not implemented: when `__len` returns more than 65,536, count the
-table's own entries with `lua_next`. When the length is more than twice that
-number plus 65,536, raise `InvalidCastException`: "the length that __len
-returns is far larger than the table". A table whose length is close to its
-contents converts as before; a sparse table of that size raises instead of
-giving a list of defaults. The count costs one pass over the table, and only
-for these lengths.
+Since 2026-12-24 a length over 65,536 needs entries: more than half of what is
+beyond 65,536, else the conversion raises `InvalidCastException`, "the length
+of the table, N, is far larger than the number of its entries". Counting them
+costs a pass over the table, so 32 random places are read first, and only a
+table with a hole at one of them is counted. A list without holes pays for the
+32 reads.

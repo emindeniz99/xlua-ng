@@ -1931,7 +1931,26 @@ function CMyTestCaseLuaCallCSCoverage.CaseTableLengths(self)
     end
     ASSERT_EQ(T.OfList({1, 2, 3}), "1,2,3")
     ASSERT_EQ(T.OfArray({"a", "b"}), "a,b")
+    -- A length far beyond the entries of the table: # takes the last power of two.
+    local powers = {}
+    for i = 0, 30 do powers[2^i] = 1 end
+    local function refused(f, t)
+        local ok, e = pcall(T[f], t)
+        ASSERT_EQ(ok, false)
+        ASSERT_TRUE(string.find(e, "is far larger than the number of its entries", 1, true) ~= nil)
+    end
+    if #powers > 2^20 then -- Lua 5.5 searches at random places
+        refused("OfList", powers)
+        refused("OfArray", powers)
+    end
+    local long = {}
+    for i = 1, 200000 do long[i] = 7 end
+    ASSERT_EQ(#T.OfList(long), 399999)
     if jit then return end -- LuaJIT ignores the __len of a table
+    refused("OfList", sized({1, 2}, 2147483647))
+    refused("OfArray", sized({}, 65538))
+    ASSERT_EQ(#T.OfArray(sized({}, 65536)), 5 * 65536 - 1) -- "null,null,..."
+    ASSERT_EQ(#T.OfList(sized(long, 400000)), 399999)
     ASSERT_EQ(T.OfList(sized({1, 2, 3, 4}, 2)), "1,2")
     ASSERT_EQ(T.OfArray(sized({"a", nil, "c"}, 4)), "a,null,c,null")
     ASSERT_EQ(T.OfList(sized({1, 2}, 0)), "")
