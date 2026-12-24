@@ -1,5 +1,10 @@
 # Unity mobile smoke test
 
+To test on an iPhone and an Android phone, follow [PHONE.md](PHONE.md):
+`phone.py` prepares, builds, installs, runs and collects, and the app of
+`Phone/` shows PASS or FAIL per check. The rest of this file is about the
+separate smoke player.
+
 This project checks Lua 5.3, 5.4, or 5.5 loading, managed GC setters and getters,
 coroutines, full GC, and LuaEnv disposal in Unity. Lua 5.4 and 5.5 also check
 to-be-closed values. It also checks:

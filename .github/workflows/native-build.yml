@@ -603,6 +603,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/doc_samples.py --plugin "$plugin" --output "$RUNNER_TEMP/doc-samples"
+      - name: Run the phone test's checks and script without a phone (phone_check.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/phone_check.py --plugin "$plugin" --output "$RUNNER_TEMP/phone-check"
       - name: Build a bytecode-only library and the library that compiles its scripts
         if: matrix.lua == '5.5.1'
         run: |
