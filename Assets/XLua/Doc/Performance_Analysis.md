@@ -38,7 +38,7 @@ game written with the rules below 0.1 KB each. That was IL2CPP code on a desktop
 
 | Instead of | Garbage | Write | Garbage |
 |---|---|---|---|
-| `LuaFunction.Call(self, dt)` in C# | 96 bytes in C# | a delegate from `Global.Get<T>`, kept | 0 |
+| `f.Call()[0]`, a result of `LuaFunction.Call` in C# | 96 bytes in C# | a delegate from `Global.Get<T>`, kept | 0 |
 | `(a.Position - b.Position).Length` | 156 bytes in Lua, 52 for each struct | a method of your class: `a:DistanceTo(b)` | 0 |
 | `local p = t.Position` | 52 bytes in Lua | `local x, y, z = t:GetPosition()`, with three `out float` | 0 |
 | a struct of your own, or a `RaycastHit`, without `[GCOptimize]` | 32 to 64 bytes in C#, 36 in Lua | `[GCOptimize]` on your struct; a method that gives the numbers you need | 0 in C# |
