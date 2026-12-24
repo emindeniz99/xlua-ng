@@ -1179,6 +1179,25 @@ namespace HotfixFixture
                 "1010,1011,1000,1013,1014,1000");
             Check("patched RemoteCtorSwitchInline..ctor", ctorProbe("SwitchInline"), "1010,1011,1000,1013,1014,1000");
             Check("patched RemoteParams*.Count(null), Count(1, 2) (a null array is no arguments)", ctorProbe("ParamsNull"), "500,502,500,502");
+            // Calls that used to do nothing without a word.
+            Func<string, string> luaError = code =>
+            {
+                try { env.DoString(code); return "no error"; }
+                catch (LuaException e) { return e.Message.Split('\n')[0]; }
+            };
+            const string S = "local S = CS.HotfixFixture.SecondSG ";
+            string notFunction = luaError(S + "xlua.hotfix(S.RemoteInline, 'Twice', 'oops')");
+            Check("a patch that is no function is refused (field mode): " + notFunction, notFunction.Contains("must be a function"), true);
+            notFunction = luaError(S + "xlua.hotfix(S.RemoteKeyed, {Neg = {}})");
+            Check("a patch that is no function is refused (IntKey): " + notFunction, notFunction.Contains("must be a function"), true);
+            Check("the refused call left the patches in place",
+                call("RemoteInline", "Twice", new object[] { 4 }) + "," + call("RemoteKeyed", "Neg", new object[] { 5 }), "8,-50");
+#if !XLUA_NO_UTIL
+            string noMethod = luaError(S + "xlua.hotfix(S.RemoteKeyed, 'NoSuchMethod', function() end)");
+            Check("an unknown method of an IntKey type is an error: " + noMethod, noMethod.Contains("no hotfix for a method named NoSuchMethod"), true);
+#endif
+            string noField = luaError(S + "xlua.hotfix(S.RemoteInline, 'NoSuchMethod', function() end)");
+            Check("an unknown method in field mode is an error: " + noField, noField.Contains("NoSuchMethod"), true);
             env.DoString(@"
                 local S = CS.HotfixFixture.SecondSG
                 xlua.hotfix(CS.HotfixFixture.Keyed, 'Neg', nil)

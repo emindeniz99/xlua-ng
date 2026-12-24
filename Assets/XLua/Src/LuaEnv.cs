@@ -1383,7 +1383,13 @@ namespace XLua
                         cflag = '_c'
                         k = 'ctor'
                     end
-                    local f = type(v) == 'function' and v or nil
+                    -- A patch is a function; nil or false removes it. Anything else
+                    -- used to remove the patch without a word.
+                    if v and type(v) ~= 'function' then
+                        (x_error or error)('xlua.hotfix: the patch of ' .. tostring(k) .. ' must be a function, or nil or false to remove it, got a '
+                            .. type(v), 2)
+                    end
+                    local f = v or nil
                     access(cs, cflag .. '__Hotfix0_'..k, f) -- at least one
                     pcall(function()
                         for i = 1, 99 do
