@@ -30,7 +30,7 @@ and runs the tests that the patch names. It exits with 1 when
 
 A test that hangs or ends the process has noticed the fault too: some of these
 faults are endless loops. Such a fault takes the whole `--timeout`, 60 seconds.
-All 17 take five minutes on four cores, three of them in such loops.
+All 18 take five minutes on four cores, three of them in such loops.
 
 ## Adding a fault
 
