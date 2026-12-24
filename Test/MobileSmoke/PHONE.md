@@ -15,7 +15,7 @@ what to do; do that and run the command again.
 
    It works when it ends with `PREPARED: ...`. Without `cmake`, add `--run ID`,
    a run of `native-build.yml`; its libraries have no LuaScript, so 4 checks
-   then say NOT RUN. For one platform only, add `--only ios` or `--only android`.
+   then say NOT RUN and the result `PASS, 4 not run`. For one platform only, add `--only ios` or `--only android`.
 
 2. **Phones**: connect them by cable and unlock them. iPhone: tap Trust, and
    turn on Settings, Privacy & Security, Developer Mode. Android: turn on USB
@@ -41,7 +41,7 @@ what to do; do that and run the command again.
    FAIL on top at the end. It works when the command prints, for each app:
 
    ```text
-   XLUA_PHONE_RESULT PASS 22 passed, 0 failed, stripping High, <phone>, build <id>
+   XLUA_PHONE_RESULT PASS: 22 passed, 0 failed, stripping High, <phone>, build <id>
    ```
 
 5. **Send** the four files that the commands name at the end (in

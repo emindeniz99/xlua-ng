@@ -117,11 +117,11 @@ public class PhoneTest : MonoBehaviour
         }
         Show("Thermal state before " + before + ", after " + PhoneDevice.Thermal() + "; " + PhoneDevice.Power(), White);
 
-        string verdict = failed > 0 ? "FAIL" : "PASS";
-        string counts = passed + " passed, " + failed + " failed" + (notRun > 0 ? ", " + notRun + " not run" : "");
+        string verdict = (failed > 0 ? "FAIL" : "PASS") + (notRun > 0 ? ", " + notRun + " not run" : "");
+        string counts = passed + " passed, " + failed + " failed";
         title = verdict + "\n" + counts + "\nstripping " + stripping + ", " + SystemInfo.deviceModel;
-        titleColor = failed > 0 ? Red : Green;
-        Line("XLUA_PHONE_RESULT " + verdict + " " + counts + ", stripping " + stripping + ", " + SystemInfo.deviceModel + ", build " + build);
+        titleColor = failed > 0 ? Red : notRun > 0 ? Yellow : Green;
+        Line("XLUA_PHONE_RESULT " + verdict + ": " + counts + ", stripping " + stripping + ", " + SystemInfo.deviceModel + ", build " + build);
         done = true;
     }
 

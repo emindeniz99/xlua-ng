@@ -142,11 +142,11 @@ for name, command, framework, defines in hosts:
         code, output = run(command + [app], work, env)
         text = result.read_text(encoding="utf-8") if result.is_file() else ""
         passed = expected - bool(crashed)
-        counts = "%d passed, %d failed" % (passed - (0 if defines else 4), bool(crashed)) + ("" if defines else ", 4 not run")
-        verdict = "FAIL" if crashed else "PASS"
+        counts = "%d passed, %d failed" % (passed - (0 if defines else 4), bool(crashed))
+        verdict = ("FAIL" if crashed else "PASS") + ("" if defines else ", 4 not run")
         problems = []
-        if code != 0 or not any(l.startswith("XLUA_PHONE_RESULT %s %s, " % (verdict, counts)) for l in text.splitlines()):
-            problems.append("exit code %d, or not %s %s" % (code, verdict, counts))
+        if code != 0 or not any(l.startswith("XLUA_PHONE_RESULT %s: %s, " % (verdict, counts)) for l in text.splitlines()):
+            problems.append("exit code %d, or not %s: %s" % (code, verdict, counts))
         if len(lines_of(text, "PASS ")) + len(lines_of(text, "NOT RUN LuaScript")) != passed or len(lines_of(text, "BENCH ")) != 5:
             problems.append("%d PASS and %d BENCH lines" % (len(lines_of(text, "PASS ")), len(lines_of(text, "BENCH "))))
         for line in ["COPY equals the file", "SCREEN %s|%s|" % (verdict, counts),
