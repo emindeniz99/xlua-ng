@@ -1092,6 +1092,40 @@ namespace XLua.SourceGenerator
             w.Line(Api + ".StructFields(L, " + Names.Literal(list.ToString()) + ");");
         }
 
+        // Operators and functions of Unity's vectors that xlua.c calculates
+        // (BindingApi.StructMaths): the name, xlua.c's letter and the number of floats.
+        // Only for the struct as Unity has it, with its floats in order.
+        static void NativeMaths(Writer w, ClassInfo info, Compilation c, bool isStatic)
+        {
+            var type = info.Type;
+            string name = type.ToDisplayString();
+            int size = name == "UnityEngine.Vector2" ? 2 : name == "UnityEngine.Vector3" ? 3 : name == "UnityEngine.Vector4" || name == "UnityEngine.Quaternion" ? 4 : 0;
+            var s = size == 0 ? null : StructsOf(c).PushedType(type);
+            if (s == null || s.Bytes || s.Flag == 1 || s.Fields.Any(f => !f.IsField || f.Type.SpecialType != SpecialType.System_Single)
+                || string.Concat(s.Fields.Select(f => f.Name)) != "xyzw".Substring(0, size)) return;
+            bool quaternion = name == "UnityEngine.Quaternion";
+            Func<IEnumerable<string>, string> list = entries => string.Concat(entries.Select(e => e + size + ";"));
+            Action<string, string> line = (idx, entries) =>
+            {
+                if (entries.Length > 0) w.Line(Api + ".StructMaths(L, " + Utils + "." + idx + ", " + Names.Literal(entries) + ");");
+            };
+            if (!isStatic)
+            {
+                var letters = quaternion ? new Dictionary<string, string> { { "op_Multiply", "__mul t" }, { "op_Equality", "__eq w" } }
+                    : new Dictionary<string, string> { { "op_Addition", "__add a" }, { "op_Subtraction", "__sub s" }, { "op_Multiply", "__mul m" },
+                        { "op_Division", "__div d" }, { "op_UnaryNegation", "__unm n" }, { "op_Equality", "__eq e" } };
+                line("OBJ_META_IDX", list(info.Operators.Where(o => letters.ContainsKey(o.Name)).Select(o => letters[o.Name])));
+                if (!quaternion)
+                    line("GETTER_IDX", list(info.Getters.Where(g => !g.IsStatic && (g.Name == "magnitude" || g.Name == "sqrMagnitude")).Select(g => g.Name + (g.Name == "magnitude" ? " l" : " q"))));
+                return;
+            }
+            var functions = new Dictionary<string, string> { { "Dot", "Dot o" } };
+            if (!quaternion) functions.Add("Distance", "Distance i");
+            if (size == 3) functions.Add("Cross", "Cross x");
+            line("CLS_IDX", list(info.Methods.Where(m => m.IsStatic && m.Overloads.Count == 1 && functions.ContainsKey(m.Name)).Select(m => functions[m.Name])));
+            line("CLS_META_IDX", list(new[] { "__call c" }));
+        }
+
         static string Offset(int offset)
         {
             return offset == 0 ? "offset" : "offset + " + offset;

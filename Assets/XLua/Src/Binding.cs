@@ -531,6 +531,16 @@ namespace XLua.Binding
             return LuaAPI.xlua_struct_fields(L, fields) != 0;
         }
 
+        // Lets xlua.c calculate operators and functions of UnityEngine.Vector2, 3, 4
+        // and Quaternion ("__add a3;__sub s3;") in the table at idx, between the
+        // registration's Begin and End. The C# functions stay behind it: xlua.c
+        // compares its results with theirs at the first use, and leaves them what is
+        // not the plain case.
+        public static void StructMaths(RealStatePtr L, int idx, string list)
+        {
+            LuaAPI.xlua_struct_maths(L, idx, list);
+        }
+
         // StructBuffer in one native call for the usual argument, a struct of the
         // slot's type that this translator has seen; zero for everything else.
         public static IntPtr TryStructBuffer(ObjectTranslator translator, RealStatePtr L, int index, int slot)

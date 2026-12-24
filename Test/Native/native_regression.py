@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, struct_fields, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, struct_fields, struct_maths, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -1197,6 +1197,281 @@ for _, other in ipairs({small, large}) do
     assert(not ok and message:find("attempt to call a userdata value"), message)
 end
 real, object, liar, roomy, uservalue, small, large, read, write, getters, setters, luajit = nil
+""")
+    lib.lua_settop(state, 0)
+
+
+def check_struct_maths(state):
+    """xlua_struct_maths: an operation runs in C only after the samples gave what the
+    "C#" function gives, here Python's with each step rounded to a float. Then the
+    results, the values that go to the function, and functions that calculate otherwise."""
+    lib.xlua_struct_maths.argtypes = [P, C.c_int, C.c_char_p]
+    lib.xlua_struct_maths.restype = None
+    lib.xlua_tostructbuffer.argtypes = [P, C.c_int, C.c_int]
+    lib.xlua_tostructbuffer.restype = P
+    lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+    lib.lua_pushboolean.argtypes = [P, C.c_int]
+    nan, inf = float("nan"), float("inf")
+
+    def r(x):
+        return C.c_float(x).value
+
+    def dot(a, b):
+        total = r(a[0] * b[0])
+        for x, y in zip(a[1:], b[1:]):
+            total = r(total + r(x * y))
+        return total
+
+    def divide(x, n):
+        if n == 0:
+            return nan if x == 0 or x != x else math.copysign(inf, x) * math.copysign(1, n)
+        return r(x / n)
+
+    def length(a):
+        return r(math.sqrt(dot(a, a)))
+
+    def minus(a, b):
+        return [r(x - y) for x, y in zip(a, b)]
+
+    def cross(a, b):
+        return [r(r(a[1] * b[2]) - r(a[2] * b[1])), r(r(a[2] * b[0]) - r(a[0] * b[2])), r(r(a[0] * b[1]) - r(a[1] * b[0]))]
+
+    def turn(q, v):
+        if len(v) == 4:
+            def row(terms):
+                p = [r(q[i] * v[j]) for i, j in terms]
+                return p
+            out = []
+            for terms in ([(3, 0), (0, 3), (1, 2), (2, 1)], [(3, 1), (1, 3), (2, 0), (0, 2)], [(3, 2), (2, 3), (0, 1), (1, 0)]):
+                p = row(terms)
+                out.append(r(r(r(p[0] + p[1]) + p[2]) - p[3]))
+            p = row([(3, 3), (0, 0), (1, 1), (2, 2)])
+            return out + [r(r(r(p[0] - p[1]) - p[2]) - p[3])]
+        d = [r(x * 2) for x in q[:3]]
+        def t(i, j): return r(q[i] * d[j])
+        m = [[r(1 - r(t(1, 1) + t(2, 2))), r(t(0, 1) - t(3, 2)), r(t(0, 2) + t(3, 1))],
+             [r(t(0, 1) + t(3, 2)), r(1 - r(t(0, 0) + t(2, 2))), r(t(1, 2) - t(3, 0))],
+             [r(t(0, 2) - t(3, 1)), r(t(1, 2) + t(3, 0)), r(1 - r(t(0, 0) + t(1, 1)))]]
+        return [dot(line, v) for line in m]
+
+    metas = {2: tagged_meta(state, 12), 3: tagged_meta(state, 13), 4: tagged_meta(state, 14)}
+    keep, calls = [], {}
+
+    def struct(L, values):
+        block = lib.xlua_pushstruct(L, 4 * len(values), metas[len(values)])
+        (C.c_float * len(values)).from_address(block + 8)[:] = values
+
+    def argument(L, i):
+        for size, tag in ((2, 12), (3, 13), (4, 14)):
+            block = lib.xlua_tostructbuffer(L, i, tag)
+            if block and C.c_uint.from_address(block + 4).value == 4 * size:
+                return list((C.c_float * size).from_address(block + 8))
+        return lib.lua_tonumberx(L, i, None) if lib.lua_type(L, i) == 3 else None
+
+    # A function as C# registers it: shapes are the arguments it takes, others raise.
+    def function(name, compute, *shapes, skip=0):
+        calls[name] = 0
+
+        @CSFunction
+        def call(L):
+            calls[name] += 1
+            args = [argument(L, i) for i in range(1 + skip, lib.lua_gettop(L) + 1)]
+            if [len(a) if isinstance(a, list) else 0 if a is not None else -1 for a in args] not in [list(s) for s in shapes]:
+                lib.lua_pushstring(L, b"invalid arguments")
+                return 1
+            value = compute(*args)
+            if isinstance(value, bool):
+                lib.lua_pushboolean(L, value)
+            elif isinstance(value, list):
+                struct(L, value)
+            else:
+                lib.lua_pushnumber(L, value)
+            return 1
+        keep.append(call)
+        lib.lua_pushcclosure(state, C.cast(call, P), 0)
+        lib.lua_setglobal(state, name.encode())
+
+    if not hasattr(lib, "lua_tonumberx"):
+        lib.lua_tonumber.argtypes = [P, C.c_int]
+        lib.lua_tonumber.restype = C.c_double
+        lib.lua_tonumberx = lambda L, i, _: lib.lua_tonumber(L, i)
+    else:
+        lib.lua_tonumberx.argtypes = [P, C.c_int, P]
+        lib.lua_tonumberx.restype = C.c_double
+    scaled = lambda a, b: [r(x * r(b)) for x in a] if isinstance(a, list) else [r(r(a) * x) for x in b]
+    entries = []
+    for n in (2, 3, 4):
+        for name, letter, compute, shapes in [
+                ("add", "a", lambda a, b: [r(x + y) for x, y in zip(a, b)], [(n, n)]), ("sub", "s", minus, [(n, n)]),
+                ("mul", "m", scaled, [(n, 0), (0, n)]), ("div", "d", lambda a, b: [divide(x, r(b)) for x in a], [(n, 0)]),
+                ("unm", "n", lambda a, b=None: [-x for x in a], [(n,), (n, n)]), ("eq", "e", lambda a, b: dot(minus(a, b), minus(a, b)) < r(9.99999944e-11), [(n, n)]),
+                ("dot", "o", dot, [(n, n)]), ("length", "l", length, [(n,)]), ("square", "q", lambda a: dot(a, a), [(n,)]),
+                ("distance", "i", lambda a, b: length(minus(a, b)), [(n, n)])]:
+            function(name + str(n), compute, *shapes)
+            entries.append("%s%d %s%d;" % (name, n, letter, n))
+        function("new%d" % n, lambda *a: [r(x) for x in a], (0,) * n, skip=1)
+        entries.append("new%d c%d;" % (n, n))
+    function("cross3", cross, (3, 3))
+    function("turn4", turn, (4, 4), (4, 3))
+    function("same4", lambda a, b: dot(a, b) > r(0.999999), (4, 4))
+    entries += ["cross3 x3;", "turn4 t4;", "same4 w4;"]
+    # Functions that calculate something else, each in one sample or one float only.
+    function("wrong_struct", lambda a, b: [r(a[0] + b[0]), r(a[1] + b[1]), a[2]], (3, 3))
+    function("wrong_number", lambda a, b: dot(a, b) + 1e-12, (3, 3))
+    function("wrong_boolean", lambda a, b: dot(minus(a, b), minus(a, b)) <= r(9.99999944e-11), (3, 3))
+    function("wrong_type", lambda a, b: 5.0, (3, 3))
+    function("wrong_kind", lambda a: a, (3,))
+    function("wrong_first", lambda a, b: [a[0], r(a[1] + b[1]), r(a[2] + b[2])], (3, 3))
+    function("wrong_sum", lambda a, b: dot(a, b) + 1, (3, 3))
+    function("wrong_nan", lambda a, b: nan, (3, 3))
+    function("wrong_answer", lambda a, b: 1.0, (3, 3))
+
+    @CSFunction
+    def bare(L):  # a struct without a metatable
+        block = push_userdata(L, 20)
+        C.c_int.from_address(block).value = -1
+        C.c_uint.from_address(block + 4).value = 12
+        (C.c_float * 3).from_address(block + 8)[:] = [lib.lua_tonumberx(L, i, None) for i in (2, 3, 4)]
+        return 1
+    keep.append(bare)
+    lib.lua_pushcclosure(state, C.cast(bare, P), 0)
+    lib.lua_setglobal(state, b"wrong_new")
+    entries += ["wrong_struct a3;", "wrong_number o3;", "wrong_boolean e3;", "wrong_type s3;", "wrong_kind l3;",
+                "wrong_first a3;", "wrong_sum o3;", "wrong_nan o3;", "wrong_answer e3;", "wrong_new c3;"]
+    # Functions that raise for every sample, as C# does for operands of another type.
+    run(state, "raises1, raises2 = math.abs, math.floor")
+    entries += ["raises1 n3;", "raises2 a3;"]
+    run(state, "script = function() end")
+    # Not there, no C# function, no such operation: all left as they are.
+    text = "".join(entries) + "missing a3;script a3;math z3;"
+    lib.lua_getglobal.argtypes = [P, C.c_char_p]
+    lib.lua_getglobal(state, b"_G")
+    half = len(entries) // 2
+    lib.xlua_struct_maths(state, -1, "".join(entries[:half]).encode())
+    lib.xlua_struct_maths(state, 1, text[len("".join(entries[:half])):].encode())
+    lib.lua_settop(state, 0)
+    for size in metas:
+        struct(state, [1.5, -2.0, 4.0, 0.5][:size])
+        lib.lua_setglobal(state, b"p%d" % size)
+        struct(state, [0.1, 0.2, 0.3, 0.4][:size])
+        lib.lua_setglobal(state, b"q%d" % size)
+    run(state, """
+read = {}
+for i, name in ipairs({"x", "y", "z", "w"}) do read[name] = (xlua.genaccessor(4 * i - 4, 8)) end
+function floats(v, n) local t = {} for i = 1, n do t[i] = read[("xyzw"):sub(i, i)](v) end return table.concat(t, " ") end
+function native(f, i) local _, meta = debug.getupvalue(f, i) return type(meta) == "table" end
+""")
+
+    def expect(code, value):
+        push_results(state, "return " + code, 1)
+        if isinstance(value, list):
+            got = argument(state, -1) if lib.lua_type(state, -1) == 7 else None
+            if got is None:
+                lib.lua_settop(state, 0)
+                raise AssertionError(code + " gives no struct")
+        elif isinstance(value, bool):
+            got = bool(lib.lua_toboolean(state, -1))
+        else:
+            got = lib.lua_tonumberx(state, -1, None)
+        lib.lua_settop(state, 0)
+        assert got == value, (code, got, value)
+
+    for n in (2, 3, 4):
+        a, b = [1.5, -2.0, 4.0, 0.5][:n], [r(x) for x in [0.1, 0.2, 0.3, 0.4][:n]]
+        for _ in range(3):
+            expect("add%d(p%d, q%d)" % (n, n, n), [r(x + y) for x, y in zip(a, b)])
+            expect("sub%d(p%d, q%d)" % (n, n, n), minus(a, b))
+            expect("mul%d(q%d, 0.1)" % (n, n), scaled(b, 0.1))
+            expect("mul%d(0.1, q%d)" % (n, n), scaled(0.1, b))
+            expect("div%d(q%d, 3)" % (n, n), [r(x / 3) for x in b])
+            expect("unm%d(p%d, p%d)" % (n, n, n), [-x for x in a])
+            expect("eq%d(p%d, p%d)" % (n, n, n), True)
+            expect("eq%d(p%d, q%d)" % (n, n, n), False)
+            expect("dot%d(p%d, q%d)" % (n, n, n), dot(a, b))
+            expect("length%d(q%d)" % (n, n), length(b))
+            expect("square%d(q%d)" % (n, n), dot(b, b))
+            expect("distance%d(p%d, q%d)" % (n, n, n), length(minus(a, b)))
+            expect("new%d(_G, %s)" % (n, ", ".join(["0.1", "2", "3", "4"][:n])), [r(0.1), 2.0, 3.0, 4.0][:n])
+    q, p = [r(x) for x in [0.1, 0.2, 0.3, 0.4]], [1.5, -2.0, 4.0]
+    for _ in range(3):
+        expect("cross3(p3, q3)", cross(p, q[:3]))
+        expect("turn4(q4, p4)", turn(q, p + [0.5]))
+        expect("turn4(q4, p3)", turn(q, p))
+        expect("same4(q4, q4)", False)
+        expect("same4(p4, p4)", True)
+    samples = 9
+    twice = {"mul2", "mul3", "mul4", "turn4"}
+    for name, count in calls.items():
+        if not name.startswith("wrong"):
+            assert count == samples * (2 if name in twice else 1), (name, count)
+    # A function that differs answers every call itself.
+    for name, value in [("wrong_struct", [r(1.5 + r(0.1)), r(-2 + r(0.2)), 4.0]), ("wrong_number", dot(p, q[:3]) + 1e-12), ("wrong_boolean", False), ("wrong_type", 5.0)]:
+        for _ in range(2):
+            before = calls[name]
+            expect(name + "(p3, q3)", value)
+        assert calls[name] == before + 1, name
+    expect("wrong_kind(p3)", p)
+    for name, value in [("wrong_first", [1.5, r(-2 + r(0.2)), r(4 + r(0.3))]), ("wrong_sum", dot(p, q[:3]) + 1), ("wrong_answer", 1.0)]:
+        expect(name + "(p3, q3)", value)
+        expect(name + "(p3, q3)", value)
+    # An operand without a metatable, at the first use too: the function's error, and the operation stays untried.
+    plain = push_userdata(state, 20)
+    C.memset(plain, 0, 20)
+    lib.lua_setglobal(state, b"plain")
+    # A struct with a user value, whose data Lua 5.4 and 5.5 put elsewhere in the block.
+    block = push_userdata(state, 20, user_values=1)
+    C.c_int.from_address(block).value = -1
+    C.c_uint.from_address(block + 4).value = 12
+    (C.c_float * 3).from_address(block + 8)[:] = p
+    lib.xlua_rawgeti(state, REGISTRY, metas[3])
+    lib.lua_setmetatable(state, -2)
+    lib.lua_setglobal(state, b"uservalue")
+    expect("add3(uservalue, q3)", [r(x + y) for x, y in zip(p, q[:3])])
+    run(state, """
+assert(wrong_nan(p3, q3) ~= wrong_nan(p3, q3) and not native(wrong_nan, 3))
+for _ = 1, 2 do assert(type(wrong_new(_G, 1, 2, 3)) == "userdata" and not native(wrong_new, 3)) end
+for _, call in ipairs({{raises1, plain, plain}, {raises2, p3, plain}, {raises2, plain, p3}, {raises1, p3, p3}, {raises2, p3, p3}}) do
+    local ok, message = pcall(call[1], call[2], call[3])
+    assert(not ok and message:find("number expected"), message)
+    assert(select(2, debug.getupvalue(call[1], 3)) == nil)
+end
+""")
+    run(state, """
+assert(not native(wrong_struct, 3) and not native(wrong_kind, 3) and (debug.getupvalue(script, 3)) == nil and missing == nil)
+for _, f in ipairs({add3, eq3, dot3, new3, turn4, same4}) do assert(native(f, 3) and native(f, 4)) end
+""")
+    # Everything else goes to the function.
+    before = dict(calls)
+    header = push_userdata(state, 20)  # the metatable of a struct on a block that is none
+    C.memset(header, 0, 20)
+    lib.xlua_rawgeti(state, REGISTRY, metas[3])
+    lib.lua_setmetatable(state, -2)
+    lib.lua_setglobal(state, b"boxed")
+    lying = push_userdata(state, 20)
+    C.memset(lying, 0, 20)
+    C.c_int.from_address(lying).value = -1
+    C.c_uint.from_address(lying + 4).value = 8
+    lib.xlua_rawgeti(state, REGISTRY, metas[3])
+    lib.lua_setmetatable(state, -2)
+    lib.lua_setglobal(state, b"lying")
+    push_userdata(state, 4)
+    lib.lua_setglobal(state, b"plain")
+    run(state, """
+local function refused(...) assert(select("#", ...) == 1 and (...) == "invalid arguments", tostring((...))) end
+local others = {p2, p4, boxed, lying, plain, {}, "1", true}
+for _, other in ipairs(others) do
+    refused(add3(p3, other)) refused(add3(other, p3)) refused(turn4(q4, other == p4 and p2 or other)) refused(length3(other))
+    refused(mul3(other, 2)) refused(mul3(2, other)) refused(mul3(p3, other)) refused(new3(_G, 1, 2, other)) refused(cross3(other, p3))
+end
+refused(add3()) refused(add3(p3)) refused(add3(p3, p3, p3)) refused(new3(_G)) refused(new3(_G, 1, 2)) refused(length3(p3, p3)) refused(turn4(q4))
+assert(floats(unm3(p3), 3) == floats(unm3(p3, p3), 3)) refused(div3(2, p3)) refused(mul3(p3)) refused(mul3(3, 4)) refused(add3(p3, nil)) refused(turn4(p3, p3))
+""")
+    assert all(calls[name] > before[name] for name in ("add3", "mul3", "new3", "turn4", "length3"))
+    run(state, """
+for name in pairs(_G) do
+    if name:find("^%l+[234]$") or name:find("^wrong_") or name:find("^raises") then _G[name] = nil end
+end
+p2, p3, p4, q2, q3, q4, boxed, lying, plain, uservalue, read, floats, native, script = nil
 """)
     lib.lua_settop(state, 0)
 
@@ -5413,7 +5688,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

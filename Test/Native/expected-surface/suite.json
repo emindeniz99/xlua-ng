@@ -450,6 +450,68 @@
    "fallback": []
   },
   {
+   "type": "Coverage.ByByte",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ByByte::.ctor()"
+   ],
+   "methods": [],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [
+    "Coverage.ByByte::get_Item(System.Byte)"
+   ],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ByInt",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ByInt::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Name"
+   ],
+   "setters": [
+    "Name"
+   ],
+   "operators": [],
+   "indexers": [
+    "Coverage.ByInt::get_Item(System.Int32)"
+   ],
+   "newindexers": [
+    "Coverage.ByInt::set_Item(System.Int32,System.String)"
+   ],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.ByIntChild",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ByIntChild::.ctor()"
+   ],
+   "methods": [],
+   "getters": [
+    "Own"
+   ],
+   "setters": [
+    "Own"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.CSharpApi",
    "kind": "class",
    "constructors": [],
