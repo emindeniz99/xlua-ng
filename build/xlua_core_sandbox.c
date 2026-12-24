@@ -174,6 +174,7 @@ static int core_collectgarbage(lua_State *L) {
 
 static const char *core_reader(lua_State *L, void *ud, size_t *size) {
 	(void)ud;
+	const char *piece;
 	luaL_checkstack(L, 2, "too many nested functions");
 	lua_pushvalue(L, 1);  /* get function */
 	lua_call(L, 0, 1);  /* call it */
@@ -186,7 +187,14 @@ static const char *core_reader(lua_State *L, void *ud, size_t *size) {
 		luaL_error(L, "reader function must return a string");
 	}
 	lua_replace(L, RESERVEDSLOT);  /* save string in reserved slot */
-	return lua_tolstring(L, RESERVEDSLOT, size);
+	piece = lua_tolstring(L, RESERVEDSLOT, size);
+#if XLUA_CORE_LIMITS
+	/* A reader that is a C function (load(math.random)) runs no instruction,
+	 * so no count hook fires between the pieces: each piece is charged, one
+	 * unit and one per 32 bytes, which also checks the stop and the deadline. */
+	xlua_core_budget(L, 1 + (int)(*size >> 5 > 1000000 ? 1000000 : *size >> 5));
+#endif
+	return piece;
 }
 
 /* load(chunk [, chunkname [, mode [, env]]]) of one environment (upvalue 1):
@@ -461,9 +469,6 @@ static int core_require(lua_State *L) {
 		return luaL_error(L, "module '%s' not found", name);
 	}
 	lua_settop(L, 2);
-	lua_pushvalue(L, 1);
-	lua_pushlightuserdata(L, &loading_key);
-	lua_rawset(L, 2);
 	{
 		luaL_Buffer b;  /* 3: the chunk name, '@' and the resolver's name or the module's */
 		luaL_buffinit(L, &b);
@@ -480,14 +485,23 @@ static int core_require(lua_State *L) {
 	if (status == LUA_OK) {
 		push_env(L);
 		lua_setupvalue(L, 4, 1);
+		/* The "loading" marker, set only now: the chunk name, the load and the
+		 * environment above can raise a memory error, which would leave a
+		 * marker set before them for good ("loop requiring module" from every
+		 * later require). Nothing between here and the protected call raises. */
+		lua_pushvalue(L, 1);
+		lua_pushlightuserdata(L, &loading_key);
+		lua_rawset(L, 2);
 		lua_pushvalue(L, 1);
 		lua_pushvalue(L, 3);
 		status = lua_pcall(L, 2, 1, 0);
+		if (status != LUA_OK) {
+			lua_pushvalue(L, 1);
+			lua_pushnil(L);
+			lua_rawset(L, 2);  /* not cached; an existing key: no allocation */
+		}
 	}
 	if (status != LUA_OK) {  /* the error is on top */
-		lua_pushvalue(L, 1);
-		lua_pushnil(L);
-		lua_rawset(L, 2);  /* not cached */
 		if (status == LUA_ERRMEM) {
 			luaD_throw(L, LUA_ERRMEM);  /* as Lua raises it: no message handler */
 		}
@@ -821,13 +835,16 @@ static int register_body(lua_State *L) {
 			lua_pushvalue(L, 4);
 			lua_pushvalue(L, 5);
 			lua_rawset(L, 3);
-			luaL_getsubtable(L, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
-			lua_pushvalue(L, 4);
-			lua_pushvalue(L, 5);
-			lua_rawset(L, -3);  /* package.loaded too, for luaL_traceback's names ("game.log") */
-			lua_pop(L, 1);
-			created = 1;
 		}
+		/* A library is new until it is in package.loaded, which is the last
+		 * step below: a registration that created it and then failed with a
+		 * memory error has not reached every environment, and the host's
+		 * retry must finish that. */
+		luaL_getsubtable(L, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
+		lua_pushvalue(L, 4);
+		lua_rawget(L, -2);
+		created = !lua_rawequal(L, -1, 5);
+		lua_pop(L, 2);
 		target = 5;
 		lua_pushlstring(L, dot + 1, a->len - lib_len - 1);
 	}
@@ -838,8 +855,18 @@ static int register_body(lua_State *L) {
 	lua_pushvalue(L, key);
 	lua_pushvalue(L, 2);
 	lua_rawset(L, target);
+	if (a->old == a->id) {
+		a->old = 0;  /* the retry of a registration that failed: the host must not free the id it registers */
+	}
 	if (dot != NULL) {
 		update_envs(L, 4, 5, key, key + 1, 2, created);
+		if (created) {
+			luaL_getsubtable(L, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
+			lua_pushvalue(L, 4);
+			lua_pushvalue(L, 5);
+			lua_rawset(L, -3);  /* package.loaded too, for luaL_traceback's names ("game.log") */
+			lua_pop(L, 1);
+		}
 	}
 	return 0;
 }
@@ -1083,10 +1110,15 @@ static int co_body(lua_State *L, call_args *a, lua_State *co) {
 		return 0;
 	}
 	/* The error, and a copy back into the slot it left on co (whose stack may
-	 * be full): co keeps it for its __close handlers when it is closed. */
+	 * be full): co keeps it for its __close handlers when it is closed. Not
+	 * after a close: lua_closethread has reset co, and one value on a reset
+	 * thread is how a coroutine that has not started looks, so a resume would
+	 * call the error value. Its stack stays empty, as after coroutine.close. */
 	lua_xmove(co, L, 1);
-	lua_pushvalue(L, -1);
-	lua_xmove(L, co, 1);
+	if (c->kind != XLUA_CALL_CLOSE) {
+		lua_pushvalue(L, -1);
+		lua_xmove(L, co, 1);
+	}
 	if (a->status == LUA_ERRRUN) {
 		/* Protected: no message handler runs here, as one does around a plain
 		 * call, and describe_error raises a memory error (also one in an error
@@ -1223,6 +1255,10 @@ static int call_body(lua_State *L) {
 	for (i = 0; i < n && i < c->results_cap && c->results != NULL; i++) {
 		xlua_value *r = &c->results[i];
 		to_value(L, 5 + i, r, 0);
+		/* Counted as soon as it may hold a handle: a memory error in a later
+		 * result's luaL_ref fails the call, and xlua_core_call then releases
+		 * the handles made so far (release_results). */
+		c->nresults = i + 1;
 		if (r->type == XLUA_T_STR) {  /* anchored until the next call */
 			lua_pushvalue(L, 5 + i);
 			lua_rawseti(L, 2, ++nstr);
@@ -1230,6 +1266,19 @@ static int call_body(lua_State *L) {
 	}
 	c->nresults = n;
 	return 0;
+}
+
+/* The handles in the results of a call that fails after call_body made them:
+ * the caller sees no result, so it could never release them. */
+static void release_results(lua_State *L, xlua_core_call_t *c) {
+	int i;
+	for (i = 0; i < c->nresults && i < c->results_cap && c->results != NULL; i++) {
+		int32_t t = c->results[i].type;
+		if (t == XLUA_T_TABLE || t == XLUA_T_FUNC || t == XLUA_T_BUFFER || t == XLUA_T_THREAD) {
+			xlua_core_unref(L, (int32_t)c->results[i].u.i);
+		}
+	}
+	c->nresults = 0;
 }
 
 /* One entry from C# (core-luascript.md, sections 2.5 to 2.7 and 3.5): calls
@@ -1304,13 +1353,7 @@ LUA_API int xlua_core_call(lua_State *L, xlua_core_call_t *c) {
 	if (status == LUA_OK && entry.stop != 0) {
 		/* Stopped between call_body's check and the end of the call (another
 		 * thread, section 8.14): the results' handles go, and the call fails. */
-		int i;
-		for (i = 0; i < c->nresults && i < c->results_cap; i++) {
-			int32_t t = c->results[i].type;
-			if (t == XLUA_T_TABLE || t == XLUA_T_FUNC || t == XLUA_T_BUFFER || t == XLUA_T_THREAD) {
-				xlua_core_unref(L, (int32_t)c->results[i].u.i);
-			}
-		}
+		release_results(L, c);
 		status = xlua_core_fail_stopped(L, entry.stop, lua_gettop(L));
 		lua_rawsetp(L, LUA_REGISTRYINDEX, &msg_key);  /* an existing key: no allocation */
 	}
@@ -1323,7 +1366,7 @@ LUA_API int xlua_core_call(lua_State *L, xlua_core_call_t *c) {
 		if (stop != 0) {
 			status = stop;
 		}
-		c->nresults = 0;
+		release_results(L, c);  /* a memory error while the results became handles */
 		lua_rawgetp(L, LUA_REGISTRYINDEX, &msg_key);  /* a string (above) */
 		c->error = lua_tolstring(L, -1, &len);
 		c->error_len = (int32_t)len;
