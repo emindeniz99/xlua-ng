@@ -39,7 +39,7 @@ def start():
     crashed = bad.get("crash") and n == 1
     if not crashed:
         failed = 1 if bad.get("crash") or bad.get("fail") else 0
-        lines += ["FAIL Structs: x" if failed else "PASS Structs", "XLUA_PHONE_RESULT %%s 1 passed, %%d failed" %% ("FAIL" if failed else "PASS", failed)]
+        lines += ["FAIL Structs: x" if failed else "PASS Structs", "XLUA_PHONE_RESULT %%s: 1 passed, %%d failed" %% ("FAIL" if failed else "PASS", failed)]
     (fake / "alive").write_text("" if crashed else "1")
     (fake / "result.txt").write_text("\n".join(lines) + "\n")
 if name == "Unity":
@@ -193,7 +193,7 @@ class PhoneTests(unittest.TestCase):
 
     def test_ios_builds_installs_and_reports_both_levels(self):
         text = self.phone("ios")
-        self.assertEqual(4, text.count("XLUA_PHONE_RESULT PASS 1 passed, 0 failed"), text)
+        self.assertEqual(4, text.count("XLUA_PHONE_RESULT PASS: 1 passed, 0 failed"), text)
         self.assertEqual(2, len(list((self.work / "results").glob("ios-*.txt"))))
         calls = (self.fake / "calls.txt").read_text()
         self.assertIn("DEVELOPMENT_TEAM=ABCDE12345", calls)
@@ -202,7 +202,7 @@ class PhoneTests(unittest.TestCase):
 
     def test_android_builds_installs_and_reports_both_levels(self):
         text = self.phone("android")
-        self.assertEqual(4, text.count("XLUA_PHONE_RESULT PASS 1 passed, 0 failed"), text)
+        self.assertEqual(4, text.count("XLUA_PHONE_RESULT PASS: 1 passed, 0 failed"), text)
         self.assertIn("16 KB pages: PASS", text)
         self.assertIn("Android phone: Pixel_9, API 36", text)
 
