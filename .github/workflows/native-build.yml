@@ -595,6 +595,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/beginner_errors.py --plugin "$plugin" --output "$RUNNER_TEMP/beginner-errors" --runtime both
+      - name: Check the line about types without generated bindings (reflection_warning.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/reflection_warning.py --plugin "$plugin" --output "$RUNNER_TEMP/reflection-warning"
       - name: Compile and run the code samples of the guides (doc_samples.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10
