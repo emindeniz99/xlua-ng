@@ -35,11 +35,13 @@ namespace XLua
         sealed class Found
         {
             internal readonly RealStatePtr Ptr;
+            internal readonly RealStatePtr Main;
             internal readonly ObjectTranslator Translator;
 
             internal Found(RealStatePtr ptr, ObjectTranslator translator)
             {
                 Ptr = ptr;
+                Main = translator == null ? RealStatePtr.Zero : translator.luaEnv.rawL;
                 Translator = translator;
             }
         }
@@ -91,8 +93,11 @@ namespace XLua
 #if SINGLE_ENV
             return lastTranslator;
 #else
-            var ptr = LuaAPI.xlua_gl(L);
             var found = last;
+            // The main thread of the last environment needs no native call. While that
+            // one closes, its address can already be a thread of another environment.
+            if (found != null && found.Main == L && !found.Translator.closing) return found.Translator;
+            var ptr = LuaAPI.xlua_gl(L);
             if (found != null && found.Ptr == ptr) return found.Translator;
             WeakReference weak;
             if (translators.TryGetValue(ptr, out weak))
