@@ -1284,7 +1284,7 @@ LUA_API int cls_indexer(lua_State *L) {
 		return 1;
 	}
 	
-	if (!lua_isnil(L, lua_upvalueindex(2))) {
+	if (lua_istable(L, lua_upvalueindex(2))) {  /* debug.setupvalue can put any value there */
 		lua_pushvalue(L, 2);
 		lua_rawget(L, lua_upvalueindex(2));
 		if (!lua_isnil(L, -1)) {//has feild

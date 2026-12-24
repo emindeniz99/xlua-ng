@@ -996,6 +996,16 @@ assert(rawget(cls, "class_base_other") == 6)
 raises("no static field nope", cn_empty, cls, "nope", 1)
 raises("no static field nope", cn_empty, cls, "nope", 1)
 
+-- debug.setupvalue can put any value where the closures expect a table. In place of the static
+-- fields it was read as a table, which ended the process; the walk to the base class raises.
+debug.setupvalue(ci, 2, 7)
+assert(ci(cls, "g") == "static getter" and ci(cls, "f") == "class base f")
+debug.setupvalue(ci_empty, 3, 7)  -- the base type
+raises("attempt to index", ci_empty, cls, "x")
+debug.setupvalue(ci_empty, 3, {})
+debug.setupvalue(ci_empty, 4, 7)  -- the index functions
+raises("attempt to index", ci_empty, cls, "x")
+
 raises("after Lua collected it", oi, collected, "m")
 raises("after Lua collected it", on, collected, "s", 1)
 assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
@@ -2686,13 +2696,15 @@ assert(select("#", none()) == 0)
 assert(debug.setupvalue(none, 2, true) == "")
 raises("the error flag is set without an error object", none)
 assert(select("#", none()) == 0)  -- the error flag was reset
--- The trampoline reads its upvalues without the API on PUC Lua: any other value that
--- debug.setupvalue puts there counts as lua_toboolean and lua_tocfunction say.
+-- debug.setupvalue on a C# function is not supported (XLua_API_EN.md, "Libraries"). The values
+-- below do not end the process: any flag counts as lua_toboolean says, and only a C function
+-- without upvalues is called. Nothing more is promised: the last one raises, which skips the
+-- end of the trampoline, and in a coroutine the main thread would keep its count of C calls.
 debug.setupvalue(none, 2, nil)
 assert(select("#", none()) == 0)
 debug.setupvalue(none, 2, 0)
 raises("the error flag is set without an error object", none)
-for _, value in ipairs({false, 7, "text", {}, raises}) do
+for _, value in ipairs({false, 7, "text", {}, raises, none, wrapper, string.gmatch("a", "a")}) do
     debug.setupvalue(none, 1, value)
     raises("upvalue 1 is not a C function", none)
 end

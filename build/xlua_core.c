@@ -31,7 +31,9 @@
 #include <string.h>
 #include <time.h>
 
-#if !defined(USING_LUAJIT) && !defined(XLUA_AMALGAMATION)
+#if defined(USING_LUAJIT)
+#include "lj_obj.h"
+#elif !defined(XLUA_AMALGAMATION)
 #include "lstate.h"
 #include "ldo.h"
 #include "lstring.h"
@@ -797,14 +799,20 @@ static int raise_recorded_error(lua_State *L) {
  * debug.setupvalue put another value there, and whether C# recorded an error.
  * Every call of a C# function reads them. PUC Lua reads its closure, which the
  * API would look up for each (about 60 instructions of 900 to 1,700); the
- * closure stays while its function runs. */
+ * closure stays while its function runs. The C# function has no upvalues.
+ * lua_tocfunction also answers for a C closure, which would run with the
+ * trampoline's upvalues, and the trampoline itself until the C stack ends. */
 #if defined(USING_LUAJIT)
-#define trampoline_function(L) lua_tocfunction(L, lua_upvalueindex(1))
+static lua_CFunction trampoline_function(lua_State *L) {
+	cTValue *fn = &curr_func(L)->c.upvalue[0];
+	return tvisfunc(fn) && funcV(fn)->c.nupvalues == 0 ? lua_tocfunction(L, lua_upvalueindex(1)) : NULL;
+}
+
 #define trampoline_error(L) lua_toboolean(L, lua_upvalueindex(2))
 #else
 static lua_CFunction trampoline_function(lua_State *L) {
 	const TValue *fn = &running_closure(L)->upvalue[0];
-	return ttislcf(fn) ? fvalue(fn) : lua_tocfunction(L, lua_upvalueindex(1));
+	return ttislcf(fn) ? fvalue(fn) : NULL;
 }
 
 #define trampoline_error(L) (!l_isfalse(&running_closure(L)->upvalue[1]))

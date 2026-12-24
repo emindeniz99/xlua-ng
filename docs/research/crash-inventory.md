@@ -1003,7 +1003,8 @@ Setup: `xlua-analysis:26.04` (Linux arm64 in OrbStack on macOS 27, Clang
   script needs the `debug` library.
 - **Item 18, more cases** [C]. A class indexer's fields upvalue
   (`cls_indexer`, upvalue 2) is read with `lua_rawget`; `debug.setupvalue`
-  with a non-table makes LuaJIT read a number as a table (SIGSEGV). The C
+  with a non-table makes LuaJIT read a number as a table (SIGSEGV; PUC Lua
+  as well). Fixed 2026-12-24: only a table is read. The C
   function inside a C# function's trampoline (upvalue 1), taken out with
   `debug.getupvalue` and called alone, writes its error flag to an upvalue
   the C function does not have.
