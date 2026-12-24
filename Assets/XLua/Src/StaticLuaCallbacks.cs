@@ -101,7 +101,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in Enum BitwiseAnd:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in Enum BitwiseAnd:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -123,7 +123,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in Enum BitwiseOr:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in Enum BitwiseOr:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -138,7 +138,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in StaticCSFunction:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in StaticCSFunction:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -154,7 +154,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in FixCSFunction:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in FixCSFunction:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -176,7 +176,7 @@ namespace XLua
                 {
                     return Binding.BindingApi.InstanceException(L, e);
                 }
-                return LuaAPI.luaL_error(L, "c# exception:" + e);
+                return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 #endif
@@ -200,7 +200,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in DelegateCall:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in DelegateCall:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -218,13 +218,20 @@ namespace XLua
                     if ( translator != null && !translator.closing )
                     {
                         translator.collectObject(udata);
+                        // The slot of the object goes back to the pool, and the next
+                        // object pushed takes it. A __gc handler of a script that runs
+                        // later in the same cycle can still reach this userdata and
+                        // keep it; with the old number it would then be that other
+                        // object. -2 is no slot for any reader (-1 marks a struct's
+                        // userdata), and xlua.c's indexers raise an error for it.
+                        System.Runtime.InteropServices.Marshal.WriteInt32(LuaAPI.lua_touserdata(L, 1), -2);
                     }
                 }
                 return 0;
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in LuaGC:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in LuaGC:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -240,7 +247,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in ToString:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in ToString:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -266,7 +273,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in DelegateCombine:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in DelegateCombine:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -295,7 +302,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in DelegateRemove:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in DelegateRemove:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -423,7 +430,7 @@ namespace XLua
                     }
                     catch (Exception e)
                     {
-                        return LuaAPI.luaL_error(L, "c# exception:" + e.Message + ",stack:" + e.StackTrace);
+                        return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e, ",stack:"));
                     }
                 }
 
@@ -434,7 +441,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in ArrayIndexer:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in ArrayIndexer:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -587,7 +594,7 @@ namespace XLua
                     }
                     catch (Exception e)
                     {
-                        return LuaAPI.luaL_error(L, "c# exception:" + e.Message + ",stack:" + e.StackTrace);
+                        return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e, ",stack:"));
                     }
                 }
 
@@ -600,7 +607,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in ArrayNewIndexer:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in ArrayNewIndexer:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -620,7 +627,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in ArrayLength:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in ArrayLength:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -648,7 +655,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in pairs: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in pairs: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -700,7 +707,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in pairs: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in pairs: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 #endif
@@ -725,7 +732,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in MetaFuncIndex:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in MetaFuncIndex:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -735,6 +742,10 @@ namespace XLua
         // Mono does that; IL2CPP does not promise it (undefined behaviour), but it worked in every
         // Android IL2CPP player tested, and the smoke player's XLUA_SMOKE_PANIC mode checks it
         // (owner decision 2026-10-28, docs/research/crash-inventory.md, item 9).
+        // One delegate for every LuaEnv, kept for the life of the process: Lua
+        // holds its native entry for as long as a state lives.
+        internal static readonly LuaCSFunction PanicFunction = Panic;
+
         [MonoPInvokeCallback(typeof(LuaCSFunction))]
         internal static int Panic(RealStatePtr L)
         {
@@ -775,7 +786,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in print:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in print:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 #endif
@@ -816,7 +827,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in LoadBuiltinLib:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in LoadBuiltinLib:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -851,7 +862,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in LoadFromResource:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in LoadFromResource:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -889,7 +900,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in LoadFromStreamingAssetsPath:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in LoadFromStreamingAssetsPath:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 #endif
@@ -936,7 +947,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in LoadFromCustomLoaders:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in LoadFromCustomLoaders:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -970,7 +981,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in LoadFromEmbedded:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in LoadFromEmbedded:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 #endif
@@ -1010,7 +1021,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.load_assembly:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.load_assembly:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
 #endif
         }
@@ -1043,7 +1054,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.import_type:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.import_type:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1084,7 +1095,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.import_type:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.import_type:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1108,7 +1119,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.typename:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.typename:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1150,7 +1161,7 @@ namespace XLua
             }
             catch (System.Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.cast:" + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.cast:" + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1249,7 +1260,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.access: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.access: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1274,7 +1285,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.private_accessible: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.private_accessible: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1389,7 +1400,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.metatable_operation: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.metatable_operation: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1409,7 +1420,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in delegate constructor: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in delegate constructor: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1437,7 +1448,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in ToFunction: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in ToFunction: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1467,7 +1478,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in GenericMethodWraper: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in GenericMethodWraper: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
 
@@ -1545,7 +1556,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in xlua.get_generic_method: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in xlua.get_generic_method: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
             return 1;
         }
@@ -1561,7 +1572,7 @@ namespace XLua
             }
             catch (Exception e)
             {
-                return LuaAPI.luaL_error(L, "c# exception in ReleaseCsObject: " + e);
+                return LuaAPI.luaL_error(L, "c# exception in ReleaseCsObject: " + XLua.Binding.BindingApi.ExceptionText(e));
             }
         }
     }

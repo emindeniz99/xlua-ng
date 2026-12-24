@@ -851,6 +851,29 @@ message names the fix. It runs one process per library, with a timeout
 is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
 before any C# code can report it.
 
+### Bridge regressions in their own processes
+
+```sh
+python3 Test/Native/bridge_regression.py --plugin /absolute/path/libxlua.so --output /absolute/path/output --runtime both
+```
+
+Each file of `Test/Native/BridgeRegression` (except `Program.cs`) is one case
+that the managed suite cannot hold, because its bug ended the process, damaged
+the Lua stack or needs a `LuaEnv` of its own. The script compiles xLua and the
+cases into one program and runs each case alone, on Mono and, with
+`--runtime dotnet` or `both`, on .NET. `--define FORCE_REFLECTION` runs them
+without emitted wrappers. A timeout (`--timeout`, 300 s) kills the process
+group and fails the case. It needs Mono with `mcs`, and for .NET the .NET SDK.
+
+| Case | What it keeps fixed |
+|---|---|
+| `NullChunk` | `DoString(null)` and `LoadString(null)` throw `ArgumentNullException` and leave no value on the Lua stack |
+| `DisposableInterfaceBridge` | an emitted interface bridge for `IDisposable` and `IEnumerator<T>` loads on CoreCLR, and `Dispose` reaches the Lua table |
+| `ResurrectedUserdata` | a userdata that a Lua `__gc` handler kept is an error to use, not another object |
+| `ExceptionTextThrows` | an exception whose `Message` throws becomes a Lua error in nine kinds of member |
+| `TableKeysEnumerators` | `LuaTable.GetKeys` advanced in turn, from Lua, with other calls in between, and left unfinished |
+| `OverrideKeepsBaseOverloads` | a class that overrides or adds one overload keeps the inherited ones (classes, a struct, a generic base, static methods) |
+
 ### The core preset
 
 A library built with `XLUA_PRESET=core` (LuaScript's sandbox without the

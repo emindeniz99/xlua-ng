@@ -230,6 +230,12 @@ Lua functions implement method patches, including property accessors and event s
 
 Pass the method name as `method_name`. All overloads of that name are forwarded to the same Lua function.
 
+The patch is a Lua function; `nil` or `false` removes it. Any other value (a string, a table) is an error: `xlua.hotfix: the patch of F must be a function, or nil or false to remove it, got a string`. A method name the type has no hotfix for is an error too: `xlua.access, no field __Hotfix0_F` for a type in field mode, and `xlua.hotfix: T has no hotfix for a method named F (hotfix_id_map)` for an IntKey type after `auto_id_map()`. Before xlua-ng the two IntKey cases and the wrong value did nothing, and the wrong value removed the patch that was there.
+
+An explicit implementation of a generic interface (`int IGen<int>.G(int x)`) cannot be patched: the injector skips every method whose name has a `<`, which also keeps it away from compiler-generated methods. An explicit implementation of a non-generic interface is patched under its full name, `'IPlain.P'`.
+
+A `params` method called with a null array (`Sum(null)`) gives the Lua function no arguments for it, in every mode.
+
 For example:
 
 ```csharp
@@ -265,7 +271,12 @@ Generic methods follow the same patching rules as ordinary methods.
 
 Use `".ctor"` as the method name.
 
-A constructor patch runs after the original constructor logic; it does not replace that logic.
+A constructor patch runs after the original constructor logic; it does not replace that logic. It runs before every return of the constructor, also one in a `switch` or a loop.
+
+Two limits, both as upstream:
+
+* The patch must return a value for every `out` and `ref` parameter of the constructor, in their order. The bridge writes the Lua results into them after the constructor has set them, and a missing result is `nil`: the argument becomes `0`, `false` or `null`. A patch `function(self) end` on `public T(out int o) { o = 7; }` leaves `o == 0`.
+* `xlua.hotfix(T, '.ctor', f)` patches every constructor overload of `T`. A constructor that calls another one (`public T() : this(1) { }`) runs `f` twice for one `new T()`: once at the end of each.
 
 ### Properties
 
@@ -289,7 +300,7 @@ Enable private access with `xlua.private_accessible` when required (upstream ver
 
 Use `"Finalize"` as the method name; the Lua function receives `self`.
 
-The Lua patch runs before the original finalizer logic, which then continues.
+The Lua patch replaces the finalizer: the C# body of `~T()` does not run, and neither do the finalizers of its base classes, which that body calls at its end. A patch that must keep them has to do their work itself. (Earlier versions of this guide said that the original logic continues after the patch. It does not, in upstream either: the injector looks for a `Finalize` method marked as a special name, and C# compilers do not mark it.)
 
 ### Generic types
 

@@ -299,7 +299,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -321,7 +321,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -346,7 +346,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -378,7 +378,7 @@ namespace XLua
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				};
 			}
@@ -516,11 +516,11 @@ namespace XLua
 					// As generated code reports a C# exception.
 					catch (TargetInvocationException e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				}
 
@@ -572,11 +572,11 @@ namespace XLua
 					}
 					catch (TargetInvocationException e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
 					}
 					catch (Exception e)
 					{
-						return LuaAPI.luaL_error(L, "c# exception:" + e);
+						return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 					}
 				}
 
@@ -1039,6 +1039,27 @@ namespace XLua
 					}
 				}
 
+				// The inherited overloads of the names declared here (InheritedOverloads),
+				// after the declared ones: with equal matches the derived class wins, as in C#.
+				HashSet<string> method_names = new HashSet<string>(StringComparer.Ordinal);
+				for (int i = 0; i < pending_order.Count; i++)
+				{
+					if (!((MethodBase)pending_methods[pending_order[i]][0]).IsSpecialName)
+					{
+						method_names.Add(pending_order[i].Name);
+					}
+				}
+				List<MethodInfo> inherited = InheritedOverloads(type, method_names);
+				for (int i = 0; inherited != null && i < inherited.Count; i++)
+				{
+					List<MemberInfo> overloads;
+					if (pending_methods.TryGetValue(new MethodKey { Name = inherited[i].Name, IsStatic = inherited[i].IsStatic }, out overloads)
+						&& !HasUnsupportedType(inherited[i]) && !isListedMethod(inherited[i], obsoleteOut))
+					{
+						overloads.Add(inherited[i]);
+					}
+				}
+
 				if (extend_methods != null)
 				{
 					foreach (var extend_method in extend_methods)
@@ -1476,7 +1497,7 @@ namespace XLua
 			}
 			catch (Exception e)
 			{
-				return LuaAPI.luaL_error(L, "c# exception in LazyReflectionCall:" + e);
+				return LuaAPI.luaL_error(L, "c# exception in LazyReflectionCall:" + XLua.Binding.BindingApi.ExceptionText(e));
 			}
 		}
 
@@ -1817,7 +1838,7 @@ namespace XLua
 				}
 				catch (Exception e)
 				{
-					return LuaAPI.luaL_error(LL, "c# exception:" + e);
+					return LuaAPI.luaL_error(LL, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 				}
 			});
 			LuaAPI.lua_rawset(L, -3);
@@ -1832,7 +1853,7 @@ namespace XLua
 				}
 				catch (Exception e)
 				{
-					return LuaAPI.luaL_error(LL, "c# exception:" + e);
+					return LuaAPI.luaL_error(LL, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
 				}
 			});
 			LuaAPI.lua_rawset(L, -3);
@@ -2652,6 +2673,58 @@ namespace XLua
 			{
 				throw new LuaException("Lua stack overflow: no room for " + extra + " more values");
 			}
+		}
+
+		static string overloadKey(MethodBase method)
+		{
+			var text = new System.Text.StringBuilder(method.Name);
+			text.Append('`').Append(method.IsGenericMethodDefinition ? method.GetGenericArguments().Length : 0);
+			foreach (var parameter in method.GetParameters())
+			{
+				text.Append(',').Append(parameter.ParameterType);
+			}
+			return text.ToString();
+		}
+
+		// The public methods that the base classes of `type` add to the overloads
+		// of the names in `names`, nearest base first. A type's method table
+		// holds what the type declares, and a name found there is not looked up
+		// in the base class. C# sees more: an override is no new member of the
+		// derived class, and an inherited overload stays callable next to the
+		// declared ones. Without these, a class that overrides G(bytes, int, int)
+		// lost the inherited G(bytes), and Encoding.UTF8:GetString(bytes) ran
+		// the three-argument override with zeros (it returned "").
+		// Left out: a method that `type` or a nearer base redeclares with the same
+		// parameters (override or `new`), and property and event accessors and
+		// operators, which are not bound by overload.
+		internal static List<MethodInfo> InheritedOverloads(Type type, ICollection<string> names)
+		{
+			List<MethodInfo> found = null;
+			if (names.Count == 0 || type.IsInterface || type.BaseType == null)
+			{
+				return found;
+			}
+			const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Static;
+			HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var method in type.GetMethods(declared | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (names.Contains(method.Name))
+				{
+					taken.Add(overloadKey(method));
+				}
+			}
+			for (Type parent = type.BaseType; parent != null; parent = parent.BaseType)
+			{
+				foreach (var method in parent.GetMethods(declared | BindingFlags.Public))
+				{
+					if (!method.IsSpecialName && names.Contains(method.Name) && taken.Add(overloadKey(method)))
+					{
+						if (found == null) found = new List<MethodInfo>();
+						found.Add(method);
+					}
+				}
+			}
+			return found;
 		}
 
 		internal static bool HasUnsupportedType(MethodBase method)

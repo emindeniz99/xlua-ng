@@ -234,8 +234,18 @@ local function auto_id_map()
             local assembly = map_info_of_type['<assembly>']
             for k, v in pairs(tbl) do
                 local map_info_of_methods = map_info_of_type[k]
-                local f = type(v) == 'function' and v or nil
-                for _, id in ipairs(map_info_of_methods or {}) do
+                -- As xlua.hotfix without the map: a patch is a function, nil or
+                -- false, and a name the type has no hotfix for is an error.
+                if v and type(v) ~= 'function' then
+                    error('xlua.hotfix: the patch of ' .. tostring(k) .. ' must be a function, or nil or false to remove it, got a '
+                        .. type(v), 2)
+                end
+                if type(map_info_of_methods) ~= 'table' then
+                    error('xlua.hotfix: ' .. xlua.typename(cs) .. ' has no hotfix for a method named ' .. tostring(k)
+                        .. ' (hotfix_id_map)', 2)
+                end
+                local f = v or nil
+                for _, id in ipairs(map_info_of_methods) do
                     if assembly then
                         CS.XLua.HotfixDelegateBridge.SetSlot(assembly, id, f)
                     else
