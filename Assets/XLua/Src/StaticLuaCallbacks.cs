@@ -169,6 +169,12 @@ namespace XLua
             }
             catch (Exception e)
             {
+                // This catch serves every wrapper. A NullReferenceException that a method's
+                // wrapper ("_m_<name>") threw itself comes from its object.
+                if (e is NullReferenceException && e.StackTrace != null && e.StackTrace.Split('\n')[0].Contains("._m_"))
+                {
+                    return Binding.BindingApi.InstanceException(L, e);
+                }
                 return LuaAPI.luaL_error(L, "c# exception:" + e);
             }
         }
@@ -1064,7 +1070,8 @@ namespace XLua
                         typeArguments[i - 2] = getType(L, translator, i);
                         if (typeArguments[i - 2] == null)
                         {
-                            return LuaAPI.luaL_error(L, "param need a type");
+                            return LuaAPI.luaL_error(L, "param need a type: type argument #" + (i - 1) + " of " + className
+                                + " is no C# type (check its namespace and spelling)");
                         }
                     }
                     Type genericInc = genericDef.MakeGenericType(typeArguments);
@@ -1234,7 +1241,10 @@ namespace XLua
                         return 1;
                     }
                 }
-                return LuaAPI.luaL_error(L, "xlua.access, no field " + fieldName);
+                // xlua.hotfix sets __Hotfix<n>_<method>, which the injector adds.
+                return LuaAPI.luaL_error(L, "xlua.access, no field " + fieldName + (fieldName != null && fieldName.Contains("__Hotfix")
+                    ? " in " + type + ": the method does not exist, or it was not injected (HOTFIX_ENABLE, [Hotfix] on the type, and"
+                    + " the injection step of the build)" : ""));
             }
             catch (Exception e)
             {

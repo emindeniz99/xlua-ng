@@ -420,6 +420,13 @@
      ]
     },
     {
+     "name": "BeginnerErrors",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::BeginnerErrors()"
+     ]
+    },
+    {
      "name": "FailedCastKeepsStack",
      "static": true,
      "overloads": [

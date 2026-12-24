@@ -533,7 +533,8 @@ namespace XLua
 
             if (!gen_interfaces.Contains(to_be_impl))
             {
-                throw new InvalidCastException("This type must add to CSharpCallLua: " + to_be_impl.GetFriendlyName());
+                throw new InvalidCastException("This type must add to CSharpCallLua: " + to_be_impl.GetFriendlyName()
+                    + Utils.NoBridgeHint(to_be_impl));
             }
 
             lock (emitLock)
@@ -1266,6 +1267,9 @@ namespace XLua
         private static readonly MethodInfo BindingApi_NumberScore = typeof(XLua.Binding.BindingApi).GetMethod("NumberScore");
         private static readonly MethodInfo BindingApi_FastGetCSObj = typeof(XLua.Binding.BindingApi).GetMethod("FastGetCSObj");
         private static readonly MethodInfo BindingApi_InvalidOperatorArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidOperatorArguments");
+        private static readonly MethodInfo BindingApi_InvalidArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidArguments");
+        private static readonly MethodInfo BindingApi_InstanceException = typeof(XLua.Binding.BindingApi).GetMethod("InstanceException");
+        private static readonly MethodInfo BindingApi_HandlerExpected = typeof(XLua.Binding.BindingApi).GetMethod("HandlerExpected");
         private static readonly MethodInfo BindingApi_NumberCheck = typeof(XLua.Binding.BindingApi).GetMethod("NumberCheck");
         private static readonly MethodInfo BindingApi_CheckedArgScore = typeof(XLua.Binding.BindingApi).GetMethod("CheckedArgScore",
             new Type[] { typeof(ObjectTranslator), typeof(RealStatePtr), typeof(int), typeof(Type), typeof(int).MakeByRefType() });
@@ -1318,15 +1322,24 @@ namespace XLua
             il.Emit(OpCodes.Call, Utils_RegisterFunc);
         }
 
-        void emitCatchBlock(ILGenerator il, LocalBuilder ex, LocalBuilder wrapRet, Label retPoint, Label exceptionBlock)
+        // instance: the wrapper of an instance method (BindingApi.InstanceException).
+        void emitCatchBlock(ILGenerator il, LocalBuilder ex, LocalBuilder wrapRet, Label retPoint, Label exceptionBlock, bool instance = false)
         {
             il.BeginCatchBlock(typeof(Exception));
             il.Emit(OpCodes.Stloc, ex);
             il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldstr, "c# exception:");
-            il.Emit(OpCodes.Ldloc, ex);
-            il.Emit(OpCodes.Call, String_Concat);
-            il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+            if (instance)
+            {
+                il.Emit(OpCodes.Ldloc, ex);
+                il.Emit(OpCodes.Call, BindingApi_InstanceException);
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldstr, "c# exception:");
+                il.Emit(OpCodes.Ldloc, ex);
+                il.Emit(OpCodes.Call, String_Concat);
+                il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+            }
             il.Emit(OpCodes.Stloc, wrapRet);
             il.Emit(OpCodes.Leave, retPoint);
             il.Emit(OpCodes.Leave, exceptionBlock);
@@ -1833,7 +1846,9 @@ namespace XLua
             il.Emit(OpCodes.Ldarg_0);
             // The text of generated code.
             il.Emit(OpCodes.Ldstr, string.Format("#{0} need {1}!", isStatic ? 2 : 3, ev.EventHandlerType));
-            il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+            il.Emit(OpCodes.Ldstr, ev.Name);
+            il.Emit(isStatic ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Call, BindingApi_HandlerExpected);
             il.Emit(OpCodes.Stloc, wrapRet);
             il.Emit(OpCodes.Leave, retPoint);
             il.MarkLabel(ifBlock);
@@ -2509,7 +2524,12 @@ namespace XLua
             }
 
             il.Emit(OpCodes.Leave, exceptionBlock);
-            emitCatchBlock(il, ex, wrapRet, retPoint, exceptionBlock);
+            // An extension method has its object as argument 1 too.
+            int call = methodsToCall.Count == 0 || methodsToCall[0].IsConstructor ? Binding.BindingApi.ConstructorCall
+                : methodsToCall[0].IsStatic && !(methodsToCall[0].DeclaringType != declaringType
+                    && methodsToCall[0].IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), false))
+                ? Binding.BindingApi.StaticCall : Binding.BindingApi.InstanceCall;
+            emitCatchBlock(il, ex, wrapRet, retPoint, exceptionBlock, call == Binding.BindingApi.InstanceCall);
 
             if (needCheckParameterType)
             {
@@ -2546,7 +2566,8 @@ namespace XLua
                         }
                     }
                     il.Emit(OpCodes.Ldstr, "invalid arguments to " + methodDesciption + "!");
-                    il.Emit(OpCodes.Call, LuaAPI_luaL_error);
+                    il.Emit(OpCodes.Ldc_I4, call);
+                    il.Emit(OpCodes.Call, BindingApi_InvalidArguments);
                     il.Emit(OpCodes.Ret);
                 }
             }
