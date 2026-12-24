@@ -2261,7 +2261,7 @@ number, word = 5, "a string"
     lib.lua_settop(state, 1)
     for i in range(60000):
         key, length = wide("a key made by C# %d" % i)
-        lib.xlua_ref_getfield(state, refs["plain"], key, length, 0, 1 + i % 3, C.byref(value), C.byref(valid))
+        lib.xlua_ref_getfield(state, refs["plain"], key, length, 0, (-1, 1, 2, 3)[i % 4], C.byref(value), C.byref(valid))  # each with a collection due, too
     push_results(state, "return collectgarbage('count')", 1)
     grown = lib.lua_tonumber(state, -1) - start
     assert grown < 1500, "%d KB of keys were not collected" % grown  # 60,000 of them are 3 to 4 MB

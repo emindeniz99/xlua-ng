@@ -786,19 +786,6 @@ namespace XLua.LuaDLL
             return null;
         }
 
-        // A field by its name, or with path 1 by a path "a.b.c", in the table of the
-        // registry reference, when no metamethod can run and the text is ASCII with names
-        // of at most 40 characters; otherwise -2 and 0, with nothing done, and the
-        // functions below do it (build/xlua.c). conv: 1 to 3 as ScalarRead, -1 the type
-        // only, 0 pushes the value with the stack top before it in value. Returns the type.
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern unsafe int xlua_ref_getfield(IntPtr L, int reference, char* key, int len, int path, int conv, out long value, out int valid);
-
-        // Writes a number (conv 1 an integer, 2 the bits of a double) or a boolean (3)
-        // over a value that is not nil. Returns 1 when it did.
-        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern unsafe int xlua_ref_setfield(IntPtr L, int reference, char* key, int len, int path, int conv, long value);
-
         [DllImport(LUADLL, EntryPoint = "xlua_getref_getfield", CallingConvention = CallingConvention.Cdecl)]
         internal static extern unsafe int xlua_getref_getfield_utf8(IntPtr L, int reference, byte* key, int len, out int top);
 
@@ -847,6 +834,19 @@ namespace XLua.LuaDLL
             }
         }
 #endif
+
+        // A field by its name, or with path 1 by a path "a.b.c", in the table of the
+        // registry reference, when no metamethod can run and the text is ASCII with names
+        // of at most 40 characters; otherwise -2 and 0, with nothing done, and the
+        // xlua_getref functions do it (build/xlua.c). conv: 1 to 3 as ScalarRead, -1 the type
+        // only, 0 pushes the value with the stack top before it in value. Returns the type.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern unsafe int xlua_ref_getfield(IntPtr L, int reference, char* key, int len, int path, int conv, out long value, out int valid);
+
+        // Writes a number (conv 1 an integer, 2 the bits of a double) or a boolean (3)
+        // over a value that is not nil. Returns 1 when it did.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern unsafe int xlua_ref_setfield(IntPtr L, int reference, char* key, int len, int path, int conv, long value);
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern void xlua_pushlstring(IntPtr L, byte[] str, int size);
