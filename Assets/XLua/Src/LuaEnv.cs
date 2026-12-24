@@ -456,6 +456,15 @@ namespace XLua
             RemoveFields("package", null, "loadlib");
             RemoveFields("package", "loaded", "io");
             RemoveFields("package", "preload", "socket", "socket.core", "mime", "mime.core");
+            // The io library's default files (liolib.c), which debug.getregistry() shows. The
+            // metatable of files, "FILE*", stays: stdin, stdout and stderr need it for their
+            // __gc, and without a file it opens none.
+            foreach (string name in new[] { "_IO_input", "_IO_output" })
+            {
+                LuaAPI.xlua_pushasciistring(rawL, name);
+                LuaAPI.lua_pushnil(rawL);
+                LuaAPI.lua_rawset(rawL, LuaIndexes.LUA_REGISTRYINDEX);
+            }
             // The searchers are preload, Lua, C and C root (loadlib.c).
             int top = LuaAPI.lua_gettop(rawL);
             foreach (string name in new[] { "searchers", "loaders" }) // LuaJIT: loaders, or both names for one table
@@ -811,6 +820,19 @@ namespace XLua
         }
 
         private static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
+
+        /// <summary>
+        /// Registers the generated bindings of an assembly loaded while the game
+        /// runs, such as a hot-update assembly. xLua finds them by itself from
+        /// <see cref="AppDomain.AssemblyLoad"/>; call this after loading the
+        /// assembly on a runtime that does not raise that event. Calling it twice
+        /// does no harm.
+        /// </summary>
+        public static void RegisterAssembly(System.Reflection.Assembly assembly)
+        {
+            if (assembly == null) throw new ArgumentNullException("assembly");
+            Binding.BindingRegistry.RegisterAssembly(assembly);
+        }
 
         public static void AddIniter(Action<LuaEnv, ObjectTranslator> initer)
         {
@@ -1390,7 +1412,12 @@ namespace XLua
             CS = CS or {}
             setmetatable(CS, metatable)
 
-            typeof = function(t) return t.UnderlyingSystemType end
+            typeof = function(t)
+                if t == nil then
+                    error('typeof needs a C# type, such as typeof(CS.UnityEngine.GameObject), and got nil: a type is reached through CS', 2)
+                end
+                return t.UnderlyingSystemType
+            end
             cast = xlua.cast
             if not setfenv or not getfenv then
                 -- Captured now: LuaOptions.Libraries may reduce debug afterwards.

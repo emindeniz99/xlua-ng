@@ -503,7 +503,7 @@ LUA_API int xlua_to_values(lua_State *L, int convs, int *self, int64_t *a, int64
 	int64_t *values[3];
 	int first = 1;
 	int valid = 0;
-	int i;
+	int i, kind;
 	values[0] = a;
 	values[1] = b;
 	values[2] = c;
@@ -513,8 +513,8 @@ LUA_API int xlua_to_values(lua_State *L, int convs, int *self, int64_t *a, int64
 		*self = (convs & 15) == 1 ? xlua_tocsobj_fast(L, 1) : xlua_tocsobj_safe(L, 1);
 		first = 2;
 	}
-	for (i = 0, convs >>= 4; convs != 0; i++, convs >>= 4) {
-		valid |= read_value(L, first + i, convs & 15, values[i]) << i;
+	for (i = 0; i < 3 && (kind = (convs >> (4 * i + 4)) & 15) != 0; i++) {
+		valid |= read_value(L, first + i, kind, values[i]) << i;
 	}
 	return valid;
 }
@@ -1153,6 +1153,27 @@ LUA_API int gen_obj_indexer(lua_State *L) {
 	return 0;
 }
 
+// The error of obj_newindexer. The one that raises is that of the last base type,
+// called from C, so luaL_error would find no line: take that of the first Lua function.
+static int no_such_field(lua_State *L) {
+	const char *type = NULL;
+	lua_Debug ar;
+	int level;
+	lua_pushliteral(L, "");
+	for (level = 1; *lua_tostring(L, -1) == '\0' && lua_getstack(L, level, &ar); level++) {
+		lua_pop(L, 1);
+		luaL_where(L, level);
+	}
+	if (luaL_getmetafield(L, 1, "__name")) type = lua_tostring(L, -1); // the class; LuaJIT has none
+	if (type != NULL) {
+		lua_pushfstring(L, "%scannot set %s, no such field: %s has no public field or settable property of this name (upper and lower case count)",
+			lua_tostring(L, -2), lua_tostring(L, 2), type);
+	} else {
+		lua_pushfstring(L, "%scannot set %s, no such field", lua_tostring(L, -1), lua_tostring(L, 2));
+	}
+	return lua_error(L);
+}
+
 //upvalue --- [1]:setters, [2]:csnewindexer, [3]:base, [4]:newindexfuncs, [5]:arrayindexer, [6]:basenewindex
 //param   --- [1]: obj, [2]: key, [3]: value
 LUA_API int obj_newindexer(lua_State *L) {
@@ -1200,7 +1221,7 @@ LUA_API int obj_newindexer(lua_State *L) {
 		lua_call(L, 3, 0);
 		return 0;
 	} else {
-		return luaL_error(L, "cannot set %s, no such field", lua_tostring(L, 2));
+		return no_such_field(L);
 	}
 }
 
@@ -1341,15 +1362,14 @@ LUA_API int xlua_call_values(lua_State *L, int error_func_ref, int func_ref, int
 		int64_t a, int64_t b, int64_t c, int64_t *value, int *valid) {
 	int64_t args[3];
 	int err_func = pcall_prepare(L, error_func_ref, func_ref);
-	int n = 0;
-	int kinds;
+	int n, kind;
 	args[0] = a;
 	args[1] = b;
 	args[2] = c;
-	for (kinds = convs >> 4; kinds != 0; kinds >>= 4, n++) {
-		if ((kinds & 15) == 1) {
+	for (n = 0; n < 3 && (kind = (convs >> (4 * n + 4)) & 15) != 0; n++) {
+		if (kind == 1) {
 			lua_pushinteger(L, (lua_Integer)args[n]);
-		} else if ((kinds & 15) == 2) {
+		} else if (kind == 2) {
 			double d;
 			memcpy(&d, &args[n], sizeof d);
 			lua_pushnumber(L, d);

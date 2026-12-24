@@ -59,6 +59,9 @@ parser.add_argument("--core", action="store_true",
                     help="a core-only project (docs/design/core-luascript.md): with --package, whose plugins must be "
                          "core libraries (XLUA_PRESET=core), and CoreSmoke.cs instead of XluaSmoke.cs; build with "
                          "XLUA_SMOKE_DEFINES=XLUA_CORE_ONLY and run SmokeBuild.ApplyDefines in a launch before the build")
+parser.add_argument("--phone", action="store_true",
+                    help="the phone test app (Test/MobileSmoke/Phone) instead of XluaSmoke.cs and SgSmoke.cs; needs "
+                         "--source-gen. phone.py calls this (PHONE.md)")
 parser.add_argument("--streaming-assets", action="store_true",
                     help="write Lua modules below Assets/StreamingAssets/xlua_sa (20 of about 2 KB, and the nested "
                          "a/b/c.lua) and add StreamingAssetsSmoke.cs with XLUA_SMOKE_STREAMING_ASSETS: the player "
@@ -97,6 +100,8 @@ asmdef = not args.package and not args.no_asmdef
 if args.core and (not args.package or args.source_gen or args.webgl):
     parser.error("--core needs --package and takes no --source-gen or --webgl "
                  "(in the Assets layout XLUA_CORE_ONLY leaves nothing out)")
+if args.phone and (not args.source_gen or args.core or args.no_smoke or args.streaming_assets):
+    parser.error("--phone needs --source-gen and takes no --core, --no-smoke or --streaming-assets")
 if args.package_tarball and (plugins or variants):
     parser.error("--package-tarball brings its plugins; it takes no plugin options")
 if not plugins and not args.webgl and not args.package_tarball:
@@ -111,6 +116,8 @@ for name in ["Assets/Editor", "Assets/XLua", "Packages", "ProjectSettings"]:
 # AndroidJNI: xLua's StreamingAssetsLoader on Android (since 2026-10-29; WWW before, which older
 # trees still need).
 dependencies = {"com.unity.modules.unitywebrequestwww": "1.0.0", "com.unity.modules.androidjni": "1.0.0"}
+if args.phone:
+    dependencies["com.unity.modules.imgui"] = "1.0.0"   # PhoneTest.OnGUI
 if args.package_tarball:
     local = output / "LocalPackages"
     local.mkdir(parents=True)
@@ -145,7 +152,7 @@ elif args.package:
 (output / "Assets/csc.rsp").write_text("-unsafe\n" +
     ("-define:XLUA_SMOKE_LUA53\n" if args.lua_version == "5.3" else
      "-define:XLUA_SMOKE_LUA55\n" if args.lua_version == "5.5" else "") +
-    ("-define:XLUA_SMOKE_SOURCE_GEN\n" if args.source_gen else "") +
+    ("-define:XLUA_SMOKE_PHONE\n" if args.phone else "-define:XLUA_SMOKE_SOURCE_GEN\n" if args.source_gen else "") +
     ("-define:XLUA_SMOKE_MINIMAL_PLUGIN\n" if any("/minimal" in relative for relative, _ in variants) else "") +
     ("-define:XLUA_SMOKE_STREAMING_ASSETS\n" if args.streaming_assets and not args.no_smoke else ""))
 # The asmdef layout: xLua in Assets/XLua/Src and Core, as in the repository; the
@@ -183,7 +190,7 @@ if asmdef:
 if args.source_gen and not args.package:
     subprocess.run([sys.executable, str(repo / "Tools/build_source_generator.py"), "--output", str(args.source_gen.resolve()),
                     "--install", str(xlua_dir / "Analyzers")], check=True)
-if args.source_gen and not args.no_smoke:
+if args.source_gen and not args.no_smoke and not args.phone:
     shutil.copy2(Path(__file__).with_name("SgSmoke.cs"), output / "Assets/SgSmoke.cs")
 for relative, source in ([] if args.package else plugins):
     dest = output / "Assets/Plugins" / relative
@@ -232,7 +239,14 @@ if args.streaming_assets and not args.no_smoke:
         (streaming / ("m%02d.lua" % i)).write_text("local M = {id = %d}\n%sreturn M\n" % (i, body))
     (streaming / "a/b/c.lua").write_text("return 'nested a.b.c'\n")
     shutil.copy2(Path(__file__).with_name("StreamingAssetsSmoke.cs"), output / "Assets/StreamingAssetsSmoke.cs")
-if not args.no_smoke:
+if args.phone:
+    for source in Path(__file__).with_name("Phone").glob("*.cs"):
+        shutil.copy2(source, output / "Assets" / source.name)
+    if args.ios_plugin:
+        (output / "Assets/Plugins/iOS").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(Path(__file__).with_name("Phone") / "PhoneThermal.mm", output / "Assets/Plugins/iOS/PhoneThermal.mm")
+elif not args.no_smoke:
     shutil.copy2(Path(__file__).with_name("CoreSmoke.cs" if args.core else "XluaSmoke.cs"), output / "Assets/XluaSmoke.cs")
+if not args.no_smoke:
     shutil.copy2(Path(__file__).with_name("SmokeBuild.cs"), output / "Assets/Editor/SmokeBuild.cs")
 print(output)

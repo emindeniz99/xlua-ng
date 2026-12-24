@@ -54,3 +54,19 @@ marks in every managed run.
 reaches another way (the type of a field, the elements of a list, a delegate's
 result), and the game's own types that only Lua names. The guides tell users
 to mark them ([FAQ](../../Assets/XLua/Doc/Faq_EN.md)).
+
+## Running at High
+
+With 6000.0.85f1, Lua 5.5.1, Linux x64, `batch/2026-12-24-b` at `44661ad`. [C]
+
+- `Il2cppLinux/Stripped.cs`, a game that marks nothing: all 15 checks pass. On
+  `b8d1fe8`, before the fix, all 15 fail. The method with two `in` parameters
+  gave 3 results instead of 1.
+- The general suite, its own types kept: 572 of 572 in both luaunit modes. It
+  has the `in` parameters in generated and in reflection wrappers, and the new
+  paths for strings, structs and results of `perf/call-steps`.
+
+## Not checked
+
+The engine, players, the editor's own steps, phones, Windows, macOS, WebGL,
+2022.3, 2021.3 beyond compiling and stripping, hotfix, Unity 7. [U]

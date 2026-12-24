@@ -1335,6 +1335,27 @@ the generator ended in the first `LuaEnv`. It needs the .NET SDK and runs on
 .NET only; `build_source_generator.py --test` covers the same rules with C# 9
 and the compiler of Unity 2021.3.
 
+## The phone test, without a phone
+
+[MobileSmoke/PHONE.md](MobileSmoke/PHONE.md) is the test on an iPhone and an
+Android phone. `Test/Native/phone_check.py` checks what can be checked without
+one:
+
+```sh
+python3 Test/Native/phone_check.py --plugin BUILD/libxlua.so --output DIR
+```
+
+It compiles the app of `Test/MobileSmoke/Phone` with xLua as Unity does, on a
+stub of UnityEngine, and runs it on .NET: every check passes, the screen, the
+file and the copied text agree, and a check that ended the last run counts as
+failed and is left out. The plugin needs LuaScript (`-DXLUA_LUASCRIPT=ON`).
+`--mono mono` also runs it on Mono, and `--unity-engine DIR` compiles it against
+real `UnityEngine*.dll` with the defines of iOS and Android players; both need
+`--netstandard DIR`. Then `Test/MobileSmoke/test_phone.py` runs `phone.py`
+against stand-ins for Unity, Xcode, `devicectl` and `adb`: both builds, a crash,
+and the message for each thing that can be missing. IL2CPP, stripping and the
+real programs run only on the Mac with the phones.
+
 ## Lua's official test suites
 
 `Test/Native/lua_tests.py` runs the test suites from <https://www.lua.org/tests/>

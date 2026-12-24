@@ -183,6 +183,10 @@ options of the native build. A preset sets many of them at once.
   The [bridge checks](Security.md#bridge-checks-in-debug-builds) run in the
   Editor and Development Builds with every preset.
 
+**minimal is no sandbox.** Without `io` a script can still read files through
+`package.path` and `require`, and `load` accepts binary chunks, which can crash
+the process. Run scripts you do not trust in [`LuaScript`](LuaScript.md).
+
 **minimal uses the minimized wrappers (GCM, `GEN_CODE_MINIMIZE`) by default:
 a smaller player, each Lua-to-C# call a little slower.** Define `XLUA_NO_GCM`
 next to `XLUA_PRESET_MINIMAL` to keep the plain wrappers and the rest of the

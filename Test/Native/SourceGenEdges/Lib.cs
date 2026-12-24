@@ -8,4 +8,7 @@ namespace Lib
     {
         public int V = 1;
     }
+
+    public interface IThing { int Size { get; } }
+    [LuaCallCSharp] public class Thing : IThing { public int Size { get { return 7; } } }
 }
