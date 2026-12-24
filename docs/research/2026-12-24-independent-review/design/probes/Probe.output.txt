@@ -1,0 +1,135 @@
+=== syntax error
+XLua.LuaException: [string "mychunk"]:1: unexpected symbol near '='
+=== syntax error, default chunk name
+XLua.LuaException: [string "chunk"]:1: unexpected symbol near '='
+=== runtime error in a module, LuaFunction.Call
+XLua.LuaException: Assets/Lua/game/main.lua:3: attempt to index a nil value (field 'x')
+stack traceback:
+	Assets/Lua/game/main.lua:3: in function 'game.main.inner'
+	(...tail calls...)
+=== runtime error in a module, Action delegate
+XLua.LuaException: Assets/Lua/game/main.lua:3: attempt to index a nil value (field 'x')
+stack traceback:
+	Assets/Lua/game/main.lua:3: in function 'game.main.inner'
+	(...tail calls...)
+=== C# exception under Lua
+XLua.LuaException: c# exception:System.InvalidOperationException: boom from C#
+  at PlayerWrap1.Boom7 (System.IntPtr L) [0x00009] in <83c27f763c134d138ecf2a150b5ee9b8>:0 
+stack traceback:
+	[C]: in field 'Boom'
+	[string "boom.lua"]:1: in main chunk
+=== C# exception under Lua, caught by pcall
+pcall:	false	string	c# exception:System.InvalidOperationException: boom from C#
+  at PlayerWrap1.Boom7 (System.IntPtr L) [0x00009] in <83c27f763c134d138ecf2a150b5ee9b8>:0 
+(no exception)
+=== missing static method
+XLua.LuaException: [string "chunk"]:1: attempt to call a nil value (field 'NoSuch')
+stack traceback:
+	[string "chunk"]:1: in main chunk
+=== missing instance method
+XLua.LuaException: [string "chunk"]:1: attempt to call a nil value (method 'NoSuch')
+stack traceback:
+	[string "chunk"]:1: in main chunk
+=== misspelt field write
+XLua.LuaException: cannot set Levle, no such field
+stack traceback:
+	[C]: in ?
+	[C]: in metamethod 'newindex'
+	[string "chunk"]:1: in main chunk
+=== misspelt field read
+Levle reads	nil
+(no exception)
+=== wrong overload / argument types
+(no exception)
+=== wrong argument types, result
+Add("a", {}) returns	0
+(no exception)
+=== too few arguments
+Add() returns	0
+(no exception)
+=== no matching overload
+XLua.LuaException: invalid arguments to Game.Player.Over!
+stack traceback:
+	[C]: in field 'Over'
+	[string "chunk"]:1: in main chunk
+=== number where an object is expected
+Take null
+(no exception)
+=== string where an object is expected
+Take null
+(no exception)
+=== dot instead of colon
+XLua.LuaException: c# exception:System.NullReferenceException: Object reference not set to an instance of an object
+  at PlayerWrap1.SetLevel4 (System.IntPtr L) [0x0002c] in <83c27f763c134d138ecf2a150b5ee9b8>:0 
+stack traceback:
+	[C]: in field 'SetLevel'
+	[string "chunk"]:1: in main chunk
+=== fraction to int
+XLua.LuaException: c# exception:XLua.LuaException: [string "chunk"]:1: bad argument #1 to 'SetLevel' (number has no integer representation)
+  at XLua.LuaDLL.Bridge.xlua_checkint32 (System.IntPtr L, System.Int32 index) [0x0001d] in <6bfef16e1d094b26a5c962e81bda8dab>:0 
+  at PlayerWrap1.SetLevel4 (System.IntPtr L) [0x00009] in <83c27f763c134d138ecf2a150b5ee9b8>:0 
+stack traceback:
+	[C]: in method 'SetLevel'
+	[string "chunk"]:1: in main chunk
+=== CS.Some.Typo
+CS.Some.Typo is	table: 0x55ff5e21eae0
+(no exception)
+=== CS.Game.Playr()
+XLua.LuaException: [string "chunk"]:1: No such type: Game.Playr
+stack traceback:
+	[C]: in function 'error'
+	[string "Init"]:51: in field 'Playr'
+	[string "chunk"]:1: in main chunk
+=== CS.Game.Color.Blue (missing enum value)
+Color.Blue is	nil
+(no exception)
+=== require of a missing module
+XLua.LuaException: [string "chunk"]:1: module 'no.such.module' not found:
+	no field package.preload['no.such.module']
+	
+	no such builtin lib 'no.such.module'
+	
+	no such file 'no.such.module' in CustomLoaders!
+	
+	no embedded module 'no.such.module'
+	no file '/usr/local/share/lua/5.5/no/such/module.lua'
+	no file '/usr/local/share/lua/5.5/no/such/module/init.lua'
+	no file '/usr/local/lib/lua/5.5/no/such/module.lua'
+	no file '/usr/local/lib/lua/5.5/no/such/module/init.lua'
+	no file './no/such/module.lua'
+	no file './no/such/module/init.lua'
+	no file '/usr/local/lib/lua/5.5/no/such/module.so'
+	no file '/usr/local/lib/lua/5.5/loadall.so'
+	no file './no/such/module.so'
+	no file '/usr/local/lib/lua/5.5/no.so'
+	no file '/usr/local/lib/lua/5.5/loadall.so'
+	no file './no.so'
+stack traceback:
+	[C]: in global 'require'
+	[string "chunk"]:1: in main chunk
+=== Global.Get<int> of a missing global
+System.InvalidCastException: can not assign nil to int
+=== Global.Get<int> of a string global
+value: 0
+(no exception)
+=== Global.Get<Action> of a number
+delegate is null
+(no exception)
+=== use from another thread
+System.InvalidOperationException: this LuaEnv belongs to thread 1 but is used from thread 3, and a LuaEnv is not thread-safe. To move it to this thread, call env.SetOwnerThread() here once the other thread is done with it; to share it between threads, define THREAD_SAFE. Do not call Lua from a C# finalizer: it runs on the finalizer thread. The check runs in the Editor, Development builds and XLUA_GENERAL (LuaOptions.CheckThread = false turns it off for one env).
+=== Dispose with a live delegate
+System.InvalidOperationException: try to dispose a LuaEnv with C# callback!
+=== call the delegate after a failed Dispose
+(no exception)
+=== Dispose after dropping the delegate, without GC
+(no exception)
+=== Dispose after GC
+(no exception)
+=== LuaTable.Get after Dispose
+System.ObjectDisposedException: this lua env had disposed!
+Object name: 'LuaEnv'.
+=== DoString after Dispose
+System.ObjectDisposedException: this lua env had disposed!
+Object name: 'LuaEnv'.
+=== second Dispose
+(no exception)
