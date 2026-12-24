@@ -287,6 +287,24 @@ namespace UnityEngine
         public Bounds(Vector3 center, Vector3 size) : this() { this.center = center; }
     }
 
+    public struct Rect
+    {
+        public float x { get; set; }
+        public float y { get; set; }
+        public float width { get; set; }
+        public float height { get; set; }
+        public Rect(float x, float y, float width, float height) : this() { this.x = x; this.y = y; this.width = width; this.height = height; }
+        public float yMax { get { return y + height; } }
+    }
+
+    public struct Vector2Int { public int x { get; set; } public int y { get; set; } }
+    public struct Vector3Int { public int x { get; set; } public int y { get; set; } public int z { get; set; } }
+    public struct RectInt { public int x { get; set; } public int y { get; set; } public int width { get; set; } public int height { get; set; } }
+    public struct BoundsInt { public Vector3Int position { get; set; } public Vector3Int size { get; set; } }
+    public struct Plane { public Vector3 normal { get; set; } public float distance { get; set; } }
+    public struct Color32 { public byte r, g, b, a; }
+    public struct Matrix4x4 { public float m00, m10, m20, m30, m01, m11, m21, m31, m02, m12, m22, m32, m03, m13, m23, m33; }
+
     public class Light : Behaviour
     {
         public float shadowAngle { get; set; }

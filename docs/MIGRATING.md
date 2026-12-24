@@ -52,6 +52,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `[GCOptimize]` structs that cannot be packed field by field and have no reference inside: `RaycastHit`, `DateTime`, `int?` in a field, a `record struct` of numbers, a private or readonly field | Boxed, with warning `XLSG010` (the row above) | Copied as bytes: no garbage in C#, and no object that Lua's collector has to find. No warning. Values and errors are the same | `perf(generator): copy structs without references as bytes` |
 | An assembly with generated bindings that is loaded while the game runs, such as a hot-update assembly | Its bindings were registered only if nothing else had registered any before the first `LuaEnv`. Otherwise its wrappers were ignored without a word: calls went through reflection, `CS.` did not find its types in an env made before, extension methods were nil, and its delegates and interfaces raised `InvalidCastException` | Registered at the next `LuaEnv`, or when an env first uses a type, delegate or interface that is new to it. On a runtime that does not raise `AppDomain.AssemblyLoad`, call `LuaEnv.RegisterAssembly(assembly)` after loading it. What an env has already looked up stays: a type it has used does not get extension methods from the new assembly, and a `CS.` path that was not found stays a namespace. A new `LuaEnv` has both | `fix(runtime): register assemblies loaded after the first LuaEnv` |
 | `pairs` over a C# collection (Lua 5.3 to 5.5) | Ran in Lua and reached the enumerator by reflection: about 2,700 bytes of C# garbage for a `List` of ten numbers | Runs in C# through `IEnumerable`: no garbage for each number, one box for each element of another value type. The keys and values are the same. An exception inside the loop now starts with `c# exception in pairs:`, and the second value that `pairs` returns is xLua's own object, not the enumerator | `perf(runtime): walk collections without reflection` |
+| `Rect`, `Vector2Int`, `Vector3Int`, `RectInt`, `BoundsInt`, `Plane`, `Matrix4x4` and `Color32`, with generated code | A boxed C# object in Lua: garbage in C#, and work for Lua's collector | On xLua's own `[GCOptimize]` list, as `Vector3`: Lua holds a copy. A script reads and sets it as before, and a table such as `{x = 1, y = 2}` now makes one | `feat(runtime): copy more of Unity's value types` |
 | A delegate type with `[LuaCallCSharp]` | The configuration did nothing for a delegate; Lua called it by reflection, which boxes the arguments | Lua calls it through generated code. The results and errors are the same, except that a wrong argument for a delegate with default values names `D.Invoke` | `perf(generator): call delegates without reflection` |
 | `pairs` over a C# array (Lua 5.3 to 5.5) | `bad argument #1 to 'for iterator' (table expected, got userdata)`, while `pairs` over a `List` worked | Gives the index, from 0, and the element, as for a `List`, without garbage of its own. LuaJIT's `pairs` takes tables only: use `arr.Length` | `feat(runtime): iterate C# arrays with pairs` |
 | Error texts: setting a member that the class does not have, `typeof(nil)`, and `require` with a `.lua` extension | `cannot set hp, no such field` without a line; an error inside xLua's own code (`[string "Init"]:60: attempt to index a nil value (local 't')`); a list of places without a reason | The first names the script line and the class after the old text; `typeof` says what it needs, at the line that called it; the list says to leave out the extension | `fix(runtime): say more in three beginner errors` |
@@ -1485,7 +1486,7 @@ Installing and using the package:
   needs this hotfix injector: an older one reads only the first argument and
   skips such an attribute.
 - **xLua's own GCOptimize defaults** (`UnityEngine.Vector2`, `Vector3`,
-  `Vector4`, `Color`, `Quaternion`, `Ray`, `Bounds`, `Ray2D`, and the
+  `Vector4`, `Color`, `Quaternion`, `Ray`, `Bounds`, `Ray2D`, more since 2026-12-24, and the
   properties of `Ray`, `Ray2D` and `Bounds` that `SysGenConfig` lists) are also
   stated as `[assembly: GCOptimize]` and `[assembly: AdditionalProperties]` in
   xLua's assembly, outside `XLUA_GENERAL`, so that the source generator finds
@@ -1504,7 +1505,7 @@ Installing and using the package:
 "Generate Code" (`Tools/build_source_generator.py` builds it, and
 `Tools/make_upm_package.py --source-gen` puts it into the UPM package's
 `Runtime/Analyzers`). It reads the configuration attributes,
-reports diagnostics `XLSG001` to `XLSG015` with file and line, registers
+reports diagnostics `XLSG001` to `XLSG016` with file and line, registers
 each assembly with `XLua.Binding` and its name table, and writes class and
 enum wrappers for the `[LuaCallCSharp]` types (milestone M2), delegate and
 interface bridges for the `[CSharpCallLua]` types (M3), and the GCOptimize
