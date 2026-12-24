@@ -96,7 +96,22 @@ tries to break it: that is what `LuaScript` is for. In every build:
 - a value that is not a full userdata, such as a light userdata (a C#
   `IntPtr`) or a table, is never read as a C# object or struct;
 - the object pool is bounds-checked, so a wrong handle gives the wrong C#
-  object or none, not a native fault in C#.
+  object or none, not a native fault in C#;
+- the code that reads and writes a struct's fields, and calculates with Unity's
+  vectors, without a call into C# touches only the bytes of a struct of that
+  very type, and checks its length each time. Everything else goes to C#,
+  which raises an error. A result gets the metatable of its own type only.
+
+These hold for a script that has `getmetatable`, and for these closures also
+with the `debug` library, as far as random programs can show
+([how it was tested](../../../docs/research/2026-12-24-native-hardening.md)).
+They do not make a `LuaEnv` a sandbox. With `getmetatable` alone, a script that
+holds one C# object can still release it while it is in use (`__gc`), and one
+that writes another number into field 1 of a struct's metatable makes C# take
+the struct for one of another type that fits into it: wrong values, no memory
+error. `XLUA_LOCK_METATABLES` stops both, if the script has neither `debug`
+nor `xlua`. The `debug` library, and
+bytecode, can crash Lua itself.
 
 The checks below catch script mistakes during development and leave release
 players as fast as upstream.
