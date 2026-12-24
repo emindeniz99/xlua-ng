@@ -1186,9 +1186,6 @@ namespace XLua.LuaDLL
         internal static extern int xlua_psettable_bypath_other(IntPtr L, int idx, string path);
 #endif
 
-        //[DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        //public static extern void xlua_pushbuffer(IntPtr L, byte[] buff);
-
         // Where the count floats at offset are in a struct userdata's block, which
         // xlua_pushstruct and xlua_tostructbuffer give, or null for the native
         // function to decide: for a block that is not a struct's, floats outside
