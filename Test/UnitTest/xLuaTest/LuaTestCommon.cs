@@ -65,6 +65,9 @@ public class LuaTestCommon
 #elif   UNITY_EDITOR || UNITY_WSA
     public static string resultPath = Application.dataPath + "/xLuaTest/";
 	public static bool android_platform = false;
+#elif UNITY_STANDALONE
+    public static string resultPath = Application.persistentDataPath + "/";
+    public static bool android_platform = false;
 #elif XLUA_GENERAL
     public static string resultPath = ".";
     public static bool android_platform = false;

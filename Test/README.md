@@ -2656,6 +2656,8 @@ adb, so Unity's server is not needed. A new launcher of Unity uses
   IL2CPP bridges.
 - [The general suite in an IL2CPP player](#the-general-suite-in-an-il2cpp-player)
   (below): the cases of `run_managed.py` in an Android IL2CPP player.
+- [The general suite as IL2CPP code without an editor](#the-general-suite-as-il2cpp-code-without-an-editor)
+  (below): the same on Linux x64, at every stripping level.
 - [Artifact CI](../.github/CI.md): manual native builds and test artifacts with
   no release creation. The real-editor matrix covers Unity 2021.3 LTS, 2022.3
   LTS, 6.0 LTS, 6.3 LTS, and the current 6.6 line when license secrets are
@@ -2773,6 +2775,27 @@ same check per Android player (`page_16k`).
 `unity-matrix.yml` builds X86_64 APKs of the three configurations
 (`il2cpp-suite-build`) and runs them on a KVM emulator of the hosted runner
 (`il2cpp-suite-run`); see [CI.md](../.github/CI.md).
+
+### The general suite as IL2CPP code without an editor
+
+`Test/UnityMatrix/il2cpp_linux.py` runs the same suite as IL2CPP code on
+Linux x64, in a program without the engine and without a Unity licence. It
+builds the UPM package, compiles it as Unity does for a player, strips it with
+Unity's linker and the link.xml that xLua's editor code passes on, and
+compiles il2cpp's C++ with clang. The tools come from an unpacked Linux editor
+image (`unityci/editor`, with `linux-il2cpp`); the script's help says which
+folders. `--stripping` takes the four levels of the Player Settings:
+
+```sh
+python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.0.85f1 \
+    --plugin build/libxlua.so --output O --stripping High
+python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityMatrix/Il2cppLinux/Stripped.cs
+```
+
+The first command keeps the suite's own types, as a game does with
+`[ReflectionUse]`. The second checks what xLua keeps for a game that marks
+nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
+The program contains Unity's libil2cpp, so keep it on your machine.
 
 ## Unity editor tests
 
