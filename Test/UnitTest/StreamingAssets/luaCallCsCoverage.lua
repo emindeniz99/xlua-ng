@@ -2232,3 +2232,45 @@ function CMyTestCaseLuaCallCSCoverage.CaseShortStrings(self)
     ASSERT_EQ(S.OtherEnvs(), "")
     ASSERT_EQ(S.Codes("a\0b"), "97,0,98")
 end
+
+-- LuaFunction.Call<T1> to Call<T1, T2, T3, T4> pass what params object[] passes.
+function CMyTestCaseLuaCallCSCoverage.CaseCallOverloads(self)
+    local C = CS.Coverage.CallOverloads
+    local function describe(...)
+        local out = {}
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            local kind = type(v)
+            if kind == "number" then kind = math.type and math.type(v) or kind end
+            out[i] = kind .. " " .. (kind == "userdata" and tostring(v):gsub(": %-?%d+$", "") or kind == "string" and ("%q"):format(v) or tostring(v))
+        end
+        return table.concat(out, ","), select("#", ...)
+    end
+    ASSERT_EQ(C.Kinds(describe, {}), "")
+
+    local lists = C.Lists(function(...)
+        local out = {}
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            out[i] = type(v) == "userdata" and "object" or type(v) == "number" and ("%g"):format(v) or tostring(v)
+        end
+        return table.concat(out, ","), "x"
+    end)
+    ASSERT_EQ(lists:gsub("String:", ""), table.concat({
+        ";x", ";x", "nil;x", ";x", "a,b;x", "1,b,nil;x", "object,object;x", "object;x", "object;x", "nil;x",
+        "a,b;x", "1,b,nil;x", ";x", "a,b;x", "object,object;x", "object,1;x",
+        "1,2.5,c;x", "1,nil,true,4;x", "1,2,3,4,5;x"}, "|"))
+
+    ASSERT_EQ(C.Raises(function(a, b) return a + b end, {}):gsub("%a+%d*:", ""), "600 3")
+
+    local seen = {}
+    local function nested(depth, text, half)
+        if depth > 0 then
+            local inner = C.Nested(nested, depth - 1)
+            seen[#seen + 1] = inner
+        end
+        return depth, text, half
+    end
+    ASSERT_EQ(C.Nested(nested, 5), "3:5,in 5,5.5")
+    ASSERT_EQ(table.concat(seen, " "), "3:0,in 0,0.5 3:1,in 1,1.5 3:2,in 2,2.5 3:3,in 3,3.5 3:4,in 4,4.5")
+end

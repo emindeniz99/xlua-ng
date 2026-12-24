@@ -180,10 +180,162 @@ namespace XLua
 #endif
         }
 
-        //deprecated
+        //deprecated: the results come in a new array. A delegate (LuaTable.Get, Cast) or Func has no garbage.
         public object[] Call(params object[] args)
         {
             return Call(args, null);
+        }
+
+        // Call with one to four arguments, without the array for them and the boxes
+        // of numbers. C# prefers these to params object[], so code gets them when it
+        // is compiled again; compiled code goes on calling the methods above. The
+        // results are the same new object[], or null for none.
+        // A value goes to Lua as it does through object[]: by its type, a reference
+        // by the type of the object.
+        public object[] Call<T1>(T1 a1)
+        {
+#if THREAD_SAFE || HOTFIX_ENABLE
+            lock (luaEnv.luaEnvLock)
+            {
+#endif
+                RealStatePtr L;
+                int errFunc = BeginCall(out L);
+                try
+                {
+                    PushArgument(L, a1);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, errFunc - 1);
+                    throw;
+                }
+                return EndCallValues(L, 1, errFunc);
+#if THREAD_SAFE || HOTFIX_ENABLE
+            }
+#endif
+        }
+
+        public object[] Call<T1, T2>(T1 a1, T2 a2)
+        {
+#if THREAD_SAFE || HOTFIX_ENABLE
+            lock (luaEnv.luaEnvLock)
+            {
+#endif
+                RealStatePtr L;
+                int errFunc = BeginCall(out L);
+                try
+                {
+                    PushArgument(L, a1);
+                    PushArgument(L, a2);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, errFunc - 1);
+                    throw;
+                }
+                return EndCallValues(L, 2, errFunc);
+#if THREAD_SAFE || HOTFIX_ENABLE
+            }
+#endif
+        }
+
+        public object[] Call<T1, T2, T3>(T1 a1, T2 a2, T3 a3)
+        {
+#if THREAD_SAFE || HOTFIX_ENABLE
+            lock (luaEnv.luaEnvLock)
+            {
+#endif
+                RealStatePtr L;
+                int errFunc = BeginCall(out L);
+                try
+                {
+                    PushArgument(L, a1);
+                    PushArgument(L, a2);
+                    PushArgument(L, a3);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, errFunc - 1);
+                    throw;
+                }
+                return EndCallValues(L, 3, errFunc);
+#if THREAD_SAFE || HOTFIX_ENABLE
+            }
+#endif
+        }
+
+        public object[] Call<T1, T2, T3, T4>(T1 a1, T2 a2, T3 a3, T4 a4)
+        {
+#if THREAD_SAFE || HOTFIX_ENABLE
+            lock (luaEnv.luaEnvLock)
+            {
+#endif
+                RealStatePtr L;
+                int errFunc = BeginCall(out L);
+                try
+                {
+                    PushArgument(L, a1);
+                    PushArgument(L, a2);
+                    PushArgument(L, a3);
+                    PushArgument(L, a4);
+                }
+                catch
+                {
+                    LuaAPI.lua_settop(L, errFunc - 1);
+                    throw;
+                }
+                return EndCallValues(L, 4, errFunc);
+#if THREAD_SAFE || HOTFIX_ENABLE
+            }
+#endif
+        }
+
+        // An array of references is the list of the arguments, as for params
+        // object[] (a string[] converts to object[]); an int[] is one argument. C#
+        // chooses these two for every array with one dimension, by its declared type.
+        public object[] Call<T>(T[] args)
+        {
+            object[] list = args as object[];
+            return list != null || !Argument<T>.IsValue ? Call(list, null) : Call<Array>(args);
+        }
+
+        public object[] Call<T>(T[] args, Type[] returnTypes)
+        {
+            object[] list = args as object[];
+            return list != null || !Argument<T>.IsValue ? Call(list, returnTypes) : Call<Array, Array>(args, returnTypes);
+        }
+
+        static class Argument<T>
+        {
+            internal static readonly bool IsValue = typeof(T).IsValueType;
+        }
+
+        void PushArgument<T>(RealStatePtr L, T a)
+        {
+            if (Argument<T>.IsValue)
+            {
+                luaEnv.translator.PushByType(L, a);
+            }
+            else
+            {
+                luaEnv.translator.PushAny(L, a);
+            }
+        }
+
+        // What does not depend on the types, so that IL2CPP makes it once.
+        int BeginCall(out RealStatePtr L)
+        {
+            L = State;
+            return LuaAPI.pcall_prepare(L, luaEnv.errorFuncRef, luaReference);
+        }
+
+        object[] EndCallValues(RealStatePtr L, int nArgs, int errFunc)
+        {
+            if (LuaAPI.lua_pcall(L, nArgs, -1, errFunc) != 0)
+            {
+                luaEnv.ThrowExceptionFromError(errFunc - 1);
+            }
+            return luaEnv.translator.popValues(L, errFunc);
         }
 
         public T Cast<T>()
