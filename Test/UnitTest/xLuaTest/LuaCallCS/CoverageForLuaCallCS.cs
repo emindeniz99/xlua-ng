@@ -1434,7 +1434,7 @@ namespace Coverage
                 expectEqual(14, t.Get<string, int>("p"), "the push function registered after a write");
                 expectEqual(15, t.Get<string, CacheProbePushed>("p").Value, "the get function registered after a read");
 
-                expectEqual(42L, env.DoString("return t.n")[0], "a result of DoString");
+                expectEqual(42, Convert.ToInt32(env.DoString("return t.n")[0]), "a result of DoString"); // LuaJIT gives a double
                 translator.RegisterCaster<object>((IntPtr L, int idx, out object v) => v = "any");
                 expectEqual("any", env.DoString("return t.n")[0], "the caster of object registered after a call");
             });
