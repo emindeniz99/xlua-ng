@@ -624,7 +624,7 @@ namespace XLua.Binding
 
         public static Exception StructUnpackFailed(string typeName)
         {
-            return new Exception("unpack fail for " + typeName);
+            return new Exception("unpack fail for " + typeName + ": Lua holds no copy of the struct's fields here. The value was probably made before the generated code for its type was loaded");
         }
 
         public static Exception StructUpdateFailed(RealStatePtr L, int index)

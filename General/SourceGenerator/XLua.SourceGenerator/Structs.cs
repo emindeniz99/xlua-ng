@@ -42,6 +42,7 @@ namespace XLua.SourceGenerator
         public List<List<StructField>> Groups;   // float fields packed together, or null
         public bool IsRoot;          // configured (not only a nested field type): has the table reader
         public bool Bytes;           // copied as a block of bytes (BindingApi.StructBytes): Size is -1, but it is pushed as a packed one
+        public bool Unaligned;       // [StructLayout] may put a field where its type is not aligned (HasOwnLayout)
         public string FromTable;     // with Bytes: why generated code cannot fill it from a table, or null
         public bool Own;             // configured by this assembly (or a [LuaCallCSharp] enum): always written and registered
     }
@@ -114,11 +115,15 @@ namespace XLua.SourceGenerator
             public readonly HashSet<string> Own = new HashSet<string>();
             public readonly Dictionary<string, HashSet<string>> Additional = new Dictionary<string, HashSet<string>>();
             public readonly Dictionary<string, int> Sizes = new Dictionary<string, int>();
+            public readonly HashSet<string> AsTables = new HashSet<string>();   // OptimizeFlag.PackAsTable
             public readonly Compilation Compilation;
+            public readonly bool Hotfix;   // HOTFIX_ENABLE
 
             public GcConfig(Compilation compilation)
             {
                 Compilation = compilation;
+                Hotfix = compilation.SyntaxTrees.FirstOrDefault()?.Options is Microsoft.CodeAnalysis.CSharp.CSharpParseOptions o
+                    && o.PreprocessorSymbolNames.Contains("HOTFIX_ENABLE");
             }
 
             public void Add(ITypeSymbol t, int flag)
@@ -126,6 +131,7 @@ namespace XLua.SourceGenerator
                 var named = t as INamedTypeSymbol;
                 if (named == null || Names.IsOpen(named) || !Names.IsPublic(named) || IsLongEnum(named) || !Seen.Add(Names.Clr(named))) return;
                 Types.Add(new KeyValuePair<INamedTypeSymbol, int>(named, flag));
+                if (flag == 1) AsTables.Add(Names.Clr(named));
             }
 
             public void AddProperties(ITypeSymbol t, IEnumerable<string> names)
@@ -268,6 +274,36 @@ namespace XLua.SourceGenerator
             return Enumerable.Range(start, size).All(covered.Contains);
         }
 
+        // A struct with an explicit layout, or a Pack below 8. Its fields may not be
+        // where their types want them, and IL2CPP passes `out s.Field` as the address
+        // of a plain double, which ARMv7 cannot write there (a bus error). So UnPack
+        // reads such a field into a local, whose assignment the C++ compiler does right.
+        static bool HasOwnLayout(INamedTypeSymbol t, GcConfig cfg)
+        {
+            foreach (var a in t.GetAttributes())
+            {
+                if (a.AttributeClass == null || a.AttributeClass.ToDisplayString() != "System.Runtime.InteropServices.StructLayoutAttribute"
+                    || a.ConstructorArguments.Length != 1) continue;
+                var pack = a.NamedArguments.FirstOrDefault(x => x.Key == "Pack").Value.Value;
+                // LayoutKind.Explicit, as an int or, by the other constructor, a short.
+                return Convert.ToInt32(a.ConstructorArguments[0].Value) == 2 || pack is int n && n > 0 && n < 8;
+            }
+            var definition = t.OriginalDefinition;
+            if (definition.DeclaringSyntaxReferences.Length > 0 || t.ContainingAssembly == null || definition.MetadataToken == 0) return false;
+            try
+            {
+                var metadata = (cfg.Compilation.GetMetadataReference(t.ContainingAssembly) as PortableExecutableReference)?.GetMetadata() as AssemblyMetadata;
+                if (metadata == null) return false;
+                var type = metadata.GetModules()[0].GetMetadataReader().GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
+                int packing = type.GetLayout().PackingSize;
+                return (type.Attributes & System.Reflection.TypeAttributes.LayoutMask) == System.Reflection.TypeAttributes.ExplicitLayout || packing > 0 && packing < 8;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         // [FieldOffset], or -1. In metadata it is no attribute but the field
         // layout table, which Roslyn's symbols do not show.
         static int FieldOffset(IFieldSymbol f, GcConfig cfg)
@@ -292,6 +328,22 @@ namespace XLua.SourceGenerator
             }
         }
 
+        // A hotfix can replace the accessors of a game's struct. To call the patch C#
+        // passes it the struct, and packing that calls the accessor again, without
+        // end. Such a struct goes to Lua as bytes, which calls no accessor. (A
+        // PackAsTable one stays a table, which Lua sees: its packed properties
+        // cannot be patched.)
+        static bool PropertiesCanBePatched(ITypeSymbol t, GcConfig cfg)
+        {
+            return cfg.Hotfix && !IsUnitys(t) && !cfg.AsTables.Contains(Names.Clr(t)) && AdditionalProperties(t, cfg).Any();
+        }
+
+        static bool IsUnitys(ITypeSymbol t)
+        {
+            string space = t.ContainingNamespace == null ? "" : t.ContainingNamespace.ToDisplayString();
+            return space == "UnityEngine" || space.StartsWith("UnityEngine.");
+        }
+
         // Generator.cs SizeOf: the packed size, or -1 when a field is not a
         // primitive, decimal or packable struct, or a field that is not public
         // would be lost (HiddenState).
@@ -303,7 +355,7 @@ namespace XLua.SourceGenerator
             string key = Names.Clr(t);
             if (cfg.Sizes.TryGetValue(key, out size)) return size;
             cfg.Sizes[key] = -1; // a struct cannot contain itself; this also ends cycles
-            if (HiddenState(t, cfg) != null) return -1;
+            if (HiddenState(t, cfg) != null || PropertiesCanBePatched(t, cfg)) return -1;
             size = 0;
             foreach (var f in PublicFields(t))
             {
@@ -339,6 +391,7 @@ namespace XLua.SourceGenerator
             {
                 Type = t, Clr = clr, Id = ClassName(clr).Substring(2), Flag = flag, IsEnum = t.TypeKind == TypeKind.Enum,
                 Size = t.TypeKind == TypeKind.Enum ? 4 : SizeOf(t, cfg), Fields = fields, Groups = groups,
+                Unaligned = t.TypeKind != TypeKind.Enum && HasOwnLayout(t, cfg),
             };
         }
 
@@ -912,7 +965,7 @@ namespace XLua.SourceGenerator
                     foreach (var f in s.Fields)
                     {
                         string unpack = PackClass(f.Type) + "UnPack";
-                        if (f.IsField)
+                        if (f.IsField && !s.Unaligned)
                         {
                             w.Open("if (!" + unpack + "(buff, " + Offset(offset) + ", out field." + Escape(f.Name) + "))");
                             w.Line("return false;");
@@ -972,7 +1025,7 @@ namespace XLua.SourceGenerator
             {
                 w.Open("if (" + Utils + ".LoadField(L, idx, " + Names.Literal(f.Name) + "))");
                 w.Line("__xlua_set++;");
-                if (f.IsField)
+                if (f.IsField && !s.Unaligned)
                 {
                     w.Line(FieldGet(f.Type, "top + 1", "val." + Escape(f.Name), c) + ";");
                 }
@@ -1065,8 +1118,7 @@ namespace XLua.SourceGenerator
         {
             var s = StructsOf(c).PushedType(type);
             if (s == null || s.IsEnum || s.Bytes || s.Flag == 1 || s.Size <= 0) return;
-            string space = type.ContainingNamespace == null ? "" : type.ContainingNamespace.ToDisplayString();
-            bool unity = space == "UnityEngine" || space.StartsWith("UnityEngine.");
+            bool unity = IsUnitys(type);
             bool written = s.Fields.All(f => f.IsField);
             // The probe cannot tell two bools apart.
             bool bools = s.Fields.Count(f => f.Type.SpecialType == SpecialType.System_Boolean) == 1;
