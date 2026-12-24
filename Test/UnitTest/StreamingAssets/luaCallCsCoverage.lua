@@ -680,6 +680,17 @@ function CMyTestCaseLuaCallCSCoverage.CaseTypeOpsFollowRegistrations(self)
     CS.Coverage.CSharpApi.TypeOpsFollowRegistrations()
 end
 
+-- Four threads with a LuaEnv each, which share nothing.
+function CMyTestCaseLuaCallCSCoverage.CaseEnvPerThread(self)
+    ASSERT_EQ(CS.Coverage.CSharpApi.EnvPerThread(4, 3, 700), "")
+end
+
+-- A __gc that passes strings to C# runs while C# passes one to Lua: LuaJIT
+-- collects before it copies the bytes of a string it is given.
+function CMyTestCaseLuaCallCSCoverage.CaseStringsAndFinalizers(self)
+    ASSERT_EQ(CS.Coverage.CSharpApi.StringsAndFinalizers(), "")
+end
+
 -- Numbers and booleans cross to native code together: the same values, errors
 -- and stack as one by one, from C# and from Lua.
 function CMyTestCaseLuaCallCSCoverage.CaseScalarCalls(self)

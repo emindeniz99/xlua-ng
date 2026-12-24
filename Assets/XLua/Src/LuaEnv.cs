@@ -371,12 +371,14 @@ namespace XLua
 
                 Binding.BindingRegistry.ApplyTo(this, translator);
 
-                if (initers != null)
+                Action<LuaEnv, ObjectTranslator>[] added;
+                lock (initers)
                 {
-                    for (int i = 0; i < initers.Count; i++)
-                    {
-                        initers[i](this, translator);
-                    }
+                    added = initers.ToArray();
+                }
+                foreach (var initer in added)
+                {
+                    initer(this, translator);
                 }
 
                 translator.CreateArrayMetatable(rawL);
@@ -728,15 +730,14 @@ namespace XLua
             }
         }
 
-        private static List<Action<LuaEnv, ObjectTranslator>> initers = null;
+        private static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
 
         public static void AddIniter(Action<LuaEnv, ObjectTranslator> initer)
         {
-            if (initers == null)
+            lock (initers)
             {
-                initers = new List<Action<LuaEnv, ObjectTranslator>>();
+                initers.Add(initer);
             }
-            initers.Add(initer);
         }
 
         public LuaTable Global

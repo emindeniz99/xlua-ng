@@ -538,9 +538,9 @@ namespace XLua.LuaDLL
                 return string.Empty;
             }
             // ASCII, the usual case, is one char per byte: widened on the stack
-            // and copied into the new string, without the copy into the buffer
-            // and the decoder (docs/research/benchmark-vs-moonsharp-ng.md,
-            // 2026-10-30). Any other byte goes to the decoder below.
+            // and copied into the new string, without the decoder
+            // (docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30). Any other
+            // byte goes to the decoder below.
             if (len <= AsciiDecodeMax)
             {
                 byte* p = (byte*)str;
@@ -556,16 +556,7 @@ namespace XLua.LuaDLL
                     return new string(c, 0, len);
                 }
             }
-#if !THREAD_SAFE && !HOTFIX_ENABLE
-            // Short strings reuse the buffer that lua_pushstring encodes into.
-            byte[] buffer = len <= CoreGlobals.strBuff.Length ? CoreGlobals.strBuff : new byte[len];
-#else
-            // Short strings reuse this thread's buffer.
-            byte[] buffer = CoreGlobals.ThreadStrBuff();
-            if (len > buffer.Length) buffer = new byte[len];
-#endif
-            Marshal.Copy(str, buffer, 0, len);
-            return Encoding.UTF8.GetString(buffer, 0, len);
+            return Encoding.UTF8.GetString((byte*)str, len);
         }
 
         // The longest string DecodeLuaString widens on the stack (512 bytes).
@@ -620,10 +611,11 @@ namespace XLua.LuaDLL
             }
             else
             {
-                int len;
-                fixed (byte* bytes = utf8Bytes(str, out len))
+                int len = utf8Length(str);
+                byte* stack = stackalloc byte[len <= StackUtf8 ? len : 0];
+                fixed (byte* array = utf8Bytes(str, len, stack))
                 {
-                    xlua_pushlstring_utf8(L, bytes, len);
+                    xlua_pushlstring_utf8(L, array != null ? array : stack, len);
                 }
             }
         }
@@ -634,48 +626,41 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, EntryPoint = "xlua_pushlstring", CallingConvention = CallingConvention.Cdecl)]
         internal static extern unsafe void xlua_pushlstring_utf8(IntPtr L, byte* str, int size);
 
-        // The UTF-8 bytes of a string that is not null, for a P/Invoke that takes
-        // them with their length: in the shared buffer when they fit (this
-        // thread's with THREAD_SAFE and HOTFIX_ENABLE, as lua_tostring reads
-        // into), else in a new array.
-        static unsafe byte[] utf8Bytes(string str, out int len)
+        // A string that is not null goes to native code as UTF-8 bytes with their
+        // length: on the stack up to StackUtf8 bytes, else in an array. A buffer
+        // that outlives the call would be shared: by the threads when it is static
+        // (one LuaEnv per thread corrupted each other's member names until
+        // 2026-12-24), and by calls on one thread, since LuaJIT collects garbage,
+        // and so runs __gc functions that may call C#, before it copies the bytes.
+        const int StackUtf8 = 256;
+
+        // The length in UTF-8, which is str.Length only for ASCII.
+        static unsafe int utf8Length(string str)
         {
-#if !THREAD_SAFE && !HOTFIX_ENABLE
-            byte[] buffer = CoreGlobals.strBuff;
-#else
-            byte[] buffer = CoreGlobals.ThreadStrBuff();
-#endif
-            // ASCII, the usual table key, field or member name, is its own
-            // UTF-8: one byte per char, copied without the encoder, which took
-            // two passes and a read of Encoding.UTF8 with a memory barrier
-            // (docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30).
             int n = str.Length;
-            if (n <= buffer.Length)
+            return isAscii(str, n) ? n : Encoding.UTF8.GetByteCount(str);
+        }
+
+        // Writes the len bytes to stack and returns null, or returns a new array
+        // with them when they are more than StackUtf8.
+        static unsafe byte[] utf8Bytes(string str, int len, byte* stack)
+        {
+            if (len > StackUtf8)
+            {
+                return Encoding.UTF8.GetBytes(str);
+            }
+            if (len == str.Length)
+            {
+                copyAscii(str, stack, len);
+            }
+            else
             {
                 fixed (char* s = str)
-                fixed (byte* b = buffer)
                 {
-                    int i = 0;
-                    while (i < n && s[i] < 0x80)
-                    {
-                        b[i] = (byte)s[i];
-                        i++;
-                    }
-                    if (i == n)
-                    {
-                        len = n;
-                        return buffer;
-                    }
+                    Encoding.UTF8.GetBytes(s, str.Length, stack, len);
                 }
             }
-            if (Encoding.UTF8.GetByteCount(str) > buffer.Length)
-            {
-                byte[] bytes = Encoding.UTF8.GetBytes(str);
-                len = bytes.Length;
-                return bytes;
-            }
-            len = Encoding.UTF8.GetBytes(str, 0, str.Length, buffer, 0);
-            return buffer;
+            return null;
         }
 
         [DllImport(LUADLL, EntryPoint = "xlua_getref_getfield", CallingConvention = CallingConvention.Cdecl)]
@@ -685,10 +670,11 @@ namespace XLua.LuaDLL
         // as lua_pushstring would (LuaTable.Get, ContainsKey).
         public static unsafe int xlua_getref_getfield(IntPtr L, int reference, string key, out int top)
         {
-            int len;
-            fixed (byte* bytes = utf8Bytes(key, out len))
+            int len = utf8Length(key);
+            byte* stack = stackalloc byte[len <= StackUtf8 ? len : 0];
+            fixed (byte* array = utf8Bytes(key, len, stack))
             {
-                return xlua_getref_getfield_utf8(L, reference, bytes, len, out top);
+                return xlua_getref_getfield_utf8(L, reference, array != null ? array : stack, len, out top);
             }
         }
 
@@ -702,10 +688,11 @@ namespace XLua.LuaDLL
         public static unsafe int xlua_getref_getfieldvalue(IntPtr L, int reference, string key, int conv, out int top, out long value,
             out int valid)
         {
-            int len;
-            fixed (byte* bytes = utf8Bytes(key, out len))
+            int len = utf8Length(key);
+            byte* stack = stackalloc byte[len <= StackUtf8 ? len : 0];
+            fixed (byte* array = utf8Bytes(key, len, stack))
             {
-                return xlua_getref_getfieldvalue_utf8(L, reference, bytes, len, conv, out top, out value, out valid);
+                return xlua_getref_getfieldvalue_utf8(L, reference, array != null ? array : stack, len, conv, out top, out value, out valid);
             }
         }
 
@@ -716,10 +703,11 @@ namespace XLua.LuaDLL
         // not null, which it pushes as lua_pushstring would (LuaTable.Set).
         public static unsafe int xlua_getref_setfield(IntPtr L, int reference, string key, out int top)
         {
-            int len;
-            fixed (byte* bytes = utf8Bytes(key, out len))
+            int len = utf8Length(key);
+            byte* stack = stackalloc byte[len <= StackUtf8 ? len : 0];
+            fixed (byte* array = utf8Bytes(key, len, stack))
             {
-                return xlua_getref_setfield_utf8(L, reference, bytes, len, out top);
+                return xlua_getref_setfield_utf8(L, reference, array != null ? array : stack, len, out top);
             }
         }
 #endif
@@ -1029,43 +1017,72 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern int xlua_get_registry_index();
 
-        // The path of GetInPath and SetInPath as a C string in the shared
-        // buffer (this thread's with THREAD_SAFE and HOTFIX_ENABLE), when it
-        // is ASCII and fits: the bytes every string marshaler gives for it,
-        // without the marshaler's copy into native memory and back (IL2CPP:
-        // a UTF-16 to UTF-8 conversion into a std::string, malloc and free;
-        // docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30). Null for
-        // any other path, which goes as before, or is refused for a NUL.
-        static unsafe byte[] asciiz(string str)
+        // Whether the first n chars of str are ASCII, two at a time. ASCII, the
+        // usual table key, field or member name, is its own UTF-8: one byte per
+        // char, copied without the encoder
+        // (docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30).
+        static unsafe bool isAscii(string str, int n)
         {
-            if (str == null)
-            {
-                return null;
-            }
-#if !THREAD_SAFE && !HOTFIX_ENABLE
-            byte[] buffer = CoreGlobals.strBuff;
-#else
-            byte[] buffer = CoreGlobals.ThreadStrBuff();
-#endif
-            int n = str.Length;
-            if (n >= buffer.Length)
-            {
-                return null;
-            }
             fixed (char* s = str)
-            fixed (byte* b = buffer)
             {
-                for (int i = 0; i < n; i++)
+                int i = 0;
+                for (; i < n - 1; i += 2)
                 {
-                    if ((uint)(s[i] - 1) >= 0x7F)
-                    {
-                        return null;
-                    }
-                    b[i] = (byte)s[i];
+                    if ((*(uint*)(s + i) & 0xFF80FF80) != 0) return false;
                 }
-                b[n] = 0;
+                return i >= n || s[i] < 0x80;
             }
-            return buffer;
+        }
+
+        static unsafe void copyAscii(string str, byte* to, int n)
+        {
+            fixed (char* s = str)
+            {
+                for (int i = 0; i < n; i++) to[i] = (byte)s[i];
+            }
+        }
+
+        // The path of GetInPath and SetInPath goes as a C string on the stack
+        // when it is ASCII and short: the bytes every string marshaler gives for
+        // it, without the marshaler's copy into native memory and back (IL2CPP:
+        // a UTF-16 to UTF-8 conversion into a std::string, malloc and free;
+        // docs/research/benchmark-vs-moonsharp-ng.md, 2026-10-30). Any other
+        // path goes as before, or is refused for a NUL.
+        static bool isStackPath(string path)
+        {
+            return path != null && path.Length < StackPath && isAscii(path, path.Length) && path.IndexOf('\0') < 0;
+        }
+
+        const int StackPath = 256;
+
+        [DllImport(LUADLL, EntryPoint = "xlua_pgettable_bypath", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern unsafe int xlua_pgettable_bypath_ascii(IntPtr L, int idx, byte* path);
+
+        [DllImport(LUADLL, EntryPoint = "xlua_psettable_bypath", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern unsafe int xlua_psettable_bypath_ascii(IntPtr L, int idx, byte* path);
+
+        public static unsafe int xlua_pgettable_bypath(IntPtr L, int idx, string path)
+        {
+            if (isStackPath(path))
+            {
+                byte* bytes = stackalloc byte[path.Length + 1];
+                copyAscii(path, bytes, path.Length);
+                bytes[path.Length] = 0;
+                return xlua_pgettable_bypath_ascii(L, idx, bytes);
+            }
+            return refusesNul(L, path) ? -1 : xlua_pgettable_bypath_other(L, idx, path);
+        }
+
+        public static unsafe int xlua_psettable_bypath(IntPtr L, int idx, string path)
+        {
+            if (isStackPath(path))
+            {
+                byte* bytes = stackalloc byte[path.Length + 1];
+                copyAscii(path, bytes, path.Length);
+                bytes[path.Length] = 0;
+                return xlua_psettable_bypath_ascii(L, idx, bytes);
+            }
+            return refusesNul(L, path) ? -1 : xlua_psettable_bypath_other(L, idx, path);
         }
 
         // The C string of a path ends at its first NUL, so the rest of the path
@@ -1084,48 +1101,24 @@ namespace XLua.LuaDLL
         [DllImport(LUADLL, EntryPoint = "xlua_pgettable_bypath", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int xlua_pgettable_bypath_utf8(IntPtr L, int idx, byte[] path);
 
-        public static int xlua_pgettable_bypath(IntPtr L, int idx, string path)
-        {
-            byte[] bytes = asciiz(path);
-            if (bytes == null && refusesNul(L, path)) return -1;
-            return xlua_pgettable_bypath_utf8(L, idx, bytes ?? utf8z(path));
-        }
-
         [DllImport(LUADLL, EntryPoint = "xlua_psettable_bypath", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int xlua_psettable_bypath_utf8(IntPtr L, int idx, byte[] path);
 
-        public static int xlua_psettable_bypath(IntPtr L, int idx, string path)
+        static int xlua_pgettable_bypath_other(IntPtr L, int idx, string path)
         {
-            byte[] bytes = asciiz(path);
-            if (bytes == null && refusesNul(L, path)) return -1;
-            return xlua_psettable_bypath_utf8(L, idx, bytes ?? utf8z(path));
+            return xlua_pgettable_bypath_utf8(L, idx, utf8z(path));
+        }
+
+        static int xlua_psettable_bypath_other(IntPtr L, int idx, string path)
+        {
+            return xlua_psettable_bypath_utf8(L, idx, utf8z(path));
         }
 #else
         [DllImport(LUADLL, EntryPoint = "xlua_pgettable_bypath", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_pgettable_bypath_marshaled(IntPtr L, int idx, string path);
-
-        [DllImport(LUADLL, EntryPoint = "xlua_pgettable_bypath", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_pgettable_bypath_ascii(IntPtr L, int idx, byte[] path);
-
-        public static int xlua_pgettable_bypath(IntPtr L, int idx, string path)
-        {
-            byte[] bytes = asciiz(path);
-            if (bytes == null && refusesNul(L, path)) return -1;
-            return bytes != null ? xlua_pgettable_bypath_ascii(L, idx, bytes) : xlua_pgettable_bypath_marshaled(L, idx, path);
-        }
+        internal static extern int xlua_pgettable_bypath_other(IntPtr L, int idx, string path);
 
         [DllImport(LUADLL, EntryPoint = "xlua_psettable_bypath", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_psettable_bypath_marshaled(IntPtr L, int idx, string path);
-
-        [DllImport(LUADLL, EntryPoint = "xlua_psettable_bypath", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int xlua_psettable_bypath_ascii(IntPtr L, int idx, byte[] path);
-
-        public static int xlua_psettable_bypath(IntPtr L, int idx, string path)
-        {
-            byte[] bytes = asciiz(path);
-            if (bytes == null && refusesNul(L, path)) return -1;
-            return bytes != null ? xlua_psettable_bypath_ascii(L, idx, bytes) : xlua_psettable_bypath_marshaled(L, idx, path);
-        }
+        internal static extern int xlua_psettable_bypath_other(IntPtr L, int idx, string path);
 #endif
 
         //[DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]

@@ -1199,6 +1199,98 @@ namespace Coverage
             }
         }
 
+        // One LuaEnv per thread and nothing shared: names, strings of both
+        // languages, short, not ASCII and long, delegates and Dispose. Until
+        // 2026-12-24 the strings of all threads went through one buffer.
+        public static string EnvPerThread(int threads, int envs, int calls)
+        {
+            var errors = new List<string>();
+            var workers = new System.Threading.Thread[threads];
+            for (int t = 0; t < threads; t++)
+            {
+                int id = t;
+                workers[t] = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        for (int e = 0; e < envs; e++) useEnv(id, e, calls);
+                    }
+                    catch (Exception e)
+                    {
+                        lock (errors) errors.Add("thread " + id + ": " + e.Message);
+                    }
+                }, 4 * 1024 * 1024);
+            }
+            foreach (var w in workers) w.Start();
+            foreach (var w in workers) w.Join();
+            return string.Join("; ", errors.ToArray());
+        }
+
+        static void useEnv(int thread, int round, int calls)
+        {
+            fresh(env =>
+            {
+                using (var delegates = new Delegates(env)) useEnv(env, delegates.Get<Func<string, string>>, thread, round, calls);
+            });
+        }
+
+        static void useEnv(LuaEnv env, Func<string, Func<string, string>> get, int thread, int round, int calls)
+        {
+            string own = "t" + thread + "r" + round;
+            string[] texts = { own, own + " \u00e7\u011f\u4e16\u754c", new string((char)('a' + thread), 300) + own };
+            env.DoString("t = { inner = {} } function echo(s) return s .. '!' end");
+            var echo = get("echo");
+            var inner = env.Global.Get<LuaTable>("t");
+            for (int i = 0; i < calls; i++)
+            {
+                string text = texts[i % texts.Length], key = own + "k" + i % 50;
+                inner.Set(key, text);
+                expectEqual(text, inner.Get<string, string>(key), "a table value");
+                inner.SetInPath("inner." + key, i);
+                expectEqual(i, inner.GetInPath<int>("inner." + key), "a value by path");
+                expectEqual(text + "!", echo(text), "a delegate");
+                object[] r = env.DoString("local o = CS.Coverage.ScalarTarget() o.Rate = " + i + " return '" + text + "' .. o:One(" + i % 256
+                    + "), CS.System.Math.Max(o.Rate, 1), CS.System.String.Concat('" + own + "', '-', '" + text + "'), t." + key);
+                expectEqual(text + i % 256, r[0], "a chunk's string");
+                expectEqual((double)Math.Max(i, 1), Convert.ToDouble(r[1]), "a static method's number");
+                expectEqual(own + "-" + text, r[2], "a static method's string");
+                expectEqual(text, r[3], "a field");
+            }
+        }
+
+        // Strings pushed while a __gc, which pushes and reads strings of its own, may run.
+        public static string StringsAndFinalizers()
+        {
+            string wrong = "";
+            fresh(env =>
+            {
+                env.DoString(@"
+                    local String = CS.System.String
+                    runs = 0
+                    local function gc() runs = runs + 1 String.Concat('finalizer', 'zzzzzzzzzzzzzzzzzzzz', '!') end
+                    function garbage()
+                        for i = 1, 20 do
+                            if newproxy then getmetatable(newproxy(true)).__gc = gc else setmetatable({}, {__gc = gc}) end
+                        end
+                    end
+                    function same(s) return s end");
+                using (var delegates = new Delegates(env))
+                {
+                    var garbage = delegates.Get<Action>("garbage");
+                    var same = delegates.Get<Func<string, string>>("same");
+                    for (int i = 0; i < 3000 && wrong == ""; i++)
+                    {
+                        garbage();
+                        string text = "a text of its own " + i;
+                        string got = same(text);
+                        if (got != text) wrong = "'" + text + "' came back as '" + got + "'";
+                    }
+                }
+                expect(env.Global.Get<int>("runs") > 0, "finalizers ran");
+            });
+            return wrong;
+        }
+
         // Bridges whose arguments and results are numbers and booleans, and
         // their neighbours: the values, the errors and the stack after both.
         public static void ScalarCalls()

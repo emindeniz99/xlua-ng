@@ -289,6 +289,15 @@ that shared one buffer between threads under `THREAD_SAFE` crashed the
 suite's existing thread tests (SIGABRT in `lua_rawset` during `LuaEnv`
 creation). **[C]**
 
+**Replaced on 2026-12-24:** there is no buffer any more, with or without the
+defines. A string goes to Lua from the stack (up to 256 UTF-8 bytes, else from
+an array) and comes from Lua straight from its pointer. The shared buffer
+corrupted environments on different threads, and on LuaJIT also one thread
+alone: `lua_pushlstring` runs the garbage collector before it copies, and a
+`__gc` function that calls C# wrote its own string into the buffer. The runtime
+assemblies `XLua.Core` and `XLua` allow unsafe code since they are asmdefs, and
+the ASCII paths already used it.
+
 ### Size
 
 Android ARM64, Minimal stripping, APK delta and `libil2cpp.so` compressed /

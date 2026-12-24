@@ -2201,8 +2201,8 @@ Total: about 38 working days, roughly eight weeks for one agent. Milestones
     change only their alias (`using LuaAPI = XLua.LuaDLL.Bridge;`); CodeEmit
     looks its methods up with `FlattenHierarchy`. `const LUADLL` is
     `protected` in `Lua`, shared by both. Design question 15 below.
-  - `InternalGlobals.strBuff` is `CoreGlobals.strBuff` in Core, and
-    `InternalGlobals.LUA_REGISTRYINDEX` is gone: `LuaIndexes` (Core) holds the
+  - `InternalGlobals.strBuff` was `CoreGlobals.strBuff` in Core (removed on
+    2026-12-24), and `InternalGlobals.LUA_REGISTRYINDEX` is gone: `LuaIndexes` (Core) holds the
     value, and `Binding.cs` reads it there. Core grants the `XLua` assembly
     its internals (`InternalsVisibleTo("XLua")`) for `LuaIndexes`,
     `LuaWatchdog` and `LuaOptions.Clone`.

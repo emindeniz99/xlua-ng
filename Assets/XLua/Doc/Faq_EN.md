@@ -544,6 +544,7 @@ print(obj:ToString(nil, invariant))   -- decimal, double, DateTime and other IFo
 
 A `LuaEnv` is not thread-safe. In the Editor, Development Builds and outside Unity (`XLUA_GENERAL`) it belongs to the first thread that uses it after the constructor (not to the thread that created it), and a call from any other thread throws `InvalidOperationException` ("this LuaEnv belongs to thread 1 but is used from thread 7 ...") instead of corrupting the Lua heap. Release players leave the check out. Then:
 
+- One env per thread works, without a define: each thread creates its own `LuaEnv`, uses it and disposes it, and the envs share no Lua values. Your C# objects that several of them use need their own locks. Before 2026-12-24 the strings of all threads went through one buffer, so names and texts of one env reached another, up to a crash.
 - An env created on one thread and used only on another, for example in a field initializer or static constructor that Unity runs on a loading thread, needs nothing: the first thread that uses it owns it.
 - To move an env that one thread has used to another thread, for example a loader thread that ran the scripts and hands the env to the main thread, call `env.SetOwnerThread()` on the new thread once the old one is done with it. `LuaScript.SetOwnerThread()` does the same for a script.
 - To use one env from several threads, define `THREAD_SAFE` in the scripting define symbols: every call then takes the env's lock, and the check is off. `HOTFIX_ENABLE` takes the same lock.

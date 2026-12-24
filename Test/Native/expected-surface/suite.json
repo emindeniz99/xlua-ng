@@ -420,6 +420,13 @@
      ]
     },
     {
+     "name": "EnvPerThread",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::EnvPerThread(System.Int32,System.Int32,System.Int32)"
+     ]
+    },
+    {
      "name": "FailedCastKeepsStack",
      "static": true,
      "overloads": [
@@ -508,6 +515,13 @@
      "static": true,
      "overloads": [
       "Coverage.CSharpApi::ScalarCalls()"
+     ]
+    },
+    {
+     "name": "StringsAndFinalizers",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::StringsAndFinalizers()"
      ]
     },
     {
