@@ -2702,7 +2702,7 @@ namespace XLua
 		// Left out: a method that `type` or a nearer base redeclares with the same
 		// parameters (override or `new`), and property and event accessors and
 		// operators, which are not bound by overload.
-		internal static List<MethodInfo> InheritedOverloads(Type type, ICollection<string> names)
+		public static List<MethodInfo> InheritedOverloads(Type type, ICollection<string> names)
 		{
 			List<MethodInfo> found = null;
 			if (names.Count == 0 || type.IsInterface || type.BaseType == null)
