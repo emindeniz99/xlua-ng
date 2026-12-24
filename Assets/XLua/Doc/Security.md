@@ -223,6 +223,10 @@ list above):
   including how long it runs and how much it allocates, is the host's
   responsibility. A host function is never interrupted; the call stops when
   it returns.
+- **`load` in a `LuaEnv`.** `LuaScript` charges each piece that its `load`
+  takes from a reader function. Lua's own `load`, which a `LuaEnv` has, does
+  not: with a C function as the reader (`load(math.random)`) it runs without
+  a Lua instruction, and no instruction or time limit stops it.
 - **Side channels.** `tostring` of tables and functions shows addresses;
   timing is observable.
 - **Other builds.** LuaJIT, Lua 5.3, modified builds, builds without the

@@ -427,6 +427,13 @@
      ]
     },
     {
+     "name": "EnvPerThread",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::EnvPerThread(System.Int32,System.Int32,System.Int32)"
+     ]
+    },
+    {
      "name": "FailedCastKeepsStack",
      "static": true,
      "overloads": [
@@ -508,6 +515,20 @@
      "static": true,
      "overloads": [
       "Coverage.CSharpApi::ObjectPoolApi()"
+     ]
+    },
+    {
+     "name": "ScalarCalls",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::ScalarCalls()"
+     ]
+    },
+    {
+     "name": "StringsAndFinalizers",
+     "static": true,
+     "overloads": [
+      "Coverage.CSharpApi::StringsAndFinalizers()"
      ]
     },
     {
@@ -2394,6 +2415,74 @@
    "lazy": []
   },
   {
+   "type": "Coverage.ScalarTarget",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ScalarTarget::.ctor()"
+   ],
+   "methods": [
+    {
+     "name": "Four",
+     "static": false,
+     "overloads": [
+      "Coverage.ScalarTarget::Four(System.Int32,System.Int32,System.Int32,System.Int32)"
+     ]
+    },
+    {
+     "name": "Glue",
+     "static": true,
+     "overloads": [
+      "Coverage.ScalarTarget::Glue(System.String,System.String,System.String)"
+     ]
+    },
+    {
+     "name": "Larger",
+     "static": true,
+     "overloads": [
+      "Coverage.ScalarTarget::Larger(System.Single,System.Single)"
+     ]
+    },
+    {
+     "name": "Mix",
+     "static": false,
+     "overloads": [
+      "Coverage.ScalarTarget::Mix(System.Int32,System.Double,System.Boolean)"
+     ]
+    },
+    {
+     "name": "One",
+     "static": false,
+     "overloads": [
+      "Coverage.ScalarTarget::One(System.Byte)"
+     ]
+    },
+    {
+     "name": "Sum",
+     "static": true,
+     "overloads": [
+      "Coverage.ScalarTarget::Sum(System.Int64,System.Single,System.Char)"
+     ]
+    }
+   ],
+   "getters": [
+    "Big",
+    "On",
+    "Rate",
+    "Tiny"
+   ],
+   "setters": [
+    "Big",
+    "On",
+    "Rate",
+    "Tiny"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
    "type": "Coverage.Shapes",
    "kind": "class",
    "constructors": [
@@ -3619,6 +3708,13 @@
      "static": true,
      "overloads": [
       "LuaTestCommon::ReflectionOptIn()"
+     ]
+    },
+    {
+     "name": "StrippingGaps",
+     "static": true,
+     "overloads": [
+      "LuaTestCommon::StrippingGaps()"
      ]
     },
     {
@@ -7561,6 +7657,13 @@
    "hotfix": 0
   },
   {
+   "key": "System.Boolean(System.Double)",
+   "delegates": [
+    "Coverage.ScalarBool"
+   ],
+   "hotfix": 0
+  },
+  {
    "key": "System.Boolean(out System.String)",
    "delegates": [
     "FuncReturnMultivaluesDelegate4"
@@ -7586,6 +7689,13 @@
    "key": "System.Char()",
    "delegates": [
     "Coverage.CharResult"
+   ],
+   "hotfix": 0
+  },
+  {
+   "key": "System.Double(System.Single,System.Boolean,System.Int16)",
+   "delegates": [
+    "Coverage.ScalarMix"
    ],
    "hotfix": 0
   },
@@ -7654,6 +7764,13 @@
    "hotfix": 0
   },
   {
+   "key": "System.Int32(System.String,System.Int32)",
+   "delegates": [
+    "Coverage.ScalarText"
+   ],
+   "hotfix": 0
+  },
+  {
    "key": "System.Int32(System.String,System.Object[]...)",
    "delegates": [
     "Coverage.ParamsCallback"
@@ -7718,6 +7835,13 @@
    "hotfix": 0
   },
   {
+   "key": "System.Single(System.Int32,System.UInt32,System.Int16,System.Char)",
+   "delegates": [
+    "Coverage.ScalarFour"
+   ],
+   "hotfix": 0
+  },
+  {
    "key": "System.String(System.String)",
    "delegates": [
     "FucnReadFileDelegate"
@@ -7755,8 +7879,16 @@
   {
    "key": "void()",
    "delegates": [
+    "Coverage.ScalarNothing",
     "FuncSelfINcreaseDelegate",
     "System.Action"
+   ],
+   "hotfix": 0
+  },
+  {
+   "key": "void(System.Int32,System.Boolean[]...)",
+   "delegates": [
+    "Coverage.ScalarParams"
    ],
    "hotfix": 0
   },
@@ -7937,6 +8069,23 @@
    "properties": [
     "Coverage.IParityResults::NProp get",
     "Coverage.IParityResults::Prop get"
+   ],
+   "events": [],
+   "indexers": []
+  },
+  {
+   "type": "Coverage.IScalars",
+   "methods": [
+    "Coverage.IScalars::Act(System.Int32)",
+    "Coverage.IScalars::Join(System.String,System.Int32)",
+    "Coverage.IScalars::Mul(System.Single,System.Boolean)",
+    "Coverage.IScalars::Plain()"
+   ],
+   "properties": [
+    "Coverage.IScalars::Label get set",
+    "Coverage.IScalars::List get set",
+    "Coverage.IScalars::On get set",
+    "Coverage.IScalars::Rate get set"
    ],
    "events": [],
    "indexers": []

@@ -27,6 +27,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -630,8 +631,19 @@ namespace XLua
                         continue;
                     }
 
+                    // NewSlot: the method implements the interface's, and must not be
+                    // taken for an override of a method the base class LuaBase has
+                    // under the same name. LuaBase.Dispose() is not virtual, and
+                    // CoreCLR refused the type for IDisposable ("Declaration
+                    // referenced in a method implementation cannot be a final method").
                     var method_builder = defineImplementMethod(impl_type_builder, method,
-                        MethodAttributes.Public | MethodAttributes.Final | MethodAttributes.Virtual);
+                        MethodAttributes.Public | MethodAttributes.Final | MethodAttributes.Virtual
+                        | MethodAttributes.NewSlot | MethodAttributes.HideBySig);
+                    // Named as the implementation: for an interface the base class
+                    // implements too (IDisposable, through IEnumerator<T>) the
+                    // runtimes otherwise keep the base class's method, where a C#
+                    // class, such as the source generator's bridge, takes its own.
+                    impl_type_builder.DefineMethodOverride(method_builder, method);
 
                     emitMethodImpl(method, method_builder.GetILGenerator(), true);
                 }
@@ -1332,6 +1344,7 @@ namespace XLua
         private static readonly MethodInfo BindingApi_InvalidOperatorArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidOperatorArguments");
         private static readonly MethodInfo BindingApi_InvalidArguments = typeof(XLua.Binding.BindingApi).GetMethod("InvalidArguments");
         private static readonly MethodInfo BindingApi_InstanceException = typeof(XLua.Binding.BindingApi).GetMethod("InstanceException");
+        private static readonly MethodInfo BindingApi_ExceptionText = typeof(XLua.Binding.BindingApi).GetMethod("ExceptionText", new Type[] { typeof(Exception) });
         private static readonly MethodInfo BindingApi_HandlerExpected = typeof(XLua.Binding.BindingApi).GetMethod("HandlerExpected");
         private static readonly MethodInfo BindingApi_NumberCheck = typeof(XLua.Binding.BindingApi).GetMethod("NumberCheck");
         private static readonly MethodInfo BindingApi_CheckedArgScore = typeof(XLua.Binding.BindingApi).GetMethod("CheckedArgScore",
@@ -1400,6 +1413,7 @@ namespace XLua
             {
                 il.Emit(OpCodes.Ldstr, "c# exception:");
                 il.Emit(OpCodes.Ldloc, ex);
+                il.Emit(OpCodes.Call, BindingApi_ExceptionText);
                 il.Emit(OpCodes.Call, String_Concat);
                 il.Emit(OpCodes.Call, LuaAPI_luaL_error);
             }
@@ -1652,12 +1666,18 @@ namespace XLua
                     indexerOf[accessor] = prop;
                 }
             }
+            // With the overloads that the base classes add to the names declared here
+            // (Utils.InheritedOverloads), as the reflection wrappers bind them.
+            var inheritedMethods = (Utils.InheritedOverloads(toBeWrap, new HashSet<string>(toBeWrap.GetMethods(instanceFlag | BindingFlags.Static)
+                    .Where(m => !m.IsSpecialName && !isMethodInBlackList(m)).Select(m => m.Name))) ?? new List<MethodInfo>())
+                .Where(m => !isMethodInBlackList(m)).ToList();
             var instanceMethods = toBeWrap.GetMethods(instanceFlag)
                 .Where(m =>
                 {
                     PropertyInfo indexer;
                     return indexerOf.TryGetValue(m, out indexer) ? !isIndexerAccessorInBlackList(indexer, m) : !isMethodInBlackList(m);
                 })
+                .Concat(inheritedMethods.Where(m => !m.IsStatic && toBeWrap.GetMethods(instanceFlag).Any(d => d.Name == m.Name && !d.IsSpecialName && !isMethodInBlackList(d))))
                 .Concat(extensionMethods)
                 .Where(m => Utils.IsSupportedMethod(m))
                 .Where(m => !m.IsSpecialName
@@ -1791,6 +1811,7 @@ namespace XLua
 
             var staticMethods = toBeWrap.GetMethods(staticFlag)
                 .Where(m => !isMethodInBlackList(m))
+                .Concat(inheritedMethods.Where(m => m.IsStatic && toBeWrap.GetMethods(staticFlag).Any(d => d.Name == m.Name && !d.IsSpecialName && !isMethodInBlackList(d))))
                 .Where(m => Utils.IsSupportedMethod(m))
                 .Where(m => !m.IsSpecialName).GroupBy(m => m.Name);
 

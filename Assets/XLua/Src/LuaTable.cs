@@ -18,6 +18,7 @@ using LuaCSFunction = XLua.LuaDLL.lua_CSFunction;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Collections;
 
@@ -35,7 +36,7 @@ namespace XLua
         // (typeof(T).IsValueType()), and how Get reads it in its native call
         // (ScalarRead; null for most types). One class, so that IL2CPP
         // compiles one type initializer per T.
-        static class ValueOf<T>
+        internal static class ValueOf<T>
         {
             internal static readonly bool NilRefused = typeof(T).IsValueType();
             internal static readonly ScalarRead<T> Scalar = (ScalarRead<T>)ScalarReaders.For(typeof(T));
@@ -54,10 +55,11 @@ namespace XLua
         // P/Invokes of its get function and lua_settop: the number and boolean
         // types whose get functions are the bridge's own and cannot be
         // replaced (RegisterPushAndGetAndUpdate refuses a type that has one).
+        // LuaBase.EndCall reads the result of a function the same way.
         // conv says how the native side reads the value (1 xlua_tointeger64,
         // 2 lua_tonumber, 3 lua_toboolean), Read converts it as the get
         // function does, with its exceptions. None for every other type.
-        abstract class ScalarRead<T>
+        internal abstract class ScalarRead<T>
         {
             internal readonly int conv;
 
@@ -185,7 +187,7 @@ namespace XLua
         }
 
         // no boxing version get
-        public void Get<TKey, TValue>(TKey key, out TValue value)
+        public void Get<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(TKey key, out TValue value)
         {
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnv.luaEnvLock)
@@ -325,7 +327,7 @@ namespace XLua
         }
 
 
-        public T GetInPath<T>(string path)
+        public T GetInPath<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(string path)
         {
             if (path == null) throw new ArgumentNullException("path"); // xlua.c reads the path as a C string
 #if THREAD_SAFE || HOTFIX_ENABLE
@@ -492,34 +494,60 @@ namespace XLua
             }
         }
 
+        // One step of a GetKeys traversal. Between two steps nothing of it stays
+        // on the Lua stack: the last key waits in `cursor`, a Lua table of its
+        // own. Enumerators can so be advanced in turn, from Lua (a C# call per
+        // step), with other use of the LuaEnv in between, or be left unfinished:
+        // the cursor is collected like any LuaTable. The traversal used to keep
+        // table, key and value on the stack across the yield, where every other
+        // user of the stack moved or removed them.
+        // True: the key is at -2 (below its value); the caller reads it and
+        // restores the stack to oldTop. False: the traversal ended.
+        bool nextKey(RealStatePtr L, LuaTable cursor, int oldTop)
+        {
+            LuaAPI.lua_getref(L, luaReference);
+            cursor.push(L, luaEnv);
+            LuaAPI.xlua_rawgeti(L, -1, 1);
+            int more = LuaAPI.xlua_pnext(L, -3);
+            if (more < 0)
+            {
+                luaEnv.ThrowExceptionFromError(oldTop);
+            }
+            if (more == 0)
+            {
+                return false;
+            }
+            LuaAPI.lua_pushvalue(L, -2);
+            LuaAPI.xlua_rawseti(L, -4, 1);
+            return true;
+        }
+
 #if THREAD_SAFE || HOTFIX_ENABLE
         [Obsolete("not thread safe!", true)]
 #endif
         public IEnumerable GetKeys()
         {
-            var L = State;
             var translator = luaEnv.translator;
-            int oldTop = LuaAPI.lua_gettop(L);
-            try
+            using (LuaTable cursor = luaEnv.NewTable())
             {
-                LuaAPI.lua_getref(L, luaReference);
-                LuaAPI.lua_pushnil(L);
-                int more;
-                while ((more = LuaAPI.xlua_pnext(L, -2)) > 0)
+                while (true)
                 {
-                    yield return translator.GetObject(L, -2);
-                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
-                }
-                if (more < 0)
-                {
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                }
-            }
-            finally
-            {
-                if (luaEnv.rawL != RealStatePtr.Zero)
-                {
-                    LuaAPI.lua_settop(L, oldTop);
+                    var L = State; // throws if the loop's body disposed the env or this table
+                    int oldTop = LuaAPI.lua_gettop(L);
+                    object key;
+                    try
+                    {
+                        if (!nextKey(L, cursor, oldTop))
+                        {
+                            yield break;
+                        }
+                        key = translator.GetObject(L, -2);
+                    }
+                    finally
+                    {
+                        LuaAPI.lua_settop(L, oldTop);
+                    }
+                    yield return key;
                 }
             }
         }
@@ -529,54 +557,55 @@ namespace XLua
 #endif
         public IEnumerable<T> GetKeys<T>()
         {
-            var L = State;
             var translator = luaEnv.translator;
-            int oldTop = LuaAPI.lua_gettop(L);
-            try
+            using (LuaTable cursor = luaEnv.NewTable())
             {
-                LuaAPI.lua_getref(L, luaReference);
-                LuaAPI.lua_pushnil(L);
-                int more;
-                while ((more = LuaAPI.xlua_pnext(L, -2)) > 0)
+                while (true)
                 {
-                    if (translator.Assignable<T>(L, -2))
+                    var L = State; // throws if the loop's body disposed the env or this table
+                    int oldTop = LuaAPI.lua_gettop(L);
+                    T key = default(T);
+                    bool found = false;
+                    try
                     {
-                        T v;
-                        translator.Get(L, -2, out v);
-                        yield return v;
+                        if (!nextKey(L, cursor, oldTop))
+                        {
+                            yield break;
+                        }
+                        if (translator.Assignable<T>(L, -2))
+                        {
+                            translator.Get(L, -2, out key);
+                            found = true;
+                        }
                     }
-                    LuaAPI.lua_pop(luaEnv.L, 1); // throws if the loop's body disposed the env
-                }
-                if (more < 0)
-                {
-                    luaEnv.ThrowExceptionFromError(oldTop);
-                }
-            }
-            finally
-            {
-                if (luaEnv.rawL != RealStatePtr.Zero)
-                {
-                    LuaAPI.lua_settop(L, oldTop);
+                    finally
+                    {
+                        LuaAPI.lua_settop(L, oldTop);
+                    }
+                    if (found)
+                    {
+                        yield return key;
+                    }
                 }
             }
         }
 
         [Obsolete("use no boxing version: Get<TKey, TValue> !")]
-        public T Get<T>(object key)
+        public T Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(object key)
         {
             T ret;
             Get(key, out ret);
             return ret;
         }
 
-        public TValue Get<TKey, TValue>(TKey key)
+        public TValue Get<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(TKey key)
         {
             TValue ret;
             Get(key, out ret);
             return ret;
         }
 
-        public TValue Get<TValue>(string key)
+        public TValue Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(string key)
         {
             TValue ret;
             Get(key, out ret);
@@ -600,7 +629,7 @@ namespace XLua
 #endif
         }
 
-        public T Cast<T>()
+        public T Cast<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>()
         {
             var L = State;
             var translator = luaEnv.translator;

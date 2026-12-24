@@ -98,8 +98,8 @@ GCOptimize types are registered with their array accessors, and that 5,000
 nothing and a Lua string read in C# only the new string, also under
 `THREAD_SAFE` and `HOTFIX_ENABLE` (`XLUA_SOURCE_GEN_STRING_ALLOC`; before
 2026-10-28 those builds allocated an array per string), that strings pushed and
-read on four threads, an env each, come back unchanged (at the same time under
-`THREAD_SAFE` and `HOTFIX_ENABLE`, `XLUA_SOURCE_GEN_STRING_THREADS`), that `SourceGenFallback.Locked`
+read on four threads at the same time, an env each, come back unchanged
+(`XLUA_SOURCE_GEN_STRING_THREADS`), that `SourceGenFallback.Locked`
 (`Test/Native/SourceGenFallback.cs`, an init-only property compiled only in
 this build) works from Lua through the per-member reflection fallback and logs
 its reason once, and that the generated link.xml fragment keeps every lazy or
@@ -661,6 +661,9 @@ slots (36 with `XLUA_EXPORTS=managed`). `native_regression.py`'s
 `_getfieldvalue` against those reads followed by `xlua_tointeger64`,
 `lua_tonumber` or `lua_toboolean` and `lua_settop`: every value kind, raw and
 through `__index`, a failing `__index`, and the 64-bit integers.
+`call_values` (2026-12-24) checks `xlua_to_values`, `xlua_method_prepare`,
+`xlua_pcall_value` and `xlua_call_values` in the same way against the single
+calls they stand for.
 `native_regression.py` also calls exports that `LuaDLL.cs` does not import
 (`check_exported_helpers`, `print_top`), so it needs an `XLUA_EXPORTS=all`
 library. Its `global_state_key` check (2026-10-28) requires `xlua_gl`, the
@@ -825,6 +828,12 @@ an `XLUA_GENERAL` tool and keeps the whole library, so the reduced default
 itself is only compiled here (`editor_compile_check.py`'s `*-minimal*` player
 configurations), not run.
 
+`run_managed.py --define XLUA_PRESET_MINIMAL --native-modules ''` with the
+default library is the pair the package ships on desktop. `CaseStdLibrariesFollowTheBuild`,
+`CaseLibraryPartsFollowTheBuild` and `CaseNativeModulesFollowTheBuild` then
+hold `XLUA_REDUCED_LIBS` to what a minimal library contains; before 2026-12-24
+these three failed there.
+
 ### Vendored Lua against its releases
 
 ```sh
@@ -870,6 +879,29 @@ message names the fix. It runs one process per library, with a timeout
 `mcs`, and for `--runtime dotnet` the .NET SDK. A library cut off in the middle
 is not tested: the Linux loader itself crashes on it (SIGBUS or SIGSEGV)
 before any C# code can report it.
+
+### Bridge regressions in their own processes
+
+```sh
+python3 Test/Native/bridge_regression.py --plugin /absolute/path/libxlua.so --output /absolute/path/output --runtime both
+```
+
+Each file of `Test/Native/BridgeRegression` (except `Program.cs`) is one case
+that the managed suite cannot hold, because its bug ended the process, damaged
+the Lua stack or needs a `LuaEnv` of its own. The script compiles xLua and the
+cases into one program and runs each case alone, on Mono and, with
+`--runtime dotnet` or `both`, on .NET. `--define FORCE_REFLECTION` runs them
+without emitted wrappers. A timeout (`--timeout`, 300 s) kills the process
+group and fails the case. It needs Mono with `mcs`, and for .NET the .NET SDK.
+
+| Case | What it keeps fixed |
+|---|---|
+| `NullChunk` | `DoString(null)` and `LoadString(null)` throw `ArgumentNullException` and leave no value on the Lua stack |
+| `DisposableInterfaceBridge` | an emitted interface bridge for `IDisposable` and `IEnumerator<T>` loads on CoreCLR, and `Dispose` reaches the Lua table |
+| `ResurrectedUserdata` | a userdata that a Lua `__gc` handler kept is an error to use, not another object |
+| `ExceptionTextThrows` | an exception whose `Message` throws becomes a Lua error in nine kinds of member |
+| `TableKeysEnumerators` | `LuaTable.GetKeys` advanced in turn, from Lua, with other calls in between, and left unfinished |
+| `OverrideKeepsBaseOverloads` | a class that overrides or adds one overload keeps the inherited ones (classes, a struct, a generic base, static methods) |
 
 ### The core preset
 
@@ -1307,6 +1339,48 @@ It covers Type objects, overloads, events, delegates, interfaces and a second
 `typeof(T):GetField(name)`. All eight builds (with a minimal player since then) pass on Linux x64 with .NET 10.0.401
 and Mono 6.8. It is no replacement for a Unity editor: no engine, no IL2CPP,
 and .NET instead of Unity's own CoreCLR.
+
+## Members at the edge of what the source generator binds
+
+`Test/Native/source_gen_edges.py` compiles `Test/Native/SourceGenEdges` with
+C# 14 (extension operators, `nuint`, `[OverloadResolutionPriority]`,
+`__arglist`, ref structs, tuples, internal bridges, `[GCOptimize]` structs with
+fields that are not public) and runs it with the source generator, with
+`GEN_CODE_MINIMIZE`, with the minimal preset and without the generator:
+
+```sh
+python3 Test/Native/source_gen_edges.py --plugin BUILD/libxlua.so --output DIR
+```
+
+Each member gives Lua the value that C# has, or a diagnostic says why not; the
+script checks both, and that the generated code has no warnings. It also runs
+the cases of `Test/Native/BridgeRegression` about inherited overloads and
+exceptions whose text throws with generated wrappers. Before the
+fixes of 2026-12-24 the generated builds did not compile and the build without
+the generator ended in the first `LuaEnv`. It needs the .NET SDK and runs on
+.NET only; `build_source_generator.py --test` covers the same rules with C# 9
+and the compiler of Unity 2021.3.
+
+## The phone test, without a phone
+
+[MobileSmoke/PHONE.md](MobileSmoke/PHONE.md) is the test on an iPhone and an
+Android phone. `Test/Native/phone_check.py` checks what can be checked without
+one:
+
+```sh
+python3 Test/Native/phone_check.py --plugin BUILD/libxlua.so --output DIR
+```
+
+It compiles the app of `Test/MobileSmoke/Phone` with xLua as Unity does, on a
+stub of UnityEngine, and runs it on .NET: every check passes, the screen, the
+file and the copied text agree, and a check that ended the last run counts as
+failed and is left out. The plugin needs LuaScript (`-DXLUA_LUASCRIPT=ON`).
+`--mono mono` also runs it on Mono, and `--unity-engine DIR` compiles it against
+real `UnityEngine*.dll` with the defines of iOS and Android players; both need
+`--netstandard DIR`. Then `Test/MobileSmoke/test_phone.py` runs `phone.py`
+against stand-ins for Unity, Xcode, `devicectl` and `adb`: both builds, a crash,
+and the message for each thing that can be missing. IL2CPP, stripping and the
+real programs run only on the Mac with the phones.
 
 ## Lua's official test suites
 
@@ -2630,6 +2704,8 @@ adb, so Unity's server is not needed. A new launcher of Unity uses
   IL2CPP bridges.
 - [The general suite in an IL2CPP player](#the-general-suite-in-an-il2cpp-player)
   (below): the cases of `run_managed.py` in an Android IL2CPP player.
+- [The general suite as IL2CPP code without an editor](#the-general-suite-as-il2cpp-code-without-an-editor)
+  (below): the same on Linux x64, at every stripping level.
 - [Artifact CI](../.github/CI.md): manual native builds and test artifacts with
   no release creation. The real-editor matrix covers Unity 2021.3 LTS, 2022.3
   LTS, 6.0 LTS, 6.3 LTS, and the current 6.6 line when license secrets are
@@ -2747,6 +2823,27 @@ same check per Android player (`page_16k`).
 `unity-matrix.yml` builds X86_64 APKs of the three configurations
 (`il2cpp-suite-build`) and runs them on a KVM emulator of the hosted runner
 (`il2cpp-suite-run`); see [CI.md](../.github/CI.md).
+
+### The general suite as IL2CPP code without an editor
+
+`Test/UnityMatrix/il2cpp_linux.py` runs the same suite as IL2CPP code on
+Linux x64, in a program without the engine and without a Unity licence. It
+builds the UPM package, compiles it as Unity does for a player, strips it with
+Unity's linker and the link.xml that xLua's editor code passes on, and
+compiles il2cpp's C++ with clang. The tools come from an unpacked Linux editor
+image (`unityci/editor`, with `linux-il2cpp`); the script's help says which
+folders. `--stripping` takes the four levels of the Player Settings:
+
+```sh
+python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.0.85f1 \
+    --plugin build/libxlua.so --output O --stripping High
+python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityMatrix/Il2cppLinux/Stripped.cs
+```
+
+The first command keeps the suite's own types, as a game does with
+`[ReflectionUse]`. The second checks what xLua keeps for a game that marks
+nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
+The program contains Unity's libil2cpp, so keep it on your machine.
 
 ## Unity editor tests
 

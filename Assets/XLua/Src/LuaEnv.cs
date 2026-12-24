@@ -20,6 +20,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -195,7 +196,7 @@ namespace XLua
         }
 #endif
 
-        const int LIB_VERSION_EXPECT = 113;
+        const int LIB_VERSION_EXPECT = 114;
         const int CORE_VERSION_EXPECT = 6;
         const int XLUA_ERRCONFIG = 23;
 
@@ -268,6 +269,9 @@ namespace XLua
                     throw new Exception("xlua_check_struct_accessors failed");
                 }
 #endif
+#if XLUA_REDUCED_LIBS
+                RemoveUnsafeLibraries();
+#endif
                 LuaAPI.luaopen_i64lib(rawL);
 #if XLUA_BRIDGE_CHECKS
                 // The registry checks (owner decision Q37): on LuaJIT the int64 metamethods
@@ -281,7 +285,7 @@ namespace XLua
                 translator.OpenLib(rawL);
                 ObjectTranslatorPool.Instance.Add(rawL, translator);
 
-                LuaAPI.lua_atpanic(rawL, StaticLuaCallbacks.Panic);
+                LuaAPI.lua_atpanic(rawL, StaticLuaCallbacks.PanicFunction);
 
 #if !XLUA_GENERAL
                 LuaAPI.lua_pushstdcallcfunction(rawL, StaticLuaCallbacks.Print);
@@ -386,12 +390,14 @@ namespace XLua
 
                 Binding.BindingRegistry.ApplyTo(this, translator);
 
-                if (initers != null)
+                Action<LuaEnv, ObjectTranslator>[] added;
+                lock (initers)
                 {
-                    for (int i = 0; i < initers.Count; i++)
-                    {
-                        initers[i](this, translator);
-                    }
+                    added = initers.ToArray();
+                }
+                foreach (var initer in added)
+                {
+                    initer(this, translator);
                 }
 
                 translator.CreateArrayMetatable(rawL);
@@ -430,6 +436,76 @@ namespace XLua
         internal const LuaLibs DefaultLibraries = LuaLibs.All & ~LuaLibs.Debug;
 #else
         internal const LuaLibs DefaultLibraries = LuaLibs.All;
+#endif
+
+#if XLUA_REDUCED_LIBS
+        // The minimal preset (XLUA_REDUCED_LIBS) takes away what a native library built with
+        // XLUA_PRESET=minimal does not contain, for a project that uses another
+        // library with it: the default plugin in the Editor, or the only library
+        // that a package has for a platform. That library's build decides alone, so an
+        // option it was built with (XLUA_PRESET=minimal XLUA_LUASOCKET=ON) stays.
+        // Before any Lua code runs, so nothing holds a reference.
+        void RemoveUnsafeLibraries()
+        {
+            if (NativePlugin.IsPreset(NativePlugin.BuildInfo(), "minimal"))
+            {
+                return;
+            }
+            RemoveFields("_G", null, "io", "dofile", "loadfile");
+            RemoveFields("os", null, "execute", "exit", "getenv", "remove", "rename", "setlocale", "tmpname");
+            RemoveFields("package", null, "loadlib");
+            RemoveFields("package", "loaded", "io");
+            RemoveFields("package", "preload", "socket", "socket.core", "mime", "mime.core");
+            // The io library's default files (liolib.c), which debug.getregistry() shows. The
+            // metatable of files, "FILE*", stays: stdin, stdout and stderr need it for their
+            // __gc, and without a file it opens none.
+            foreach (string name in new[] { "_IO_input", "_IO_output" })
+            {
+                LuaAPI.xlua_pushasciistring(rawL, name);
+                LuaAPI.lua_pushnil(rawL);
+                LuaAPI.lua_rawset(rawL, LuaIndexes.LUA_REGISTRYINDEX);
+            }
+            // The searchers are preload, Lua, C and C root (loadlib.c).
+            int top = LuaAPI.lua_gettop(rawL);
+            foreach (string name in new[] { "searchers", "loaders" }) // LuaJIT: loaders, or both names for one table
+            {
+                if (LuaAPI.xlua_getglobal(rawL, "package") == 0 && LuaAPI.lua_istable(rawL, -1))
+                {
+                    LuaAPI.xlua_pushasciistring(rawL, name);
+                    LuaAPI.lua_rawget(rawL, -2);
+                    for (int i = 4; i > 2 && LuaAPI.lua_istable(rawL, -1); i--)
+                    {
+                        LuaAPI.lua_pushnil(rawL);
+                        LuaAPI.xlua_rawseti(rawL, -2, i);
+                    }
+                }
+                LuaAPI.lua_settop(rawL, top);
+            }
+        }
+
+        // Sets fields of a global table, or of a table in it, to nil.
+        void RemoveFields(string global, string field, params string[] names)
+        {
+            int top = LuaAPI.lua_gettop(rawL);
+            if (LuaAPI.xlua_getglobal(rawL, global) == 0 && LuaAPI.lua_istable(rawL, -1))
+            {
+                if (field != null)
+                {
+                    LuaAPI.xlua_pushasciistring(rawL, field);
+                    LuaAPI.lua_rawget(rawL, -2);
+                }
+                if (LuaAPI.lua_istable(rawL, -1))
+                {
+                    foreach (string name in names)
+                    {
+                        LuaAPI.xlua_pushasciistring(rawL, name);
+                        LuaAPI.lua_pushnil(rawL);
+                        LuaAPI.lua_rawset(rawL, -3);
+                    }
+                }
+            }
+            LuaAPI.lua_settop(rawL, top);
+        }
 #endif
 
         static readonly KeyValuePair<LuaLibs, string>[] libraryNames = {
@@ -743,15 +819,27 @@ namespace XLua
             }
         }
 
-        private static List<Action<LuaEnv, ObjectTranslator>> initers = null;
+        private static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
+
+        /// <summary>
+        /// Registers the generated bindings of an assembly loaded while the game
+        /// runs, such as a hot-update assembly. xLua finds them by itself from
+        /// <see cref="AppDomain.AssemblyLoad"/>; call this after loading the
+        /// assembly on a runtime that does not raise that event. Calling it twice
+        /// does no harm.
+        /// </summary>
+        public static void RegisterAssembly(System.Reflection.Assembly assembly)
+        {
+            if (assembly == null) throw new ArgumentNullException("assembly");
+            Binding.BindingRegistry.RegisterAssembly(assembly);
+        }
 
         public static void AddIniter(Action<LuaEnv, ObjectTranslator> initer)
         {
-            if (initers == null)
+            lock (initers)
             {
-                initers = new List<Action<LuaEnv, ObjectTranslator>>();
+                initers.Add(initer);
             }
-            initers.Add(initer);
         }
 
         public LuaTable Global
@@ -846,8 +934,7 @@ namespace XLua
 
                     if (LuaAPI.lua_pcall(_L, 0, -1, errFunc) == 0)
                     {
-                        LuaAPI.lua_remove(_L, errFunc);
-                        return translator.popValues(_L, oldTop);
+                        return translator.popValues(_L, errFunc);
                     }
                     else
                         ThrowExceptionFromError(oldTop);
@@ -946,8 +1033,7 @@ namespace XLua
                     }
                     if (LuaAPI.lua_pcall(_L, args.Length, -1, errFunc) == 0)
                     {
-                        LuaAPI.lua_remove(_L, errFunc);
-                        return translator.popValues(_L, oldTop);
+                        return translator.popValues(_L, errFunc);
                     }
                 }
                 ThrowExceptionFromError(oldTop);
@@ -1326,7 +1412,12 @@ namespace XLua
             CS = CS or {}
             setmetatable(CS, metatable)
 
-            typeof = function(t) return t.UnderlyingSystemType end
+            typeof = function(t)
+                if t == nil then
+                    error('typeof needs a C# type, such as typeof(CS.UnityEngine.GameObject), and got nil: a type is reached through CS', 2)
+                end
+                return t.UnderlyingSystemType
+            end
             cast = xlua.cast
             if not setfenv or not getfenv then
                 -- Captured now: LuaOptions.Libraries may reduce debug afterwards.
@@ -1383,7 +1474,13 @@ namespace XLua
                         cflag = '_c'
                         k = 'ctor'
                     end
-                    local f = type(v) == 'function' and v or nil
+                    -- A patch is a function; nil or false removes it. Anything else
+                    -- used to remove the patch without a word.
+                    if v and type(v) ~= 'function' then
+                        (x_error or error)('xlua.hotfix: the patch of ' .. tostring(k) .. ' must be a function, or nil or false to remove it, got a '
+                            .. type(v), 2)
+                    end
+                    local f = v or nil
                     access(cs, cflag .. '__Hotfix0_'..k, f) -- at least one
                     pcall(function()
                         for i = 1, 99 do

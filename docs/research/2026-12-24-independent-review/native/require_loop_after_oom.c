@@ -6,7 +6,7 @@
  * Build the library from the repository root (out of tree), then this file:
  *   cmake -S build -B out55 -DLUA_VERSION=5.5.1 -DXLUA_LUASCRIPT=ON -DXLUA_BUFFER=ON -DCMAKE_BUILD_TYPE=Release
  *   cmake --build out55
- *   cc require_loop_after_oom.c -Lout55 -lxlua -Wl,-rpath,$PWD/out55 -o require_loop_after_oom && ./require_loop_after_oom
+ *   cc docs/research/2026-12-24-independent-review/native/require_loop_after_oom.c -Lout55 -lxlua -Wl,-rpath,$PWD/out55 -o require_loop_after_oom && ./require_loop_after_oom
  * Use -DLUA_VERSION=5.4.9 for Lua 5.4. With -DXLUA_SANITIZE=address,undefined in the
  * library, add -fsanitize=address,undefined to the cc line and run with
  * ASAN_OPTIONS=detect_leaks=0.

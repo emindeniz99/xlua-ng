@@ -31,6 +31,8 @@
  */
 
 #define XLUA_AMALGAMATION
+/* xlua_build_info (xlua_core.c): the legacy preset without LuaSocket. */
+#define XLUA_BUILD_INFO "preset=legacy,libs=all,os_full=on,loadlib=on,dofile=on,luasocket=off,mime=off,luascript=off,buffer=off,bytecode_only=off"
 #define LUA_USE_LONGJMP
 /* libxlua's Lua hooks (build/xlua_luahooks.h, through luaconf.h): the C budget of
    the string and table functions, as in the CMake builds. */

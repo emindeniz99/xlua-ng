@@ -16,6 +16,13 @@ namespace XLua
 
 namespace XLua.Cast
 {
+    // Only Lua names the types below, as CS.XLua.Cast.Int32(1). Unity's linker goes by the name of this attribute,
+    // so it needs no reference to the engine.
+    [System.AttributeUsage(System.AttributeTargets.Constructor)]
+    sealed class PreserveAttribute : System.Attribute
+    {
+    }
+
     public class Any<T> : RawObject
     {
         T mTarget;
@@ -36,6 +43,7 @@ namespace XLua.Cast
 
     public class Byte : Any<byte>
     {
+        [Preserve]
         public Byte(byte i) : base(i)
         {
         }
@@ -43,6 +51,7 @@ namespace XLua.Cast
 
     public class SByte : Any<sbyte>
     {
+        [Preserve]
         public SByte(sbyte i) : base(i)
         {
         }
@@ -50,6 +59,7 @@ namespace XLua.Cast
 
     public class Char : Any<char>
     {
+        [Preserve]
         public Char(char i) : base(i)
         {
         }
@@ -57,6 +67,7 @@ namespace XLua.Cast
 
     public class Int16 : Any<short>
     {
+        [Preserve]
         public Int16(short i) : base(i)
         {
         }
@@ -64,6 +75,7 @@ namespace XLua.Cast
 
     public class UInt16 : Any<ushort>
     {
+        [Preserve]
         public UInt16(ushort i) : base(i)
         {
         }
@@ -71,6 +83,7 @@ namespace XLua.Cast
 
     public class Int32 : Any<int>
     {
+        [Preserve]
         public Int32(int i) : base(i)
         {
         }
@@ -78,6 +91,7 @@ namespace XLua.Cast
 
     public class UInt32 : Any<uint>
     {
+        [Preserve]
         public UInt32(uint i) : base(i)
         {
         }
@@ -85,6 +99,7 @@ namespace XLua.Cast
 
     public class Int64 : Any<long>
     {
+        [Preserve]
         public Int64(long i) : base(i)
         {
         }
@@ -92,6 +107,7 @@ namespace XLua.Cast
 
     public class UInt64 : Any<ulong>
     {
+        [Preserve]
         public UInt64(ulong i) : base(i)
         {
         }
@@ -99,6 +115,7 @@ namespace XLua.Cast
 
     public class Float : Any<float>
     {
+        [Preserve]
         public Float(float i) : base(i)
         {
         }

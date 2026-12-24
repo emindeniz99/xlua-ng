@@ -65,6 +65,8 @@ luaopen_i64lib
 luaopen_xlua
 pcall_prepare
 xluaL_loadbuffer
+xlua_build_info
+xlua_call_values
 xlua_check_registry_refs
 xlua_check_struct_accessors
 xlua_core_call XLUA_LUASCRIPT
@@ -102,6 +104,7 @@ xlua_is_eq_str
 xlua_isinteger_number
 xlua_memory_snapshot XLUA_MEMORY_SNAPSHOT
 xlua_memory_snapshot_free XLUA_MEMORY_SNAPSHOT
+xlua_method_prepare
 xlua_number_kind
 xlua_pack_decimal
 xlua_pack_double
@@ -115,6 +118,7 @@ xlua_pack_int16_t
 xlua_pack_int32_t
 xlua_pack_int64_t
 xlua_pack_int8_t
+xlua_pcall_value
 xlua_pgettable
 xlua_pgettable_bypath
 xlua_plen
@@ -139,6 +143,7 @@ xlua_running
 xlua_set_csharp_wrapper_caller
 xlua_setglobal
 xlua_tag
+xlua_to_values
 xlua_tocsobj_fast
 xlua_tocsobj_safe
 xlua_tointeger

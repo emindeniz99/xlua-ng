@@ -289,7 +289,7 @@ static void core_hook(lua_State *L, lua_Debug *ar) {
 	xlua_core_t *xc = xlua_core_of(L);
 	int reason = 0;
 #if !defined(XLUA_CORE_ONLY)
-	if (ar->event != LUA_HOOKCOUNT && ar->event != LUA_HOOKLINE) {
+	if (((1 << ar->event) & (LUA_MASKCOUNT | LUA_MASKLINE)) == 0) {
 		if (xc->prof_hook != NULL) {  /* call and return events */
 			xc->prof_hook(L, ar);
 		}

@@ -11,6 +11,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -108,6 +110,12 @@ namespace XLua.SourceGenerator
             public readonly HashSet<string> Own = new HashSet<string>();
             public readonly Dictionary<string, HashSet<string>> Additional = new Dictionary<string, HashSet<string>>();
             public readonly Dictionary<string, int> Sizes = new Dictionary<string, int>();
+            public readonly Compilation Compilation;
+
+            public GcConfig(Compilation compilation)
+            {
+                Compilation = compilation;
+            }
 
             public void Add(ITypeSymbol t, int flag)
             {
@@ -197,8 +205,92 @@ namespace XLua.SourceGenerator
             return null;
         }
 
+        // The state of a struct that Pack and UnPack do not carry, or null: they
+        // read and write its public fields and [AdditionalProperties], so the
+        // value of any other field would be lost on the way through Lua (an
+        // auto-property, a record struct, DateTime, int?). A field is carried
+        // when it is the storage of an additional property: of an auto-property, or
+        // by its name and type (UnityEngine.Ray keeps m_Origin and m_Direction and
+        // has the properties origin and direction); or when public fields overlap
+        // it in an explicit layout (Color32's `rgba` over r, g, b and a).
+        static string HiddenState(ITypeSymbol t, GcConfig cfg)
+        {
+            const string unnamedState = "keeps its value in fields that are not public, which packing would lose";
+            // Roslyn does not read the private fields of the types it knows by
+            // name from metadata.
+            if (t.SpecialType != SpecialType.None && t.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                return unnamedState;
+            var hidden = t.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst && f.DeclaredAccessibility != Accessibility.Public).ToList();
+            if (hidden.Count == 0) return null;
+            var additional = AdditionalProperties(t, cfg).ToList();
+            hidden.RemoveAll(f => additional.Any(p => AutoProperty(f) != null ? p.Name == AutoProperty(f)
+                : SymbolEqualityComparer.Default.Equals(p.Type, f.Type) && BareName(p.Name) == BareName(f.Name)));
+            hidden.RemoveAll(f => IsOverlapped(f, t, cfg));
+            if (hidden.Count == 0) return null;
+            // The framework's reference assemblies stand _dummyPrimitive for private fields.
+            if (hidden[0].Name.StartsWith("_dummy")) return unnamedState;
+            string property = AutoProperty(hidden[0]);
+            return property != null
+                ? "keeps the property '" + property + "' in a field that is not public, which packing would lose (mark the property [AdditionalProperties] if it has a public get and set accessor)"
+                : "has the field '" + hidden[0].Name + "', which is not public, so packing would lose it";
+        }
+
+        // Origin, origin, _origin and m_Origin are one name.
+        static string BareName(string name)
+        {
+            string bare = (name.StartsWith("m_") ? name.Substring(2) : name).TrimStart('_');
+            return bare.Length == 0 ? name : char.ToLowerInvariant(bare[0]) + bare.Substring(1);
+        }
+
+        // The auto-property that f stores, by name, or null; a field from
+        // metadata shows it only in its own name.
+        static string AutoProperty(IFieldSymbol f)
+        {
+            if (f.AssociatedSymbol is IPropertySymbol p) return p.Name;
+            return f.Name.StartsWith("<") && f.Name.EndsWith(">k__BackingField") ? f.Name.Substring(1, f.Name.IndexOf('>') - 1) : null;
+        }
+
+        // Whether public fields cover every byte of f in an explicit layout.
+        static bool IsOverlapped(IFieldSymbol f, ITypeSymbol t, GcConfig cfg)
+        {
+            int start = FieldOffset(f, cfg), size = SizeOf(f.Type, cfg);
+            if (start < 0 || size < 0) return false;
+            var covered = new HashSet<int>();
+            foreach (var p in PublicFields(t))
+            {
+                int at = FieldOffset(p, cfg), n = SizeOf(p.Type, cfg);
+                for (int i = 0; at >= 0 && i < n; i++) covered.Add(at + i);
+            }
+            return Enumerable.Range(start, size).All(covered.Contains);
+        }
+
+        // [FieldOffset], or -1. In metadata it is no attribute but the field
+        // layout table, which Roslyn's symbols do not show.
+        static int FieldOffset(IFieldSymbol f, GcConfig cfg)
+        {
+            foreach (var a in f.GetAttributes())
+            {
+                if (a.AttributeClass != null && a.AttributeClass.ToDisplayString() == "System.Runtime.InteropServices.FieldOffsetAttribute"
+                    && a.ConstructorArguments.Length == 1 && a.ConstructorArguments[0].Value is int offset) return offset;
+            }
+            var assembly = f.ContainingAssembly;
+            if (assembly == null || f.OriginalDefinition.MetadataToken == 0) return -1;
+            try
+            {
+                var metadata = (cfg.Compilation.GetMetadataReference(assembly) as PortableExecutableReference)?.GetMetadata() as AssemblyMetadata;
+                if (metadata == null) return -1;
+                var reader = metadata.GetModules()[0].GetMetadataReader();
+                return reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(f.OriginalDefinition.MetadataToken)).GetOffset();
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
         // Generator.cs SizeOf: the packed size, or -1 when a field is not a
-        // primitive, decimal or packable struct.
+        // primitive, decimal or packable struct, or a field that is not public
+        // would be lost (HiddenState).
         static int SizeOf(ITypeSymbol t, GcConfig cfg)
         {
             int size;
@@ -207,6 +299,7 @@ namespace XLua.SourceGenerator
             string key = Names.Clr(t);
             if (cfg.Sizes.TryGetValue(key, out size)) return size;
             cfg.Sizes[key] = -1; // a struct cannot contain itself; this also ends cycles
+            if (HiddenState(t, cfg) != null) return -1;
             size = 0;
             foreach (var f in PublicFields(t))
             {
@@ -243,6 +336,14 @@ namespace XLua.SourceGenerator
                 Type = t, Clr = clr, Id = ClassName(clr).Substring(2), Flag = flag, IsEnum = t.TypeKind == TypeKind.Enum,
                 Size = t.TypeKind == TypeKind.Enum ? 4 : SizeOf(t, cfg), Fields = fields, Groups = groups,
             };
+        }
+
+        // Why a struct whose public fields hold its whole value is not packed.
+        static string NotPacked(StructType s)
+        {
+            var f = s.Fields.First(x => x.Size == -1);
+            return "has the public " + (f.IsField ? "field" : "property") + " '" + f.Name + "' of type " + Names.Clr(f.Type)
+                + ", which is not a primitive, decimal or packable struct";
         }
 
         // The XLua runtime and the assemblies that reference it: only those can
@@ -295,7 +396,7 @@ namespace XLua.SourceGenerator
         static StructSet BuildStructs(Compilation compilation, EquatableArray<ConfigEntry> entries, Dictionary<string, ITypeSymbol> typed,
             List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx)
         {
-            var cfg = new GcConfig();
+            var cfg = new GcConfig(compilation);
             Func<string, ITypeSymbol> resolve = name =>
             {
                 ITypeSymbol symbol;
@@ -359,6 +460,8 @@ namespace XLua.SourceGenerator
                     || s.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || !seen.Add(s.Clr)) continue;
                 bool refStruct = MemberContext.IsUnsupported(s.Type);
                 string why = s.IsEnum ? null : refStruct ? "is a ref struct, which cannot cross the bridge" : Unassignable(s.Type, cfg);
+                // No public field that generated code could fill from a table.
+                if (why == null && IsCopyStruct(s.Type) && s.Fields.Count == 0) why = HiddenState(s.Type, cfg);
                 if (why == null) all.Add(s);
                 else if (s.Own) set.NotPackable.Add(s.Clr + "|" + why + (refStruct ? "" : "; it is pushed boxed, and Lua tables convert to it through reflection"));
             }
@@ -379,7 +482,7 @@ namespace XLua.SourceGenerator
                     set.Tables.Add(s);
                     set.Getters[s.Clr] = s;
                     if (s.Type.IsValueType && s.Own)
-                        set.NotPackable.Add(s.Clr + "|has a public field that is not a primitive, decimal or packable struct; Lua tables convert to it field by field, but it is pushed boxed, as with the legacy generator");
+                        set.NotPackable.Add(s.Clr + "|" + (HiddenState(s.Type, cfg) ?? NotPacked(s)) + "; Lua tables convert to it field by field, but it is pushed boxed");
                 }
             }
 
@@ -551,6 +654,11 @@ namespace XLua.SourceGenerator
             // default(T) for nil or nothing (owner decision Q35 of 2026-10-28);
             // an argument raises (Q22, Q34).
             w.Open("internal static void Get_" + s.Id + "(global::XLua.ObjectTranslator translator, global::System.IntPtr L, int index, out " + cs + " val, bool result = false)");
+            if (!s.IsEnum)
+            {
+                w.Line("global::System.IntPtr block = " + Api + ".TryStructBuffer(translator, L, index, " + slot + ");");
+                w.Line("if (block != global::System.IntPtr.Zero && " + pack + ".UnPack(block, 0, out val)) return;");
+            }
             w.Line(LuaTypes + " type = " + LuaAPI + ".lua_type(L, index);");
             w.Open("if (type == " + LuaTypes + ".LUA_TUSERDATA)");
             // Another type's userdata, such as a C# object of another class,
@@ -658,9 +766,9 @@ namespace XLua.SourceGenerator
                 w.Open("try");
             }
             w.Line("val = " + (s.Type.IsTupleType ? "default(" + cs + ")" : New(s.Type)) + ";");
-            w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
             var fields = TableFields(s.Type).ToList();
             // A struct table that sets none of the fields raises (Utils.StructTableSetNoField, xLua#751).
+            if (fields.Count > 0) w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
             bool countSet = s.Type.IsValueType && fields.Count > 0;
             if (countSet) w.Line("int __xlua_set = 0;");
             foreach (var f in fields)
@@ -807,8 +915,11 @@ namespace XLua.SourceGenerator
             w.Line();
             w.Open("internal static void UnPack(global::XLua.ObjectTranslator translator, global::System.IntPtr L, int idx, out " + cs + " val)");
             w.Line("val = " + (s.Type.IsTupleType ? "default(" + cs + ")" : New(s.Type)) + ";");
-            w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
-            w.Line("int __xlua_set = 0;");
+            if (s.Fields.Count > 0)
+            {
+                w.Line("int top = " + LuaAPI + ".lua_gettop(L);");
+                w.Line("int __xlua_set = 0;");
+            }
             foreach (var f in s.Fields)
             {
                 w.Open("if (" + Utils + ".LoadField(L, idx, " + Names.Literal(f.Name) + "))");

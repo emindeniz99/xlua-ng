@@ -41,12 +41,17 @@ namespace XLua.SourceGenerator
 
         public static readonly DiagnosticDescriptor MemberDropped = Make("XLSG004",
             "Member not bound",
-            "'{0}': {1}; Lua does not see it, as with the legacy generator",
+            "'{0}': {1}; Lua does not see it",
             DiagnosticSeverity.Info);
 
         public static readonly DiagnosticDescriptor MemberFallback = Make("XLSG004",
             "Member left to reflection",
             "'{0}': {1}; Lua reaches it through reflection (the legacy generator dropped it), and the first use logs this in the Editor and development builds",
+            DiagnosticSeverity.Info);
+
+        public static readonly DiagnosticDescriptor MethodDoesNothing = Make("XLSG004",
+            "Method does nothing in this build",
+            "'{0}': {1}: a [Conditional] method, and {2} is not defined in this build, so the compiler leaves out the call; Lua can call it, and it does nothing, as for C# callers",
             DiagnosticSeverity.Info);
 
         public static readonly DiagnosticDescriptor TypeNotWrapped = Make("XLSG004",

@@ -4,6 +4,11 @@ using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEditor.Build.Reporting;
+#if XLUA_SMOKE_PHONE
+using App=PhoneTest; // prepare.py --phone
+#else
+using App=XluaSmoke;
+#endif
 public static class SmokeBuild {
  static string Output(string name) {
   var root=Environment.GetEnvironmentVariable("XLUA_SMOKE_OUTPUT_ROOT");
@@ -14,7 +19,9 @@ public static class SmokeBuild {
  // size_report.py sets these for release size builds; unset, the smoke builds are unchanged.
  static string Env(string name) { var v=Environment.GetEnvironmentVariable(name); return string.IsNullOrEmpty(v)?null:v; }
  static T EnvEnum<T>(string name,T fallback) { var v=Env(name); return v==null?fallback:(T)Enum.Parse(typeof(T),v); }
+#if !XLUA_SMOKE_PHONE
  public static void CheckEditor() { Debug.Log(XluaSmoke.Run()); }
+#endif
  // Puts XLUA_SMOKE_DEFINES into the Player Settings of the active build target in a launch of its own,
  // so that the next launch compiles the Editor and the scripts with them, as in a project that has them
  // already: with XLUA_CORE_ONLY, XLua.Editor and its build callbacks are then not loaded during the build.
@@ -71,7 +78,7 @@ public static class SmokeBuild {
  }
  static void Build(BuildTarget target,string path,ScriptingImplementation backend=ScriptingImplementation.IL2CPP) {
   var named=UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(target));
-  PlayerSettings.companyName="XluaNg";PlayerSettings.productName="XluaNgSmoke";
+  PlayerSettings.companyName="XluaNg";PlayerSettings.productName=Env("XLUA_SMOKE_PRODUCT")??"XluaNgSmoke";
   PlayerSettings.SetApplicationIdentifier(named,Env("XLUA_SMOKE_APP_ID")??"org.xluang.smoke");
   PlayerSettings.allowUnsafeCode=true;
   PlayerSettings.SetScriptingBackend(named,backend);
@@ -111,7 +118,7 @@ public static class SmokeBuild {
   EditorUserBuildSettings.development=!release;
   CopyVariantImportSettings();
   var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-  new GameObject("XluaSmoke").AddComponent<XluaSmoke>();
+  new GameObject("XluaSmoke").AddComponent<App>();
   EditorSceneManager.SaveScene(scene,"Assets/Smoke.unity");
   Debug.Log("XLUA_NG_BUILD_SETTINGS: "+target+" unity="+Application.unityVersion+" release="+release+
    " stripping="+PlayerSettings.GetManagedStrippingLevel(named)+" stripEngineCode="+PlayerSettings.stripEngineCode+

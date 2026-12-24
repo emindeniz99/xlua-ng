@@ -214,6 +214,10 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # The pair the package ships on desktop: scripts must not reach what a minimal library lacks.
+      - name: Run managed suite with the minimal preset on the default library (XLUA_REDUCED_LIBS)
+        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
+        run: python3 Test/Native/run_managed.py --define XLUA_PRESET_MINIMAL --native-modules "" --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/managed-tests/minimal-default-library"
       - name: Measure C# coverage of the runtime and the tools (Mono coverage profiler)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Test/Native/coverage_cs.py --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/cs-coverage"
@@ -559,6 +563,14 @@ jobs:
           python3 Test/Native/native_regression.py "$plugin"
           python3 Test/Native/run_core.py --bridge --retry-stop-latency --timeout 600 --plugin "$plugin" \
             --output "$RUNNER_TEMP/core-bridge"
+      - name: Run the bridge regressions that need a process of their own (bridge_regression.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/bridge_regression.py --plugin "$plugin" --output "$RUNNER_TEMP/bridge-regression" --runtime both
       - name: Run xLua compiled as Unity compiles it, on .NET and Mono (unity_path_check.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10
@@ -567,6 +579,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/unity_path_check.py --plugin "$plugin" --output "$RUNNER_TEMP/unity-path"
+      - name: Compile and run members at the edge of the source generator (source_gen_edges.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/source_gen_edges.py --plugin "$plugin" --output "$RUNNER_TEMP/source-gen-edges"
       - name: Check the errors for a missing, damaged or wrong library (beginner_errors.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10
@@ -583,6 +603,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/doc_samples.py --plugin "$plugin" --output "$RUNNER_TEMP/doc-samples"
+      - name: Run the phone test's checks and script without a phone (phone_check.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/phone_check.py --plugin "$plugin" --output "$RUNNER_TEMP/phone-check"
       - name: Build a bytecode-only library and the library that compiles its scripts
         if: matrix.lua == '5.5.1'
         run: |

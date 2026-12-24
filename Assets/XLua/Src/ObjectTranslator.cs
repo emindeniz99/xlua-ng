@@ -22,6 +22,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -111,6 +112,13 @@ namespace XLua
 		internal LuaEnv luaEnv;
         // Set while LuaEnv.Dispose closes the state (StaticLuaCallbacks.LuaGC).
         internal bool closing;
+
+#if !SINGLE_ENV
+        // This translator's entry in ObjectTranslatorPool, which every C# function
+        // called from Lua may publish again when environments alternate: the envs
+        // of several threads, or two on one.
+        internal ObjectTranslatorPool.Found poolEntry;
+#endif
 		internal StaticLuaCallbacks metaFunctions;
 		internal List<Assembly> assemblies;
 		private LuaCSFunction importTypeFunction,loadAssemblyFunction, castFunction;
@@ -166,8 +174,22 @@ namespace XLua
             return true;
         }
 
+        internal int appliedIniters = -1; // of BindingRegistry's; -1 until the env runs them (LuaEnv's constructor)
+
+        // Called where a type, delegate type or interface is new to this env: its
+        // bindings can be in an assembly loaded after the env (BindingRegistry.RegisterLate).
+        void registerLateBindings()
+        {
+            Binding.BindingRegistry.RegisterLate();
+            if (appliedIniters >= 0 && appliedIniters != Binding.BindingRegistry.IniterCount)
+            {
+                Binding.BindingRegistry.ApplyTo(luaEnv, this);
+            }
+        }
+
         void loadType(RealStatePtr L, Type type, bool again)
         {
+            registerLateBindings();
             Utils.EnsureStack(L, Utils.RegisterStack);
             LuaAPI.luaL_newmetatable(L, Utils.MetatableKey(type)); //Create the metatable first; loading may need it.
             LuaAPI.lua_pop(L, 1);
@@ -572,6 +594,8 @@ namespace XLua
                 IEnumerable<IGrouping<MethodInfo, Type>> groups = (from type in cs_call_lua
                               where typeof(Delegate).IsAssignableFrom(type) && type != typeof(Delegate) && type != typeof(MulticastDelegate)
                               where !type.GetMethod("Invoke").GetParameters().Any(paramInfo => paramInfo.ParameterType.IsGenericParameter)
+                              // Pointers, function pointers and ref structs have no bridge.
+                              where !Utils.HasUnsupportedType(type.GetMethod("Invoke"))
                                select type).GroupBy(t => t.GetMethod("Invoke"), new CompareByArgRet());
 
                 interfaces = cs_call_lua.Where(type=>type.IsInterface()).ToList();
@@ -623,7 +647,7 @@ namespace XLua
             }
             var parameters = delegateMethod.GetParameters();
             // The generic Action and Func methods take at most four parameters.
-            if (parameters.Length > 4
+            if (parameters.Length > 4 || Utils.IsUnsupportedType(delegateMethod.ReturnType)
 #if !XLUA_GENERAL
                 || (delegateMethod.ReturnType.IsValueType() && delegateMethod.ReturnType != typeof(void))
 #endif
@@ -635,7 +659,7 @@ namespace XLua
             {
                 foreach (var pinfo in parameters)
                 {
-                    if (pinfo.ParameterType.IsValueType() || pinfo.ParameterType.IsByRef)
+                    if (pinfo.ParameterType.IsValueType() || pinfo.ParameterType.IsByRef || Utils.IsUnsupportedType(pinfo.ParameterType))
                     {
                         genericDelegateCreator = (x) => null;
                         break;
@@ -684,6 +708,7 @@ namespace XLua
         {
             // Generated bindings first (XLua.Binding.AssemblyBindings.Delegate),
             // keyed by the delegate type.
+            registerLateBindings();
             DelegateBridge generatedBridge = bridge as DelegateBridge;
             Func<DelegateBridge, Delegate> generatedCreator;
             if (generatedBridge != null && Binding.BindingRegistry.TryGetDelegateCreator(delegateType, out generatedCreator))
@@ -918,6 +943,7 @@ namespace XLua
         {
             Func<int, LuaEnv, LuaBase> creator;
 
+            registerLateBindings();
             if (!interfaceBridgeCreators.TryGetValue(interfaceType, out creator)
                 && !Binding.BindingRegistry.TryGetInterfaceBridge(interfaceType, out creator))
             {
@@ -940,6 +966,9 @@ namespace XLua
         public void CreateArrayMetatable(RealStatePtr L)
         {
             Utils.BeginObjectRegister(null, L, this, 0, 0, 1, 0, common_array_meta);
+            LuaAPI.xlua_pushasciistring(L, "__pairs");
+            LuaAPI.lua_pushstdcallcfunction(L, StaticLuaCallbacks.ArrayPairs);
+            LuaAPI.lua_rawset(L, Utils.OBJ_META_IDX - 2);
             Utils.RegisterFunc(L, Utils.GETTER_IDX, "Length", StaticLuaCallbacks.ArrayLength);
             Utils.EndObjectRegister(null, L, this, null, null,
                  typeof(System.Array), StaticLuaCallbacks.ArrayIndexer, StaticLuaCallbacks.ArrayNewIndexer);
@@ -1081,6 +1110,7 @@ namespace XLua
             // name, which finds it even after an obfuscator renamed it, and needs no
             // search through every assembly. Types without an entry are looked up
             // by their current name.
+            Binding.BindingRegistry.RegisterLate();
             Type named = Binding.BindingRegistry.TypeByName(className);
             if (named != null)
             {
@@ -1177,7 +1207,7 @@ namespace XLua
 		
 		internal object GetObject(RealStatePtr L,int index)
 		{
-            return (objectCasters.GetCaster(typeof(object))(L, index, null));
+            return objectCasters.objectCaster(L, index, null);
         }
 
         public Type GetTypeOf(RealStatePtr L, int idx)
@@ -2292,6 +2322,17 @@ namespace XLua
             return getCsObj(L, index, toCSObjectIndex(L, index));
         }
 
+        internal object GetSelfAndValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            int self;
+#if XLUA_BRIDGE_CHECKS
+            valid = LuaAPI.xlua_to_values(L, convs | 2, out self, out a, out b, out c);
+#else
+            valid = LuaAPI.xlua_to_values(L, convs | 1, out self, out a, out b, out c);
+#endif
+            return getCsObj(L, 1, self);
+        }
+
         internal void ReleaseCSObj(RealStatePtr L, int index)
         {
             int udata = LuaAPI.xlua_tocsobj_safe(L, index);
@@ -2370,63 +2411,45 @@ namespace XLua
         }
 #endif
 
-        internal object[] popValues(RealStatePtr L,int oldTop)
+        // The values above the error function of a call; both leave the stack.
+        internal object[] popValues(RealStatePtr L,int errFunc)
 		{
-			int newTop=LuaAPI.lua_gettop(L);
-			if(oldTop==newTop)
+			int count=LuaAPI.lua_gettop(L)-errFunc;
+			object[] returnValues=count==0 ? null : new object[count];
+			try
 			{
-				return null;
+				for(int i=0;i<count;i++)
+				{
+					returnValues[i]=GetObject(L,errFunc+1+i);
+				}
 			}
-			else
+			finally
 			{
-				ArrayList returnValues=new ArrayList();
-				try
-				{
-					for(int i=oldTop+1;i<=newTop;i++)
-					{
-						returnValues.Add(GetObject(L,i));
-					}
-				}
-				finally
-				{
-					LuaAPI.lua_settop(L,oldTop);
-				}
-				return returnValues.ToArray();
+				LuaAPI.lua_settop(L,errFunc-1);
 			}
+			return returnValues;
 		}
 
 		// Results after the last type are left out, as a delegate leaves them out.
-		internal object[] popValues(RealStatePtr L,int oldTop,Type[] popTypes)
+		internal object[] popValues(RealStatePtr L,int errFunc,Type[] popTypes)
 		{
-			int newTop=LuaAPI.lua_gettop(L);
-			if(oldTop==newTop)
+			int count=LuaAPI.lua_gettop(L)-errFunc;
+			int first=popTypes.Length > 0 && popTypes[0] == typeof(void) ? 1 : 0;
+			object[] returnValues=count==0 ? null : new object[Math.Min(count,popTypes.Length-first)];
+			try
 			{
-				return null;
+				for(int i=0;returnValues!=null && i<returnValues.Length;i++)
+				{
+					returnValues[i]=GetObject(L,errFunc+1+i,popTypes[first+i]);
+				}
 			}
-			else
+			finally
 			{
-				int iTypes;
-				ArrayList returnValues=new ArrayList();
-				if(popTypes.Length > 0 && popTypes[0] == typeof(void))
-					iTypes=1;
-				else
-					iTypes=0;
-				try
-				{
-					for(int i=oldTop+1;i<=newTop && iTypes<popTypes.Length;i++)
-					{
-						returnValues.Add(GetObject(L,i,popTypes[iTypes]));
-						iTypes++;
-					}
-				}
-				finally
-				{
-					// Also when a conversion throws (Lua's integer rule, a type
-					// without a bridge), so the results do not stay on the stack.
-					LuaAPI.lua_settop(L,oldTop);
-				}
-				return returnValues.ToArray();
+				// Also when a conversion throws (Lua's integer rule, a type
+				// without a bridge), so the results do not stay on the stack.
+				LuaAPI.lua_settop(L,errFunc-1);
 			}
+			return returnValues;
 		}
 
         public delegate void PushCSObject(RealStatePtr L, object obj);

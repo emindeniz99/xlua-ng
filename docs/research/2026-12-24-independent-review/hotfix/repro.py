@@ -29,6 +29,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -56,13 +57,24 @@ DEFINES = ["XLUA_GENERAL", "HOTFIX_ENABLE"]
 
 def run(cmd, cwd=None, check=False):
     print("+", " ".join(str(c) for c in cmd), flush=True)
-    r = subprocess.run([str(c) for c in cmd], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                       timeout=a.timeout, start_new_session=True)
-    print(r.stdout.rstrip(), flush=True)
-    print("exit code:", r.returncode, flush=True)
-    if check and r.returncode != 0:
+    # Its own process group, killed as a whole on a timeout: subprocess.run would kill only the
+    # direct child and leave, for example, the compiler that Tools/build_tools.py started.
+    proc = subprocess.Popen([str(c) for c in cmd], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            start_new_session=True)
+    try:
+        stdout, _ = proc.communicate(timeout=a.timeout)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        raise
+    print(stdout.rstrip(), flush=True)
+    print("exit code:", proc.returncode, flush=True)
+    if check and proc.returncode != 0:
         raise SystemExit("failed: " + str(cmd[0]))
-    return r
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout)
 
 
 if not (tools / "XLuaHotfixInject.exe").is_file():
@@ -94,8 +106,11 @@ work.mkdir(parents=True)
 shutil.copy2(xlua, work / "XLua.dll")
 shutil.copy2(a.plugin, work / a.plugin.name)
 exe = work / (a.fixture.stem + ".exe")
-print(builder.compile(exe, [a.fixture.resolve()], refs=[work / "XLua.dll"], defines=DEFINES + a.define, langversion=a.langversion,
-                      allow_warnings=True, extra=a.csc_arg))
+try:
+    print(builder.compile(exe, [a.fixture.resolve()], refs=[work / "XLua.dll"], defines=DEFINES + a.define,
+                          langversion=a.langversion, allow_warnings=True, extra=a.csc_arg, timeout=a.timeout))
+except subprocess.TimeoutExpired:
+    raise SystemExit("TIMEOUT (hang) in the compiler with the source generator")
 if not a.no_inject:
     run(["mono", tools / "XLuaHotfixInject.exe", exe, work / "XLua.dll", work / "hotfix_id_map.lua", work], cwd=work)
 if a.no_run:

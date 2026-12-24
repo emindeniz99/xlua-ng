@@ -56,7 +56,7 @@ from pathlib import Path
 
 P = C.c_void_p
 HERE = Path(__file__).resolve().parent
-OK, ERRRUN, ERRSYNTAX, ERRMEM, LIMIT_INSTR, ERRHANDLE, ERRCONFIG = 0, 2, 3, 4, 10, 22, 23
+OK, ERRRUN, ERRSYNTAX, ERRMEM, LIMIT_INSTR, LIMIT_TIME, ERRHANDLE, ERRCONFIG = 0, 2, 3, 4, 10, 11, 22, 23
 LIBS = {"coroutine": 1, "string": 2, "table": 4, "math": 8, "utf8": 16, "buffer": 32,
         "io": 64, "os": 128, "debug": 256, "package": 512}
 SMALL_SLICES = 2
@@ -453,6 +453,8 @@ def check_core_sandbox(lib):
 
 def check_core_sandbox_abi(lib):
     assert lib.xlua_core_version() == 6
+    lib.xlua_build_info.restype = C.c_char_p
+    assert b",preset=" in lib.xlua_build_info()
     # Configuration: the sandbox is required, and only the libraries this build has.
     assert open_state(lib, sandbox=0) == (None, ERRCONFIG)
     for libs in (LIBS["io"], LIBS["os"], LIBS["debug"], LIBS["package"] | LIBS["string"], 1 << 12) \
@@ -916,6 +918,13 @@ def check_core_coroutines(lib):
 LIMITS_INTERRUPT = 4  # XLUA_LIMITS_INTERRUPT (build/xlua_core.h)
 
 
+# Every resume and yield takes the lock of the limits (core_lock, xlua_core_limits.c), as
+# xlua_core_watch does in the loop of another thread. In 200 ms both find it taken many times,
+# also when they share one core: a thread that loses the core inside the lock leaves it taken.
+LOCK_CONTENTION = b"""local co = coroutine.wrap(function() while true do coroutine.yield() end end)
+while true do co() end"""
+
+
 def check_core_stop_latency(lib):
     import stop_latency
     stop_latency.retry_once(lambda: check_core_stop_latency_once(lib))
@@ -937,6 +946,21 @@ def check_core_stop_latency_once(lib):
         assert lib.xlua_core_set_limits(L, 100000, 0, 0) == 1
         s = run(lib, L, b"return pcall(string.find, string.rep('a', 100000), '.-b')")
         assert s[0] == LIMIT_INSTR, s
+        done = threading.Event()
+
+        def watchdog():
+            while not done.is_set():
+                lib.xlua_core_watch(L)
+
+        t = threading.Thread(target=watchdog)
+        t.start()
+        try:
+            assert lib.xlua_core_set_limits(L, 0, 200 * 10 ** 6, 0) == 1
+            s = run(lib, L, LOCK_CONTENTION)
+        finally:
+            done.set()
+            t.join()
+        assert s[0] == LIMIT_TIME, s
         # Interrupt while XLUA_CALL_COMPILE compiles: before the fix of section 8.14 the compile
         # returned its function and the Interrupt was lost with the call.
         assert lib.xlua_core_set_limits(L, 0, 0, LIMITS_INTERRUPT) == 1

@@ -625,6 +625,50 @@ namespace Coverage
         int Sum(params int[] values);
     }
 
+    // Calls whose arguments and results are numbers and booleans, which cross
+    // to native code together (CaseScalarCalls), and their neighbours with
+    // another type or one argument more, which do not.
+    [CSharpCallLua]
+    public delegate double ScalarMix(float a, bool b, short c);
+    [CSharpCallLua]
+    public delegate bool ScalarBool(double a);
+    [CSharpCallLua]
+    public delegate float ScalarFour(int a, uint b, short c, char d);
+    [CSharpCallLua]
+    public delegate int ScalarText(string a, int b);
+    [CSharpCallLua]
+    public delegate void ScalarNothing();
+    [CSharpCallLua]
+    public delegate void ScalarParams(int a, params bool[] rest);
+
+    [CSharpCallLua]
+    public interface IScalars
+    {
+        float Rate { get; set; }
+        bool On { get; set; }
+        string Label { get; set; }
+        int[] List { get; set; }
+        int Plain();
+        float Mul(float a, bool b);
+        string Join(string a, int b);
+        void Act(int a);
+    }
+
+    [LuaCallCSharp]
+    public class ScalarTarget
+    {
+        public float Rate { get; set; }
+        public ulong Big;
+        public bool On;
+        public sbyte Tiny { get; set; }
+        public string Mix(int a, double b, bool c) { return a + "|" + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + c; }
+        public string One(byte a) { return a.ToString(); }
+        public string Four(int a, int b, int c, int d) { return a + "|" + b + "|" + c + "|" + d; }
+        public static string Sum(long a, float b, char c) { return a + "|" + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (int)c; }
+        public static float Larger(float a, float b) { return a > b ? a : b; }
+        public static string Glue(string a, string b, string c) { return a + b + c; }
+    }
+
     // Lua results converted to the narrow integer types, and ref parameters
     // of types other than the primitive ones.
     [CSharpCallLua]
@@ -1181,6 +1225,231 @@ namespace Coverage
             });
         }
 
+        // Delegates of Lua functions that Dispose releases before their env goes,
+        // which must not wait for the garbage collector to find them unreachable.
+        sealed class Delegates : IDisposable
+        {
+            readonly LuaEnv env;
+            readonly List<IDisposable> bridges = new List<IDisposable>();
+
+            public Delegates(LuaEnv env) { this.env = env; }
+
+            public T Get<T>(string name) where T : class
+            {
+                var d = env.Global.Get<T>(name);
+                bridges.Add((IDisposable)((Delegate)(object)d).Target);
+                return d;
+            }
+
+            public void Dispose()
+            {
+                foreach (var b in bridges) b.Dispose();
+            }
+        }
+
+        // One LuaEnv per thread and nothing shared: names, strings of both
+        // languages, short, not ASCII and long, delegates and Dispose. Until
+        // 2026-12-24 the strings of all threads went through one buffer.
+        public static string EnvPerThread(int threads, int envs, int calls)
+        {
+            var errors = new List<string>();
+            var workers = new System.Threading.Thread[threads];
+            for (int t = 0; t < threads; t++)
+            {
+                int id = t;
+                workers[t] = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        for (int e = 0; e < envs; e++) useEnv(id, e, calls);
+                    }
+                    catch (Exception e)
+                    {
+                        lock (errors) errors.Add("thread " + id + ": " + e.Message);
+                    }
+                }, 4 * 1024 * 1024);
+            }
+            foreach (var w in workers) w.Start();
+            foreach (var w in workers) w.Join();
+            return string.Join("; ", errors.ToArray());
+        }
+
+        static void useEnv(int thread, int round, int calls)
+        {
+            fresh(env =>
+            {
+                using (var delegates = new Delegates(env)) useEnv(env, delegates.Get<Func<string, string>>, thread, round, calls);
+            });
+        }
+
+        static void useEnv(LuaEnv env, Func<string, Func<string, string>> get, int thread, int round, int calls)
+        {
+            string own = "t" + thread + "r" + round;
+            string[] texts = { own, own + " \u00e7\u011f\u4e16\u754c", new string((char)('a' + thread), 300) + own };
+            env.DoString("t = { inner = {} } function echo(s) return s .. '!' end");
+            var echo = get("echo");
+            var inner = env.Global.Get<LuaTable>("t");
+            for (int i = 0; i < calls; i++)
+            {
+                string text = texts[i % texts.Length], key = own + "k" + i % 50;
+                inner.Set(key, text);
+                expectEqual(text, inner.Get<string, string>(key), "a table value");
+                inner.SetInPath("inner." + key, i);
+                expectEqual(i, inner.GetInPath<int>("inner." + key), "a value by path");
+                expectEqual(text + "!", echo(text), "a delegate");
+                object[] r = env.DoString("local o = CS.Coverage.ScalarTarget() o.Rate = " + i + " return '" + text + "' .. o:One(" + i % 256
+                    + "), CS.Coverage.ScalarTarget.Larger(o.Rate, 1), CS.Coverage.ScalarTarget.Glue('" + own + "', '-', '" + text + "'), t." + key);
+                expectEqual(text + i % 256, r[0], "a chunk's string");
+                expectEqual((double)Math.Max(i, 1), Convert.ToDouble(r[1]), "a static method's number");
+                expectEqual(own + "-" + text, r[2], "a static method's string");
+                expectEqual(text, r[3], "a field");
+            }
+        }
+
+        // Strings pushed while a __gc, which pushes and reads strings of its own, may run.
+        public static string StringsAndFinalizers()
+        {
+            string wrong = "";
+            fresh(env =>
+            {
+                env.DoString(@"
+                    local Target = CS.Coverage.ScalarTarget
+                    runs = 0
+                    local function gc() runs = runs + 1 Target.Glue('finalizer', 'zzzzzzzzzzzzzzzzzzzz', '!') end
+                    function garbage()
+                        for i = 1, 20 do
+                            if newproxy then getmetatable(newproxy(true)).__gc = gc else setmetatable({}, {__gc = gc}) end
+                        end
+                    end
+                    function same(s) return s end");
+                using (var delegates = new Delegates(env))
+                {
+                    var garbage = delegates.Get<Action>("garbage");
+                    var same = delegates.Get<Func<string, string>>("same");
+                    for (int i = 0; i < 3000 && wrong == ""; i++)
+                    {
+                        garbage();
+                        string text = "a text of its own " + i;
+                        string got = same(text);
+                        if (got != text) wrong = "'" + text + "' came back as '" + got + "'";
+                    }
+                }
+                expect(env.Global.Get<int>("runs") > 0, "finalizers ran");
+            });
+            return wrong;
+        }
+
+        // Bridges whose arguments and results are numbers and booleans, and
+        // their neighbours: the values, the errors and the stack after both.
+        public static void ScalarCalls()
+        {
+            fresh(env =>
+            {
+                using (var delegates = new Delegates(env)) scalarCalls(env, delegates);
+            });
+        }
+
+        static void scalarCalls(LuaEnv env, Delegates delegates)
+        {
+            env.DoString(@"
+                seen = ''
+                function mix(a, b, c) seen = tostring(a) .. ' ' .. tostring(b) .. ' ' .. tostring(c) return result end
+                function four(a, b, c, d) return a + b + c + d end
+                function text(a, b) return #a + b end
+                function count(...) seen = select('#', ...) end
+                function fail() error('no luck') end
+                t = { Rate = 0.5, On = true, Label = 'x', List = {1, 2} }
+                function t:Plain() return self == t and 1 or 0 end
+                function t:Mul(a, b) return b and a * 2 or a end
+                function t:Join(a, b) return a .. b end
+                function t:Act(a) self.Rate = a end
+                bad = setmetatable({ Plain = 5, Mul = fail, Join = fail }, {
+                    __index = function(_, k) if k ~= 'Act' then error('no ' .. k) end end,
+                    __newindex = function(_, k) error('fixed ' .. k) end })
+                inherited = setmetatable({}, {__index = t})");
+            var g = env.Global;
+            int before = top(env);
+            Action<string, string, Action> raises = (what, expected, action) =>
+            {
+                string got = throws(action);
+                expect(got.Contains(expected), what + ": " + got);
+                expectEqual(before, top(env), what + ": the stack");
+            };
+
+            var mix = delegates.Get<ScalarMix>("mix");
+            before = top(env);
+            foreach (var c in new[] { new[] { "2.5", "2.5" }, new[] { "3", "3" }, new[] { "'12'", "12" }, new[] { "nil", "0" }, new[] { "{}", "0" } })
+            {
+                env.DoString("result = " + c[0]);
+                expectEqual(double.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture), mix(0.25f, true, -3), "a double result of " + c[0]);
+            }
+            expectEqual("0.25 true -3", g.Get<string>("seen"), "a float, a bool and a short");
+            var truth = delegates.Get<ScalarBool>("mix");
+            foreach (var c in new[] { new[] { "false", "False" }, new[] { "nil", "False" }, new[] { "0", "True" } })
+            {
+                env.DoString("result = " + c[0]);
+                expectEqual(c[1], truth(double.MaxValue).ToString(), "a bool result of " + c[0]);
+            }
+            expectEqual("nil nil", g.Get<string>("seen").Substring(g.Get<string>("seen").IndexOf(' ') + 1), "one argument");
+            expectEqual(4294967300f, delegates.Get<ScalarFour>("four")(-1, uint.MaxValue, 5, (char)1), "four arguments");
+            expectEqual(7, delegates.Get<ScalarText>("text")("abc", 4), "a string and an int");
+            delegates.Get<ScalarNothing>("count")();
+            expectEqual(0, g.Get<int>("seen"), "no argument");
+            delegates.Get<ScalarParams>("count")(1, true, false);
+            expectEqual(3, g.Get<int>("seen"), "params");
+            delegates.Get<Action>("count")();
+            expectEqual(0, g.Get<int>("seen"), "Action");
+            raises("a scalar delegate", "no luck", () => delegates.Get<ScalarMix>("fail")(1, true, 1));
+            raises("a delegate with a string", "no luck", () => delegates.Get<ScalarText>("fail")("a", 1));
+            raises("a delegate without a result", "no luck", () => delegates.Get<ScalarNothing>("fail")());
+            raises("Action", "no luck", () => delegates.Get<Action>("fail")());
+
+            using (var f = g.Get<LuaFunction>("text"))
+            using (var fail = g.Get<LuaFunction>("fail"))
+            {
+                before = top(env);
+                expectEqual(7.5f, f.Func<string, double, float>("abc", 4.5), "LuaFunction.Func, a number");
+                expectEqual("7", f.Func<string, int, string>("abc", 4), "LuaFunction.Func, another type");
+                f.Action("abc", 4);
+                raises("LuaFunction.Func, a number", "no luck", () => fail.Func<int, int>(1));
+                raises("LuaFunction.Func, another type", "no luck", () => fail.Func<int, string>(1));
+                raises("LuaFunction.Action", "no luck", () => fail.Action(1));
+            }
+
+            foreach (string name in new[] { "t", "inherited" })
+            {
+                var o = g.Get<IScalars>(name);
+                before = top(env);
+                o.Rate = 1.5f;
+                o.On = name == "inherited";
+                o.Label = name;
+                expectEqual(1.5f, o.Rate, name + ".Rate");
+                expectEqual(name == "inherited", o.On, name + ".On");
+                expectEqual(name, o.Label, name + ".Label");
+                expectEqual(name == "t" ? 2 : 3, o.List.Length, name + ".List"); // inherited gets what t was set to
+                o.List = new int[3];
+                expectEqual(3, o.List.Length, name + ".List, set");
+                o.Act(4);
+                expectEqual(4f, o.Rate, name + ".Act");
+                expectEqual(name == "t" ? 1 : 0, o.Plain(), name + ".Plain, the table is self");
+                expectEqual(3f, o.Mul(1.5f, true), name + ".Mul");
+                expectEqual("a1", o.Join("a", 1), name + ".Join");
+                expectEqual(before, top(env), name + ": the stack");
+            }
+            var bad = g.Get<IScalars>("bad");
+            before = top(env);
+            raises("a failing number property", "no Rate", () => bad.Rate.ToString());
+            raises("a failing string property", "no Label", () => bad.Label.ToString());
+            raises("a failing setter", "fixed Rate", () => bad.Rate = 1);
+            raises("a failing string setter", "fixed Label", () => bad.Label = "a");
+            raises("a method that is a number", "no such function Plain", () => bad.Plain());
+            raises("a method that is missing", "no such function Act", () => bad.Act(1));
+            raises("a failing method with a number", "no luck", () => bad.Mul(1, true));
+            raises("a failing method with a string", "no luck", () => bad.Join("a", 1));
+            env.DoString("getmetatable(bad).__index = function(_, k) error('no ' .. k) end");
+            raises("a method whose lookup fails", "no Act", () => bad.Act(1));
+        }
+
         // Get<T>, PushByType<T> and Assignable<T> keep what they found for a
         // type per translator (ObjectTranslator.TypeOps); a caster, checker
         // or get and push function registered later replaces it.
@@ -1212,6 +1481,10 @@ namespace Coverage
                 t.Set("p", new CacheProbePushed { Value = 7 });
                 expectEqual(14, t.Get<string, int>("p"), "the push function registered after a write");
                 expectEqual(15, t.Get<string, CacheProbePushed>("p").Value, "the get function registered after a read");
+
+                expectEqual(42, Convert.ToInt32(env.DoString("return t.n")[0]), "a result of DoString"); // LuaJIT gives a double
+                translator.RegisterCaster<object>((IntPtr L, int idx, out object v) => v = "any");
+                expectEqual("any", env.DoString("return t.n")[0], "the caster of object registered after a call");
             });
         }
 

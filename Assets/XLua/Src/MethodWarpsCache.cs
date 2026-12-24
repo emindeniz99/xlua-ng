@@ -605,7 +605,7 @@ namespace XLua
         int exceptionError(RealStatePtr L, Exception e)
         {
             return call == Binding.BindingApi.InstanceCall ? Binding.BindingApi.InstanceException(L, e)
-                : LuaAPI.luaL_error(L, "c# exception:" + e);
+                : LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
         }
 
         // Whether an overload takes the arguments of the call.
@@ -847,11 +847,11 @@ namespace XLua
                         }
                         catch (System.Reflection.TargetInvocationException e)
                         {
-                            return LuaAPI.luaL_error(L, "c# exception:" + e.InnerException);
+                            return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e.InnerException));
                         }
                         catch (System.Exception e)
                         {
-                            return LuaAPI.luaL_error(L, "c# exception:" + e);
+                            return LuaAPI.luaL_error(L, "c# exception:" + XLua.Binding.BindingApi.ExceptionText(e));
                         }
 
                         return 0;

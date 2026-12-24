@@ -63,7 +63,7 @@ LUA_API int xlua_get_registry_index(void) {
 }
 
 LUA_API int xlua_get_lib_version(void) {
-	return 113;
+	return 114;
 }
 
 #if LUA_VERSION_NUM >= 505
@@ -478,6 +478,47 @@ LUA_API int64_t xlua_tointeger64(lua_State *L, int idx, int *valid) {
 	return v;
 }
 
+/* The value at idx as conv says: 1 value_to_integer's value, 2 the bits of
+ * lua_tonumber's double, any other lua_toboolean. Returns 0 for a value that
+ * value_to_integer refuses, else 1. */
+static int read_value(lua_State *L, int idx, int conv, int64_t *value) {
+	if (conv == 1) {
+		return value_to_integer(L, idx, value);
+	}
+	if (conv == 2) {
+		double d = (double)lua_tonumber(L, idx);
+		memcpy(value, &d, sizeof d);
+	} else {
+		*value = lua_toboolean(L, idx);
+	}
+	return 1;
+}
+
+/* What generated C# reads at the start of a call, in one P/Invoke instead of
+ * one for each value: self's pool index (bits 0 to 3 of convs: 1
+ * xlua_tocsobj_fast, 2 xlua_tocsobj_safe, 0 a static function) and up to three
+ * arguments after it that are numbers or booleans, with read_value's conv in 4
+ * bits each, 0 after the last. Returns read_value's results, one bit each. */
+LUA_API int xlua_to_values(lua_State *L, int convs, int *self, int64_t *a, int64_t *b, int64_t *c) {
+	int64_t *values[3];
+	int first = 1;
+	int valid = 0;
+	int i, kind;
+	values[0] = a;
+	values[1] = b;
+	values[2] = c;
+	*self = -1;
+	*a = *b = *c = 0;
+	if ((convs & 15) != 0) {
+		*self = (convs & 15) == 1 ? xlua_tocsobj_fast(L, 1) : xlua_tocsobj_safe(L, 1);
+		first = 2;
+	}
+	for (i = 0; i < 3 && (kind = (convs >> (4 * i + 4)) & 15) != 0; i++) {
+		valid |= read_value(L, first + i, kind, values[i]) << i;
+	}
+	return valid;
+}
+
 /* For the C# overload checks of integer parameters: a number (not a string)
  * with an integer representation. */
 LUA_API int xlua_isinteger_number(lua_State *L, int idx) {
@@ -714,14 +755,7 @@ static int getref_value(lua_State *L, int type, int conv, int64_t *value, int *v
 	if (type < 0) {
 		return type;
 	}
-	if (conv == 1) {
-		*valid = value_to_integer(L, -1, value);
-	} else if (conv == 2) {
-		double d = (double)lua_tonumber(L, -1);
-		memcpy(value, &d, sizeof d);
-	} else {
-		*value = lua_toboolean(L, -1);
-	}
+	*valid = read_value(L, -1, conv, value);
 	lua_pop(L, 1);
 	return type;
 }
@@ -1042,7 +1076,22 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
 
 //upvalue --- [1]: methods, [2]:getters, [3]:csindexer, [4]:base, [5]:indexfuncs, [6]:arrayindexer, [7]:baseindex
 //param   --- [1]: obj, [2]: key
+/* StaticLuaCallbacks.LuaGC writes XLUA_COLLECTED over the pool index of an
+ * object's userdata when Lua collects it. Only a __gc handler of a script,
+ * run later in the same cycle, can still reach and keep such a userdata. Its
+ * slot belongs to another object by then, so every member access is an error
+ * instead of a read or write of that other object. */
+#define XLUA_COLLECTED (-2)
+
+static void check_collected(lua_State *L) {
+	int *udata = (int *)lua_touserdata(L, 1);
+	if (udata != NULL && userdata_size(L, 1) >= sizeof(int) && *udata == XLUA_COLLECTED) {
+		luaL_error(L, "attempt to use a C# object after Lua collected it (a __gc handler kept its userdata)");
+	}
+}
+
 LUA_API int obj_indexer(lua_State *L) {	
+	check_collected(L);
 	if (!lua_isnil(L, lua_upvalueindex(1))) {
 		lua_pushvalue(L, 2);
 		lua_gettable(L, lua_upvalueindex(1));
@@ -1104,9 +1153,31 @@ LUA_API int gen_obj_indexer(lua_State *L) {
 	return 0;
 }
 
+// The error of obj_newindexer. The one that raises is that of the last base type,
+// called from C, so luaL_error would find no line: take that of the first Lua function.
+static int no_such_field(lua_State *L) {
+	const char *type = NULL;
+	lua_Debug ar;
+	int level;
+	lua_pushliteral(L, "");
+	for (level = 1; *lua_tostring(L, -1) == '\0' && lua_getstack(L, level, &ar); level++) {
+		lua_pop(L, 1);
+		luaL_where(L, level);
+	}
+	if (luaL_getmetafield(L, 1, "__name")) type = lua_tostring(L, -1); // the class; LuaJIT has none
+	if (type != NULL) {
+		lua_pushfstring(L, "%scannot set %s, no such field: %s has no public field or settable property of this name (upper and lower case count)",
+			lua_tostring(L, -2), lua_tostring(L, 2), type);
+	} else {
+		lua_pushfstring(L, "%scannot set %s, no such field", lua_tostring(L, -1), lua_tostring(L, 2));
+	}
+	return lua_error(L);
+}
+
 //upvalue --- [1]:setters, [2]:csnewindexer, [3]:base, [4]:newindexfuncs, [5]:arrayindexer, [6]:basenewindex
 //param   --- [1]: obj, [2]: key, [3]: value
 LUA_API int obj_newindexer(lua_State *L) {
+	check_collected(L);
 	if (!lua_isnil(L, lua_upvalueindex(1))) {
 		lua_pushvalue(L, 2);
 		lua_gettable(L, lua_upvalueindex(1));
@@ -1150,7 +1221,7 @@ LUA_API int obj_newindexer(lua_State *L) {
 		lua_call(L, 3, 0);
 		return 0;
 	} else {
-		return luaL_error(L, "cannot set %s, no such field", lua_tostring(L, 2));
+		return no_such_field(L);
 	}
 }
 
@@ -1247,6 +1318,66 @@ LUA_API int pcall_prepare(lua_State *L, int error_func_ref, int func_ref) {
 	lua_rawgeti(L, LUA_REGISTRYINDEX, error_func_ref);
 	lua_rawgeti(L, LUA_REGISTRYINDEX, func_ref);
 	return lua_gettop(L) - 1;
+}
+
+/* pcall_prepare for a method of an interface bridge, in one P/Invoke instead of
+ * seven: in place of the method's name on the top it pushes the error function,
+ * the field of that name of the table ref, as lua_gettable gives it, and the
+ * table as self. *type is the field's type, or -1 with the error object in place
+ * of the field; without a function there is no self. Returns the error function's
+ * index. */
+LUA_API int xlua_method_prepare(lua_State *L, int error_func_ref, int ref, int *type) {
+	lua_rawgeti(L, LUA_REGISTRYINDEX, error_func_ref);
+	lua_insert(L, -2);
+	*type = getref_gettable(L, ref);
+	if (*type == LUA_TFUNCTION) {
+		lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+		return lua_gettop(L) - 2;
+	}
+	return lua_gettop(L) - 1;
+}
+
+/* Ends a call from C# that pcall_prepare began, in one P/Invoke instead of
+ * three: lua_pcall, the result read as conv says (read_value, or 0 for no
+ * result), and the stack as it was before pcall_prepare. Returns 0, or
+ * lua_pcall's status with the error object above the error function. */
+LUA_API int xlua_pcall_value(lua_State *L, int nargs, int err_func, int conv, int64_t *value, int *valid) {
+	int status = lua_pcall(L, nargs, conv != 0, err_func);
+	*value = 0;
+	*valid = 1;
+	if (status == 0) {
+		if (conv != 0) {
+			*valid = read_value(L, -1, conv, value);
+		}
+		lua_settop(L, err_func - 1);
+	}
+	return status;
+}
+
+/* The whole call for a function whose arguments (three at most) and result are
+ * numbers or booleans. convs holds 4 bits for the result, as conv above, then 4
+ * for each argument, 0 after the last: 1 an integer of at most 32 bits, 2 the
+ * bits of a double, 3 a boolean. Returns as xlua_pcall_value does. */
+LUA_API int xlua_call_values(lua_State *L, int error_func_ref, int func_ref, int convs,
+		int64_t a, int64_t b, int64_t c, int64_t *value, int *valid) {
+	int64_t args[3];
+	int err_func = pcall_prepare(L, error_func_ref, func_ref);
+	int n, kind;
+	args[0] = a;
+	args[1] = b;
+	args[2] = c;
+	for (n = 0; n < 3 && (kind = (convs >> (4 * n + 4)) & 15) != 0; n++) {
+		if (kind == 1) {
+			lua_pushinteger(L, (lua_Integer)args[n]);
+		} else if (kind == 2) {
+			double d;
+			memcpy(&d, &args[n], sizeof d);
+			lua_pushnumber(L, d);
+		} else {
+			lua_pushboolean(L, args[n] != 0);
+		}
+	}
+	return xlua_pcall_value(L, n, err_func, convs & 15, value, valid);
 }
 
 /* The xlua.sethook profiler's hook: calls the profiler function with the
@@ -1376,6 +1507,7 @@ typedef struct {
  * sizeof(int) + sizeof(unsigned int), so data must start right after the two
  * header fields. */
 _Static_assert(sizeof(unsigned int) == 4, "CSharpStruct.len holds the 32-bit uint size C# passes to xlua_pushstruct");
+/* C# reads and writes floats through this layout too (LuaDLLBridge.cs structFloats). */
 _Static_assert(offsetof(CSharpStruct, data) == sizeof(int) + sizeof(unsigned int),
                "CSharpStruct.data must follow the header, or the allocation misses the bytes C# packs");
 

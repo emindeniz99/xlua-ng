@@ -36,6 +36,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -150,6 +151,77 @@ namespace XLua.Binding
             return translator.FastGetCSObj(L, index);
         }
 
+        // The self (argument 1) of an instance method, FastGetCSObj, and up to
+        // three arguments after it that are numbers or booleans, in one native
+        // call. convs and the values are xlua_to_values' (LuaDLLBridge.cs). An
+        // argument whose bit of valid is not set is read again by the caller
+        // with its xlua_check* function, which raises its error.
+        public static object GetSelfAndValues(ObjectTranslator translator, RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            return translator.GetSelfAndValues(L, convs, out a, out b, out c, out valid);
+        }
+
+        // The same for a static method.
+        public static void GetValues(RealStatePtr L, int convs, out long a, out long b, out long c, out int valid)
+        {
+            int self;
+            valid = LuaAPI.xlua_to_values(L, convs, out self, out a, out b, out c);
+        }
+
+        // The start of an interface bridge's call of the method name of its table:
+        // the error function, the method and the table as self. Returns errFunc.
+        public static int PrepareMethod(LuaBase bridge, RealStatePtr L, string name)
+        {
+            int type;
+            LuaAPI.xlua_pushasciistring(L, name);
+            int errFunc = LuaAPI.xlua_method_prepare(L, bridge.Env.errorFuncRef, bridge.LuaReference, out type);
+            if (type != (int)LuaTypes.LUA_TFUNCTION)
+            {
+                if (type >= 0) LuaAPI.xlua_pushasciistring(L, "no such function " + name);
+                bridge.Env.ThrowExceptionFromError(errFunc - 1);
+            }
+            return errFunc;
+        }
+
+        // A property of an interface bridge that is a number or a boolean.
+        public static long GetProperty(LuaBase bridge, RealStatePtr L, string name, int conv, out int valid)
+        {
+            int oldTop;
+            long value;
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (LuaAPI.xlua_getref_getvalue(L, bridge.LuaReference, conv, out oldTop, out value, out valid) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
+            return value;
+        }
+
+        // Any other property: its value on the top of the stack. Returns the top below it.
+        public static int GetProperty(LuaBase bridge, RealStatePtr L, string name)
+        {
+            int oldTop;
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (LuaAPI.xlua_getref_get(L, bridge.LuaReference, out oldTop) < 0) bridge.Env.ThrowExceptionFromError(oldTop);
+            return oldTop;
+        }
+
+        // Sets the property whose name and value are on the top.
+        public static void SetProperty(LuaBase bridge, RealStatePtr L)
+        {
+            int oldTop;
+            if (LuaAPI.xlua_getref_set(L, bridge.LuaReference, out oldTop) != 0) bridge.Env.ThrowExceptionFromError(oldTop);
+        }
+
+        // The end of a bridge's call: lua_pcall, the result as conv says and the
+        // stack back at errFunc - 1 in one native call (LuaBase.EndCall).
+        public static long EndCall(LuaBase bridge, RealStatePtr L, int nArgs, int errFunc, int conv, out int valid)
+        {
+            return bridge.EndCall(L, nArgs, errFunc, conv, out valid);
+        }
+
+        // A bridge's whole call in one native call (LuaBase.CallValues).
+        public static long CallValues(LuaBase bridge, RealStatePtr L, int convs, long a, long b, long c, out int valid)
+        {
+            return bridge.CallValues(L, convs, a, b, c, out valid);
+        }
+
         // (T)translator.GetObject(L, index, typeof(T)) for a class, interface or
         // array type T, as generated code reads arguments and the results of
         // delegate and interface bridges. A C# object comes back without a Type:
@@ -244,8 +316,43 @@ namespace XLua.Binding
         public static int InstanceException(RealStatePtr L, Exception e)
         {
             string hint = NoSelfHint(L);
-            return LuaAPI.luaL_error(L, "c# exception:" + (hint.Length == 0 ? e.ToString()
-                : e.GetType() + ": " + e.Message + hint + Environment.NewLine + e.StackTrace));
+            return LuaAPI.luaL_error(L, "c# exception:" + (hint.Length == 0 ? ExceptionText(e)
+                : e.GetType() + ": " + ExceptionText(e, hint + Environment.NewLine)));
+        }
+
+        // The text of an exception for a Lua error: e.ToString(). An exception
+        // class may throw from its Message, StackTrace or ToString; each callback
+        // builds its error inside a catch block, and that second exception would
+        // leave the callback through Lua's C frames (the process ends on CoreCLR
+        // and IL2CPP; on Mono the LuaEnv stays "in a call" for good). Such an
+        // exception is described by its type.
+        public static string ExceptionText(Exception e)
+        {
+            if (e == null)
+            {
+                return "";
+            }
+            try
+            {
+                return e.ToString();
+            }
+            catch (Exception)
+            {
+                return e.GetType() + ": (its message is not available: reading it threw)";
+            }
+        }
+
+        // Message, the separator and StackTrace, with the same guard.
+        public static string ExceptionText(Exception e, string separator)
+        {
+            try
+            {
+                return e.Message + separator + e.StackTrace;
+            }
+            catch (Exception)
+            {
+                return ExceptionText(e);
+            }
         }
 
         // The error of an event without a handler: message is "#3 need
@@ -321,6 +428,14 @@ namespace XLua.Binding
                 throw ObjectCasters.StructExpected(L, index, typeName);
             }
             return buff;
+        }
+
+        // StructBuffer in one native call for the usual argument, a struct of the
+        // slot's type that this translator has seen; zero for everything else.
+        public static IntPtr TryStructBuffer(ObjectTranslator translator, RealStatePtr L, int index, int slot)
+        {
+            int[] ids = translator.bindingTypeIds;
+            return slot < ids.Length && ids[slot] != -1 ? LuaAPI.xlua_tostructbuffer(L, index, ids[slot]) : IntPtr.Zero;
         }
 
         // The errors of the generated GCOptimize pushers, shared so that each
@@ -729,12 +844,101 @@ namespace XLua.Binding
         }
     }
 
-    // The process-wide tables behind BindingApi; the runtime reads them.
+    // The process-wide tables behind BindingApi; the runtime reads them, under
+    // sync: an assembly can register while the envs of other threads run.
     internal static class BindingRegistry
     {
         static readonly object sync = new object();
         static readonly HashSet<string> registered = new HashSet<string>();
+        static readonly object scanLock = new object();
+        static bool scanning = false; // under scanLock, which its own thread can enter again
         static volatile bool scanned = false;
+
+        // Set by every assembly load since this class was first used (the first
+        // registration or LuaEnv): a hot-update assembly has its unit, too. The
+        // event can come on any thread, inside a load, so it only counts; the next
+        // LuaEnv, or the next use of a type, delegate or interface that is new to
+        // an env, looks at the new assemblies.
+        static volatile bool late = false;
+        static int loads = 0; // under lateLock
+        static readonly object lateLock = new object();
+        // The assemblies looked at, under scanLock. Weak, so that a collectible
+        // AssemblyLoadContext can unload.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Assembly, object> seen
+            = new System.Runtime.CompilerServices.ConditionalWeakTable<Assembly, object>();
+
+        static BindingRegistry()
+        {
+            AssemblyLoadEventHandler onLoad = OnAssemblyLoad;
+            AppDomain.CurrentDomain.AssemblyLoad += onLoad;
+            // A code reload on CoreCLR unloads xLua's AssemblyLoadContext, which the
+            // handler would keep alive. By reflection, as in ObjectTranslator.OwnContextFirst.
+            try
+            {
+                Type contextType = System.Type.GetType("Mono.Runtime") != null ? null : System.Type.GetType("System.Runtime.Loader.AssemblyLoadContext");
+                if (contextType == null) return;
+                object own = contextType.GetMethod("GetLoadContext", new Type[] { typeof(Assembly) }).Invoke(null, new object[] { typeof(BindingRegistry).Assembly });
+                EventInfo unloading = contextType.GetEvent("Unloading");
+                unloading.AddEventHandler(own, System.Delegate.CreateDelegate(unloading.EventHandlerType,
+                    typeof(BindingRegistry).GetMethod("OnUnloading", BindingFlags.Static | BindingFlags.NonPublic)));
+            }
+            catch (Exception)
+            {
+                // A profile without the API: nothing unloads there.
+            }
+        }
+
+        static void OnUnloading(object context)
+        {
+            AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
+        }
+
+        static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args)
+        {
+            lock (lateLock)
+            {
+                loads++;
+                late = true;
+            }
+        }
+
+        // Registers the units of the assemblies loaded since the last call. Not
+        // under sync, as for the first scan (EnsureRegistered).
+        internal static void RegisterLate()
+        {
+            if (!late) return;
+            lock (scanLock)
+            {
+                if (scanning) return; // from inside a scan of this thread, which goes on
+                scanning = true;
+                try
+                {
+                    while (late)
+                    {
+                        int before;
+                        lock (lateLock) before = loads;
+                        ScanAssemblies();
+                        lock (lateLock)
+                        {
+                            // Only now, so that no other thread goes on without them.
+                            if (loads == before) late = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    scanning = false;
+                }
+            }
+        }
+
+        // How many initers there are: an env that has run fewer runs the others
+        // (ObjectTranslator.registerLateBindings).
+        static volatile int initerCount = 0;
+        internal static int IniterCount
+        {
+            get { return initerCount; }
+        }
 
         static readonly Dictionary<Type, Action<RealStatePtr>> loaders = new Dictionary<Type, Action<RealStatePtr>>();
         static readonly Dictionary<Type, string> names = new Dictionary<Type, string>();
@@ -752,8 +956,10 @@ namespace XLua.Binding
         static volatile MethodInfo[] bridgeMethods = null;
         static readonly HashSet<Type> structTypes = new HashSet<Type>();
         static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
-        static readonly Dictionary<Type, StructOps> arrayGetters = new Dictionary<Type, StructOps>();
-        static readonly Dictionary<Type, StructOps> arraySetters = new Dictionary<Type, StructOps>();
+        // Read without the lock, for every array element: Register publishes new
+        // dictionaries and does not change these.
+        static Dictionary<Type, StructOps> arrayGetters = new Dictionary<Type, StructOps>();
+        static Dictionary<Type, StructOps> arraySetters = new Dictionary<Type, StructOps>();
         static readonly Dictionary<string, Action<int, DelegateBridge>> hotfixSlots = new Dictionary<string, Action<int, DelegateBridge>>();
         static readonly List<Type> hotfixBridgeClasses = new List<Type>(); // internal classes of generated code
 
@@ -802,20 +1008,15 @@ namespace XLua.Binding
                     if (structTypes.Add(kv.Key)) initers.Add(kv.Value);
                 }
                 initers.AddRange(b.initers);
-                foreach (var kv in b.arrayGetters)
-                {
-                    if (!arrayGetters.ContainsKey(kv.Key)) arrayGetters.Add(kv.Key, kv.Value);
-                }
+                initerCount = initers.Count;
+                System.Threading.Interlocked.Exchange(ref arrayGetters, withMore(arrayGetters, b.arrayGetters));
                 if (b.hotfixSlots != null && !hotfixSlots.ContainsKey(b.name)) hotfixSlots.Add(b.name, b.hotfixSlots);
                 if (b.hotfixBridgeClass != null)
                 {
                     hotfixBridgeClasses.Add(b.hotfixBridgeClass);
                     bridgeMethods = null;
                 }
-                foreach (var kv in b.arraySetters)
-                {
-                    if (!arraySetters.ContainsKey(kv.Key)) arraySetters.Add(kv.Key, kv.Value);
-                }
+                System.Threading.Interlocked.Exchange(ref arraySetters, withMore(arraySetters, b.arraySetters));
                 if (arrayGetters.Count > 0) InternalGlobals.genTryArrayGetPtr = TryArrayGet;
                 if (arraySetters.Count > 0) InternalGlobals.genTryArraySetPtr = TryArraySet;
 
@@ -850,18 +1051,44 @@ namespace XLua.Binding
             }
         }
 
+        static Dictionary<Type, StructOps> withMore(Dictionary<Type, StructOps> into, List<KeyValuePair<Type, StructOps>> more)
+        {
+            var all = new Dictionary<Type, StructOps>(into);
+            foreach (var kv in more)
+            {
+                if (!all.ContainsKey(kv.Key)) all.Add(kv.Key, kv.Value);
+            }
+            return all;
+        }
+
         // Hosts without [RuntimeInitializeOnLoadMethod]: the first LuaEnv
-        // registers every [assembly: GeneratedBindings] unit it finds. Nothing is
-        // scanned once something registered.
+        // registers every [assembly: GeneratedBindings] unit it finds. Once
+        // something registered, only an assembly load starts a scan (RegisterLate).
         internal static void EnsureRegistered()
         {
-            if (scanned || registered.Count > 0) return;
-            lock (sync)
+            if (scanned)
             {
-                if (scanned) return;
-                scanned = true;
+                RegisterLate();
+                return;
             }
-            ScanAssemblies();
+            // The first envs of several threads: the others wait for the whole
+            // scan. Not under sync, which the static constructors of generated
+            // code take (AllocateSlot).
+            lock (scanLock)
+            {
+                if (scanned || scanning) return;
+                scanning = true;
+                try
+                {
+                    if (registered.Count == 0) ScanAssemblies();
+                }
+                finally
+                {
+                    scanned = true;
+                    scanning = false;
+                }
+            }
+            RegisterLate();
 #if DEVELOPMENT_BUILD && !UNITY_EDITOR
             // The run-time layer of docs/design/source-generator.md section 5.3:
             // a development player without any registration binds every type by
@@ -887,26 +1114,34 @@ namespace XLua.Binding
         // (Utils.GetAllTypes; owner's decision Q13, 2026-10-28).
         static void ScanAssemblies()
         {
+            object looked;
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                object[] attributes;
-                try
-                {
-                    if (assembly.IsDynamic) continue;
-                    attributes = assembly.GetCustomAttributes(typeof(GeneratedBindingsAttribute), false);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-                for (int i = 0; i < attributes.Length; i++)
-                {
-                    var bindings = ((GeneratedBindingsAttribute)attributes[i]).Bindings;
-                    if (bindings == null) continue;
-                    var register = bindings.GetMethod("Register", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
-                        null, System.Type.EmptyTypes, null);
-                    if (register != null) register.Invoke(null, null);
-                }
+                if (seen.TryGetValue(assembly, out looked)) continue;
+                seen.Add(assembly, lateLock);
+                RegisterAssembly(assembly);
+            }
+        }
+
+        internal static void RegisterAssembly(Assembly assembly)
+        {
+            object[] attributes;
+            try
+            {
+                if (assembly.IsDynamic) return;
+                attributes = assembly.GetCustomAttributes(typeof(GeneratedBindingsAttribute), false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            for (int i = 0; i < attributes.Length; i++)
+            {
+                var bindings = ((GeneratedBindingsAttribute)attributes[i]).Bindings;
+                if (bindings == null) continue;
+                var register = bindings.GetMethod("Register", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, System.Type.EmptyTypes, null);
+                if (register != null) register.Invoke(null, null);
             }
         }
 
@@ -921,8 +1156,8 @@ namespace XLua.Binding
             }
             if (set == null)
             {
-                // An assembly loaded after the first LuaEnv (hosts without Unity).
-                ScanAssemblies();
+                // A host where the load event does not come.
+                lock (scanLock) ScanAssemblies();
                 lock (sync)
                 {
                     hotfixSlots.TryGetValue(assembly, out set);
@@ -968,23 +1203,36 @@ namespace XLua.Binding
 #endif
         }
 
-        // Runs the struct registrations and initers in a new LuaEnv.
+        // Runs the struct registrations and initers that the env has not run:
+        // in a new LuaEnv all of them.
         internal static void ApplyTo(LuaEnv env, ObjectTranslator translator)
         {
-            for (int i = 0; i < initers.Count; i++)
+            Action<LuaEnv, ObjectTranslator>[] all;
+            lock (sync)
             {
-                initers[i](env, translator);
+                all = initers.ToArray();
+            }
+            if (translator.appliedIniters < 0) translator.appliedIniters = 0;
+            while (translator.appliedIniters < all.Length)
+            {
+                all[translator.appliedIniters++](env, translator);
             }
         }
 
         internal static bool TryGetLoader(Type type, out Action<RealStatePtr> loader)
         {
-            return loaders.TryGetValue(type, out loader);
+            lock (sync)
+            {
+                return loaders.TryGetValue(type, out loader);
+            }
         }
 
         internal static bool TryGetName(Type type, out string name)
         {
-            return names.TryGetValue(type, out name);
+            lock (sync)
+            {
+                return names.TryGetValue(type, out name);
+            }
         }
 
         static void addTypeName(string name, Type type)
@@ -1005,7 +1253,10 @@ namespace XLua.Binding
         internal static Type TypeByName(string name)
         {
             Type type;
-            return name != null && typesByName.TryGetValue(name, out type) ? type : null;
+            lock (sync)
+            {
+                return name != null && typesByName.TryGetValue(name, out type) ? type : null;
+            }
         }
 
         // The name table entry of a type, when the name is the type's own: null
@@ -1016,18 +1267,27 @@ namespace XLua.Binding
         {
             string name;
             Type owner;
-            if (type != null && names.TryGetValue(type, out name) && typesByName.TryGetValue(name, out owner) && owner == type) return name;
-            return null;
+            lock (sync)
+            {
+                if (type != null && names.TryGetValue(type, out name) && typesByName.TryGetValue(name, out owner) && owner == type) return name;
+                return null;
+            }
         }
 
         internal static bool TryGetInterfaceBridge(Type type, out Func<int, LuaEnv, LuaBase> creator)
         {
-            return interfaceBridges.TryGetValue(type, out creator);
+            lock (sync)
+            {
+                return interfaceBridges.TryGetValue(type, out creator);
+            }
         }
 
         internal static bool TryGetDelegateCreator(Type type, out Func<DelegateBridge, Delegate> creator)
         {
-            return delegates.TryGetValue(type, out creator);
+            lock (sync)
+            {
+                return delegates.TryGetValue(type, out creator);
+            }
         }
 
         // For a delegate type without a Delegate entry: the bridge of the first
