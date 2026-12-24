@@ -1311,6 +1311,7 @@ namespace XLua.SourceGenerator
                 w.Line(Utils + ".RegisterFunc(L, " + Utils + ".SETTER_IDX, " + Names.Literal(s.Name) + ", " + Member(w, "_s_set_" + s.Name) + ");");
             foreach (var l in info.Lazy.Where(l => !l.IsStatic)) LazyRegistration(w, l);
             NativeFields(w, type, c);
+            NativeMaths(w, info, c, false);
             w.Line(Utils + ".EndObjectRegister(type, L, translator, " + (hasIndexer ? Member(w, "__CSIndexer") : "null") + ", " + (hasNewIndexer ? Member(w, "__NewIndexer") : "null") + ", null, null, null);");
             w.Line();
             w.Line(Utils + ".BeginClassRegister(type, L, " + Member(w, "__CreateInstance") + ", " + clsFields + ", " + clsGetters + ", " + clsSetters + ");");
@@ -1325,6 +1326,7 @@ namespace XLua.SourceGenerator
             foreach (var s in info.Setters.Where(s => s.IsStatic))
                 w.Line(Utils + ".RegisterFunc(L, " + Utils + ".CLS_SETTER_IDX, " + Names.Literal(s.Name) + ", " + Member(w, "_s_set_" + s.Name) + ");");
             foreach (var l in info.Lazy.Where(l => l.IsStatic)) LazyRegistration(w, l);
+            NativeMaths(w, info, c, true);
             w.Line(Utils + ".EndClassRegister(type, L, translator);");
             w.Close();
 
@@ -2107,7 +2109,28 @@ namespace XLua.SourceGenerator
             var type = info.Type;
             Function(w, "__CSIndexer", "internal static");
             Try(w);
-            FindTranslatorLine(w);
+            // The usual indexer of a class, by an integer: the object and the key in
+            // one native call. Everything else, errors too, goes the long way below.
+            string integer = null;
+            if (info.Indexers.Count == 1 && !IsStruct(type, c) && IntegerArgCaster.ContainsKey(Full(info.Indexers[0].Parameters[0].Type, c)))
+                integer = Cs(info.Indexers[0].Parameters[0].Type, c);
+            if (integer != null)
+            {
+                w.Line("long gen_value0, gen_value1, gen_value2;");
+                w.Line("int gen_valid;");
+                if (!w.Gcm) w.Line("global::XLua.ObjectTranslator translator;");
+                w.Line("var gen_self = " + Api + ".GetSelfAndValues(L, out translator, 0x40, out gen_value0, out gen_value1, out gen_value2, out gen_valid) as " + Names.Cs(type) + ";");
+                w.Open("if (gen_self != null && gen_valid != 0)");
+                w.Line(integer + " gen_key = unchecked((" + integer + ")gen_value0);");
+                w.Line(LuaAPI + ".lua_pushboolean(L, true);");
+                w.Line(Push(info.Indexers[0].ReturnType, IndexerGet(info.Indexers[0], "gen_self", "gen_key", c), c) + ";");
+                w.Line("return 2;");
+                w.Close();
+            }
+            else
+            {
+                FindTranslatorLine(w);
+            }
             var candidates = new List<Candidate>();
             foreach (var indexer in info.Indexers)
             {

@@ -2482,6 +2482,42 @@ namespace Game
         Assert.True(WrapperFiles(run).All(s => s.Contains("MonoPInvokeCallback")), "plain wrappers for an XLua with XLUA_NO_GCM");
     }
 
+    // xlua.c calculates the operators of Unity's vectors, and of nothing that only looks like them.
+    public static void VectorMathsIsForUnitysVectors()
+    {
+        const string body = @"
+    {
+        public float x, y, z;
+        public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public float magnitude { get { return 0; } }
+        public static Vector3 operator +(Vector3 a, Vector3 b) { return a; }
+        public static Vector3 operator *(Vector3 a, float b) { return a; }
+        public static float Dot(Vector3 a, Vector3 b) { return 0; }
+        public static float Distance(Vector3 a, Vector3 b) { return 0; }
+        public static float Distance(Vector3 a) { return 0; }
+    }
+}";
+        var unity = Harness.Generate("Game", Usings + "namespace UnityEngine { [LuaCallCSharp, GCOptimize] public struct Vector3" + body);
+        Assert.Compiles(unity);
+        string text = string.Concat(unity.Result.GeneratedSources.Select(g => g.SourceText.ToString()));
+        Contains(text, "StructMaths(L, global::XLua.Utils.OBJ_META_IDX, \"__add a3;__mul m3;\")");
+        Contains(text, "StructMaths(L, global::XLua.Utils.GETTER_IDX, \"magnitude l3;\")");
+        Contains(text, "StructMaths(L, global::XLua.Utils.CLS_IDX, \"Dot o3;\")"); // Distance has two overloads
+        Contains(text, "StructMaths(L, global::XLua.Utils.CLS_META_IDX, \"__call c3;\")");
+        foreach (var other in new[]
+        {
+            "namespace Game { [LuaCallCSharp, GCOptimize] public struct Vector3" + body,
+            "namespace UnityEngine { [LuaCallCSharp] public struct Vector3" + body,
+            "namespace UnityEngine { [LuaCallCSharp, GCOptimize] public struct Vector3" + body.Replace("float x, y, z;", "float x, z, y;"),
+            "namespace UnityEngine { [LuaCallCSharp, GCOptimize] public struct Vector3" + body.Replace("float x, y, z;", "float x, y, z, more;").Replace("this.x = x;", "this.x = x; more = 0;"),
+        })
+        {
+            var run = Harness.Generate("Game", Usings + other);
+            Assert.Compiles(run);
+            Assert.True(!run.Result.GeneratedSources.Any(g => g.SourceText.ToString().Contains("StructMaths")), "StructMaths for " + other.Substring(0, 80));
+        }
+    }
+
     // A field that may not be aligned is read into a local: IL2CPP makes `out s.F` the
     // address of an aligned one. Here and in a referenced assembly.
     public static void UnalignedFieldsAreReadIntoLocals()

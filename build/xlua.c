@@ -16,6 +16,7 @@
 #include "lauxlib.h"
 #endif
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include <stdint.h>
@@ -66,7 +67,7 @@ LUA_API int xlua_get_registry_index(void) {
 }
 
 LUA_API int xlua_get_lib_version(void) {
-	return 116;
+	return 117;
 }
 
 #if LUA_VERSION_NUM >= 505
@@ -493,9 +494,17 @@ LUA_API int64_t xlua_tointeger64(lua_State *L, int idx, int *valid) {
 }
 
 /* The value at idx as conv says: 1 value_to_integer's value, 2 the bits of
- * lua_tonumber's double, any other lua_toboolean. Returns 0 for a value that
- * value_to_integer refuses, else 1. */
+ * lua_tonumber's double, 4 the integer of a number, no string (an indexer's key,
+ * which can be the name of a member), any other lua_toboolean. Returns 0 for a
+ * value that value_to_integer refuses and, with 4, for one that is no number, else 1. */
 static int read_value(lua_State *L, int idx, int conv, int64_t *value) {
+	if (conv == 4) {
+		if (lua_type(L, idx) != LUA_TNUMBER) {
+			*value = 0;
+			return 0;
+		}
+		conv = 1;
+	}
 	if (conv == 1) {
 		return value_to_integer(L, idx, value);
 	}
@@ -1184,7 +1193,7 @@ static char *struct_field_data(lua_State *L, const struct_field *field) {
 	}
 	size = userdata_size(L, 1); /* 0 for a light userdata */
 #else
-	const TValue *obj = running_first(L); /* at least the descriptor */
+	const TValue *obj = running_slot(L, 1); /* at least the descriptor */
 	if (!ttisfulluserdata(obj) || (const void *)object_of(Udata, obj)->metatable != field->meta) {
 		return NULL;
 	}
@@ -1844,6 +1853,360 @@ LUA_API void *xlua_pushstruct_checked(lua_State *L, unsigned int size, int meta_
 LUA_API void xlua_pushcstable_checked(lua_State *L, unsigned int size, int meta_ref) {
 	lua_createtable(L, 0, size); // NOLINT(bugprone-narrowing-conversions): as in xlua_pushcstable
 	set_registry_metatable(L, meta_ref);
+}
+
+/* The maths of UnityEngine.Vector2, Vector3, Vector4 and Quaternion without a
+ * call into C#: xlua_struct_maths puts struct_maths in the place of the C#
+ * functions for their operators, for `new`, and for a few functions. Unity's
+ * formulas, one float operation at a time in Unity's order, so the results are the
+ * same to the last bit. That is not taken for granted: at the first use of each
+ * operation in a state, C# and this file calculate the same samples, and an
+ * operation that differs anywhere stays with C#. (Another version of Unity, a
+ * compiler that fuses a multiplication with an addition, a runtime that calculates
+ * in double.) CMakeLists.txt turns the fusing off for this file. What is not the
+ * plain case goes to C# as well. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#elif defined(_MSC_VER)
+#pragma fp_contract(off)
+#endif
+
+enum { MATHS_ADD, MATHS_SUB, MATHS_MUL, MATHS_DIV, MATHS_UNM, MATHS_EQ, MATHS_DOT, MATHS_LENGTH, MATHS_SQUARE, MATHS_DISTANCE, MATHS_CROSS,
+	MATHS_NEW, MATHS_TURN /* Quaternion * Quaternion or Vector3 */, MATHS_SAME /* Quaternion == */, MATHS_OPS };
+static const char maths_letters[] = "asmdneolqixctw";
+
+/* What an operation takes and gives. */
+typedef struct {
+	int op;
+	int size;     /* the floats of the struct */
+	int second;   /* 1: number * struct, Quaternion * Vector3; its own samples */
+	int structs;  /* the struct operands */
+	int size_b;   /* the floats of the second one */
+	int numbers;  /* the number operands */
+	int result;   /* the floats of the struct it gives, 0: a number, -1: a boolean */
+} maths_shape;
+
+static maths_shape shape_of(int op, int size, int second) {
+	maths_shape s;
+	s.op = op;
+	s.size = size;
+	s.second = second;
+	s.structs = op == MATHS_NEW ? 0 : op == MATHS_MUL || op == MATHS_DIV || op == MATHS_UNM || op == MATHS_LENGTH || op == MATHS_SQUARE ? 1 : 2;
+	s.size_b = op == MATHS_TURN && second ? 3 : size;
+	s.numbers = op == MATHS_NEW ? size : op == MATHS_MUL || op == MATHS_DIV ? 1 : 0;
+	s.result = op == MATHS_EQ || op == MATHS_SAME ? -1
+		: op == MATHS_DOT || op == MATHS_LENGTH || op == MATHS_SQUARE || op == MATHS_DISTANCE ? 0 : s.size_b;
+	return s;
+}
+
+static float maths_dot(const float *a, const float *b, int size) {
+	float sum = a[0] * b[0];
+	int i;
+	for (i = 1; i < size; i++) {
+		float product = a[i] * b[i];
+		sum = sum + product;
+	}
+	return sum;
+}
+
+/* a and b are the structs, or a the numbers of `new`, and n the number. */
+static void maths_calculate(const maths_shape *s, const float *a, const float *b, float n, float *out) {
+	const int size = s->size;
+	float d[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int i;
+	switch (s->op) {
+		case MATHS_ADD: for (i = 0; i < size; i++) out[i] = a[i] + b[i]; break;
+		case MATHS_SUB: for (i = 0; i < size; i++) out[i] = a[i] - b[i]; break;
+		case MATHS_MUL: for (i = 0; i < size; i++) out[i] = a[i] * n; break;
+		case MATHS_DIV: for (i = 0; i < size; i++) out[i] = a[i] / n; break;
+		case MATHS_UNM: for (i = 0; i < size; i++) out[i] = -a[i]; break;
+		case MATHS_NEW: for (i = 0; i < size; i++) out[i] = a[i]; break;
+		case MATHS_DOT: out[0] = maths_dot(a, b, size); break;
+		case MATHS_SQUARE: out[0] = maths_dot(a, a, size); break;
+		case MATHS_LENGTH: out[0] = (float)sqrt((double)maths_dot(a, a, size)); break;
+		case MATHS_SAME: out[0] = maths_dot(a, b, size) > 0.999999f ? 1.0f : 0.0f; break;
+		case MATHS_CROSS: {
+			float p = a[1] * b[2], q = a[2] * b[1], r = a[2] * b[0], t = a[0] * b[2], u = a[0] * b[1], v = a[1] * b[0];
+			out[0] = p - q;
+			out[1] = r - t;
+			out[2] = u - v;
+			break;
+		}
+		case MATHS_TURN: {
+			if (!s->second) {
+				static const unsigned char left[4][4] = { { 3, 0, 1, 2 }, { 3, 1, 2, 0 }, { 3, 2, 0, 1 }, { 3, 0, 1, 2 } };
+				static const unsigned char right[4][4] = { { 0, 3, 2, 1 }, { 1, 3, 0, 2 }, { 2, 3, 1, 0 }, { 3, 0, 1, 2 } };
+				for (i = 0; i < 4; i++) {
+					float p = a[left[i][0]] * b[right[i][0]], q = a[left[i][1]] * b[right[i][1]];
+					float r = a[left[i][2]] * b[right[i][2]], t = a[left[i][3]] * b[right[i][3]];
+					float sum = i < 3 ? p + q : p - q;
+					sum = i < 3 ? sum + r : sum - r;
+					out[i] = sum - t;
+				}
+			} else {
+				float x = a[0] * 2.0f, y = a[1] * 2.0f, z = a[2] * 2.0f;
+				float xx = a[0] * x, yy = a[1] * y, zz = a[2] * z, xy = a[0] * y, xz = a[0] * z, yz = a[1] * z;
+				float wx = a[3] * x, wy = a[3] * y, wz = a[3] * z;
+				float m[3][3];
+				float t = yy + zz;
+				m[0][0] = 1.0f - t;
+				m[0][1] = xy - wz;
+				m[0][2] = xz + wy;
+				m[1][0] = xy + wz;
+				t = xx + zz;
+				m[1][1] = 1.0f - t;
+				m[1][2] = yz - wx;
+				m[2][0] = xz - wy;
+				m[2][1] = yz + wx;
+				t = xx + yy;
+				m[2][2] = 1.0f - t;
+				for (i = 0; i < 3; i++) out[i] = maths_dot(m[i], b, 3);
+			}
+			break;
+		}
+		default: /* MATHS_EQ, MATHS_DISTANCE */
+			for (i = 0; i < size; i++) d[i] = a[i] - b[i];
+			out[0] = maths_dot(d, d, size);
+			out[0] = s->op == MATHS_EQ ? (out[0] < 9.99999944E-11f ? 1.0f : 0.0f) : (float)sqrt((double)out[0]);
+			break;
+	}
+}
+
+/* Ordinary numbers that round, both sides of the two epsilons, the extremes, and
+ * products whose sum differs when a multiplication is fused with an addition. */
+static const float maths_samples[][9] = {
+	{ 0.1f, 0.2f, 0.3f, 0.4f, 1.7f, -2.3f, 3.9f, 0.6f, 1.1f },
+	{ 1234.567f, -0.0012345f, 98765.43f, 3.3333333f, -7.7777f, 33333.33f, 0.70710677f, 2.7182817f, -0.3f },
+	{ 1.0000001f, 3.0000002f, -1.0000001f, 1.9999999f, 1.0000001f, -0.33333334f, 1.0000002f, 0.99999994f, 3.0f },
+	{ 0.18257418f, 0.36514837f, 0.5477226f, 0.73029673f, 12.34f, -56.78f, 90.12f, -3.456f, 0.016666668f },
+	{ 9.999999e-6f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.999999f, 7.0f },
+	{ 1.0e-5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.99999905f, 1.0e-20f },
+	{ 5.0e-6f, 5.0e-6f, 7.0e-6f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0e20f },
+	{ 8.0e-6f, 8.0e-6f, 1.0e-6f, -0.0f, 0.0f, -0.0f, 0.0f, 0.0f, 0.0f },
+	{ 3.0e38f, -3.0e38f, 1.0e-42f, 2.0e19f, 3.0e38f, 3.0e38f, 1.0e-3f, -2.0e19f, 1.0e-3f },
+};
+
+static int same_float(float a, float b) {
+	return memcmp(&a, &b, sizeof(a)) == 0 || (a != a && b != b);
+}
+
+/* The floats of the struct at idx when it is one of size floats, else NULL.
+ * upvalue: the upvalue with the metatable it must have, or 0 for any. */
+static const char *maths_operand(lua_State *L, int idx, int size, int upvalue) {
+	const CSharpStruct *css;
+#if defined(USING_LUAJIT)
+	css = (const CSharpStruct *)lua_touserdata(L, idx);
+	if (css == NULL || !lua_getmetatable(L, idx)) {
+		return NULL;
+	}
+	if (upvalue != 0 && lua_topointer(L, -1) != lua_topointer(L, lua_upvalueindex(upvalue))) {
+		lua_pop(L, 1);
+		return NULL;
+	}
+	lua_pop(L, 1);
+	if (userdata_size(L, idx) < offsetof(CSharpStruct, data) + (size_t)size * sizeof(float)) {
+		return NULL;
+	}
+#else
+	const TValue *value = running_slot(L, idx);
+	const Udata *udata;
+	if (!ttisfulluserdata(value)) {
+		return NULL;
+	}
+	udata = object_of(Udata, value);
+	if (udata->len < offsetof(CSharpStruct, data) + (size_t)size * sizeof(float)
+			|| (upvalue != 0 && udata->metatable != object_of(Table, &running_closure(L)->upvalue[upvalue - 1]))) {
+		return NULL;
+	}
+	css = (const CSharpStruct *)(const void *)getudatamem(udata);
+#endif
+	return css->fake_id == -1 && css->len == (size_t)size * sizeof(float) ? css->data : NULL;
+}
+
+/* Pushes a struct with the metatable at idx. */
+static void push_floats(lua_State *L, const float *values, int size, int idx) {
+	const unsigned int length = (unsigned int)size * (unsigned int)sizeof(float);
+	CSharpStruct *css = (CSharpStruct *)new_struct(L, length + sizeof(int) + sizeof(unsigned int));
+	css->fake_id = -1;
+	css->len = length;
+	memcpy(css->data, values, length);
+	lua_pushvalue(L, idx);
+	lua_setmetatable(L, -2);
+}
+
+/* Upvalue 1 is the C# function, 2 the operation. 3 and 4 belong to the first form
+ * of the operation, 5 and 6 to the second: the metatables of the two operands
+ * (without operands, the one of the result), nil before the samples were tried, or
+ * false when C# calculates otherwise. */
+#define MATHS_UPVALUES 6
+
+/* Tries the samples with the metatables of the operands at a and b. */
+XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, int b) {
+	const int state = 3 + 2 * s->second, base = lua_gettop(L);
+	size_t k;
+	int i;
+	luaL_checkstack(L, 12, NULL);
+	/* base + 1 and base + 2: the metatables */
+	if (s->structs == 0 || !lua_getmetatable(L, a)) {
+		lua_pushnil(L);
+	}
+	if (s->structs < 2 || !lua_getmetatable(L, b)) {
+		lua_pushvalue(L, base + 1);
+	}
+	for (k = 0; k < sizeof(maths_samples) / sizeof(maths_samples[0]); k++) {
+		const float *sample = maths_samples[k];
+		const double number = (double)sample[8] * 1.00000001; /* no float: C# rounds it */
+		float numbers[4], expected[4], given[4];
+		const char *data;
+		int same;
+		lua_pushvalue(L, lua_upvalueindex(1));
+		if (s->structs == 0) {
+			lua_pushvalue(L, 1); /* the class */
+			for (i = 0; i < s->numbers; i++) {
+				const double value = (double)sample[i] * 1.00000001;
+				numbers[i] = (float)value;
+				lua_pushnumber(L, value);
+			}
+			maths_calculate(s, numbers, NULL, 0.0f, expected);
+		} else {
+			if (s->numbers != 0 && s->second) {
+				lua_pushnumber(L, number);
+			}
+			push_floats(L, sample, s->size, base + 1);
+			if (s->structs == 2) {
+				push_floats(L, sample + 4, s->size_b, base + 2);
+			} else if (s->numbers != 0 && !s->second) {
+				lua_pushnumber(L, number);
+			}
+			maths_calculate(s, sample, sample + 4, (float)number, expected);
+		}
+		if (lua_pcall(L, lua_gettop(L) - base - 3, 1, 0) != 0) {
+			lua_settop(L, base); /* not these operands, or no memory: C# says so again */
+			return;
+		}
+		if (s->result < 0) {
+			same = lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1) == (expected[0] != 0.0f);
+		} else if (s->result == 0) {
+			const double value = lua_tonumber(L, -1);
+			same = lua_type(L, -1) == LUA_TNUMBER && same_float((float)value, expected[0]) && ((double)(float)value == value || value != value);
+		} else {
+			data = maths_operand(L, lua_gettop(L), s->result, 0);
+			same = data != NULL;
+			if (same) {
+				memcpy(given, data, (size_t)s->result * sizeof(float));
+				for (i = 0; i < s->result; i++) {
+					same = same && same_float(given[i], expected[i]);
+				}
+				if (s->structs == 0 && k == 0 && lua_getmetatable(L, -1)) {
+					lua_replace(L, base + 1);
+					lua_pushvalue(L, base + 1);
+					lua_replace(L, base + 2);
+				}
+			}
+		}
+		if (!same) {
+			lua_settop(L, base);
+			lua_pushboolean(L, 0);
+			lua_replace(L, lua_upvalueindex(state));
+			return;
+		}
+		lua_pop(L, 1);
+	}
+	lua_replace(L, lua_upvalueindex(state + 1));
+	lua_replace(L, lua_upvalueindex(state));
+}
+
+static int maths_in_csharp(lua_State *L) {
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, lua_gettop(L) - 1, 1);
+	return 1;
+}
+
+static int struct_maths(lua_State *L) {
+	const int code = (int)lua_tointeger(L, lua_upvalueindex(2));
+	const int top = lua_gettop(L);
+	maths_shape s = shape_of(code & 0xff, code >> 8, 0);
+	float a[4], b[4], out[4], number = 0.0f;
+	const char *data;
+	int first = 1, state, i;
+	if (s.op == MATHS_MUL && lua_type(L, 1) == LUA_TNUMBER) {
+		s.second = 1;
+		first = 2;
+	} else if (s.op == MATHS_TURN && top == 2 && maths_operand(L, 2, 3, 0) != NULL) {
+		s = shape_of(s.op, s.size, 1);
+	}
+	state = 3 + 2 * s.second;
+	/* Lua gives a unary operator its operand twice. */
+	if (top != (s.op == MATHS_UNM ? 2 : s.op == MATHS_NEW ? 1 + s.numbers : s.structs + s.numbers)) {
+		return maths_in_csharp(L);
+	}
+	if (lua_isnil(L, lua_upvalueindex(state))) {
+		maths_try(L, &s, first, 2);
+	}
+	if (!lua_istable(L, lua_upvalueindex(state))) {
+		return maths_in_csharp(L);
+	}
+	if (s.op == MATHS_NEW) {
+		for (i = 0; i < s.size; i++) {
+			if (lua_type(L, i + 2) != LUA_TNUMBER) {
+				return maths_in_csharp(L);
+			}
+			a[i] = (float)lua_tonumber(L, i + 2);
+		}
+	} else {
+		data = maths_operand(L, first, s.size, state);
+		if (data == NULL) {
+			return maths_in_csharp(L);
+		}
+		memcpy(a, data, (size_t)s.size * sizeof(float));
+		if (s.structs == 2) {
+			data = maths_operand(L, 2, s.size_b, state + 1);
+			if (data == NULL) {
+				return maths_in_csharp(L);
+			}
+			memcpy(b, data, (size_t)s.size_b * sizeof(float));
+		} else if (s.numbers != 0) {
+			if (lua_type(L, 3 - first) != LUA_TNUMBER) {
+				return maths_in_csharp(L);
+			}
+			number = (float)lua_tonumber(L, 3 - first);
+		}
+	}
+	maths_calculate(&s, a, b, number, out);
+	if (s.result > 0) {
+		push_floats(L, out, s.result, lua_upvalueindex(state + 1));
+	} else if (s.result == 0) {
+		lua_pushnumber(L, (lua_Number)out[0]);
+	} else {
+		lua_pushboolean(L, out[0] != 0.0f);
+	}
+	return 1;
+}
+
+/* Puts struct_maths in the place of C# functions in the table at idx. list is
+ * "__add a3;Dot o3;": the name, a letter of maths_letters and the number of
+ * floats. A name that the table does not have, or that is no C# function, is left. */
+LUA_API void xlua_struct_maths(lua_State *L, int idx, const char *list) {
+	const int table = idx > 0 ? idx : lua_gettop(L) + idx + 1;
+	const char *space;
+	for (; (space = strchr(list, ' ')) != NULL; list = space + 4) {
+		const char *letter = strchr(maths_letters, space[1]);
+		int i;
+		lua_pushlstring(L, list, (size_t)(space - list));
+		lua_pushvalue(L, -1);
+		lua_rawget(L, table);
+		if (letter == NULL || !lua_iscfunction(L, -1)) {
+			lua_pop(L, 2);
+			continue;
+		}
+		lua_pushinteger(L, (lua_Integer)((letter - maths_letters) | ((space[2] - '0') << 8)));
+		for (i = 2; i < MATHS_UPVALUES; i++) {
+			lua_pushnil(L);
+		}
+		lua_pushcclosure(L, struct_maths, MATHS_UPVALUES);
+		lua_rawset(L, table);
+	}
 }
 
 /* A negative size used to wrap around in size_t: -8 to -1 allocated less than

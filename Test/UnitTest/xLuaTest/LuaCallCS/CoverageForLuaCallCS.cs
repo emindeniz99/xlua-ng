@@ -3744,6 +3744,23 @@ namespace Coverage
         }
     }
 
+    // One indexer by an integer, whose generated code reads the object and the key at once.
+    [LuaCallCSharp]
+    public class ByInt
+    {
+        public string Name = "member";
+        public string this[int i] { get { if (i == 13) throw new ArgumentException("no 13"); return "at " + i; } set { Name = i + value; } }
+    }
+
+    [LuaCallCSharp]
+    public class ByIntChild : ByInt { public int Own = 1; }
+
+    [LuaCallCSharp]
+    public class ByByte
+    {
+        public int this[byte i] { get { return i; } }
+    }
+
     // Every kind of field that xlua.c reads and writes in a packed struct
     // (BindingApi.StructFields), and two that it leaves to C#.
     [GCOptimize]

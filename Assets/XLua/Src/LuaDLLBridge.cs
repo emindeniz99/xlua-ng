@@ -253,7 +253,8 @@ namespace XLua.LuaDLL
         // self's pool index as xlua_tocsobj_fast (bits 0 to 3 of convs 1) or
         // _safe (2) reads it, or no self (0), then up to three numbers or
         // booleans, 4 bits each: 1 xlua_tointeger64's value, 2 lua_tonumber's
-        // double as its bits, 3 lua_toboolean. Returns a bit for each: 0 for an
+        // double as its bits, 3 lua_toboolean, 4 the integer of a number that is
+        // no string (an indexer's key). Returns a bit for each: 0 for an
         // integer that xlua_tointeger64 calls invalid, and with
         // XLUA_STRICT_INT_RANGE for all, so that the typed functions below
         // check each one. gl is xlua_gl's result, for ObjectTranslatorPool.Find.
@@ -1161,6 +1162,10 @@ namespace XLua.LuaDLL
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern int xlua_struct_fields(IntPtr L, string fields);
+
+        // Unity's vector maths in xlua.c: see BindingApi.StructMaths.
+        [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void xlua_struct_maths(IntPtr L, int idx, string list);
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern int xlua_get_registry_index();
