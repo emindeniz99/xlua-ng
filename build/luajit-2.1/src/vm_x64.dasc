@@ -4913,6 +4913,7 @@ static void build_ins(BuildCtx *ctx, BCOp op, int defop)
       |  call aword [DISPATCH+DISPATCH_GL(wrapf)]
     }
     |  // nresults returned in eax (RD).
+    |  mov RDd, RDd			// xlua-ng: the ABI leaves the upper half of an int result undefined.
     |  mov BASE, L:RB->base
     |  mov [DISPATCH+DISPATCH_GL(cur_L)], L:RB
     |  set_vmstate INTERP
