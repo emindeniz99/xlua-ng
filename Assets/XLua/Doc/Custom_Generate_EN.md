@@ -1,4 +1,4 @@
-## Custom code generation
+# Custom code generation
 
 Upstream xLua let Editor code write other files from xLua's configuration through the engine of **XLua > Generate Code**: `CSObjectWrapEditor.Generator.CustomGen(template_src, get_tasks)` filled a Lua template with the configured types, and methods marked `[GenCodeMenu]` ran each time the Generate Code menu ran. xLua's own `link.xml` was written that way (`LinkXmlGen`).
 
