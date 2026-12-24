@@ -1636,7 +1636,7 @@ How it follows section 2 rows 6 to 8 and the M0 API:
 - **Structs as bytes** (2026-12-24): a `[GCOptimize]` struct that Pack cannot
   carry field by field (a private field, no setter, a readonly field) but that
   has no reference inside (`ITypeSymbol.IsUnmanagedType`) is copied whole:
-  `PackUnpack.Pack` calls `BindingApi.PackBytes`, generic code of xLua's own
+  `PackUnpack.Pack` calls `BindingApi.StructBytes<T>`, generic code of xLua's own
   assembly, so the project needs no `unsafe`. The size is read when the player
   runs, never written into the generated code. Each copy checks it against the
   length of the block.

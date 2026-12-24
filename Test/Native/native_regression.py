@@ -1012,6 +1012,66 @@ for size = 0, 7 do _G["tiny" .. size] = nil end
     lib.lua_settop(state, 0)
 
 
+def check_struct_fields(state):
+    """xlua_struct_fields replaces the getters and setters of a packed struct by
+    descriptors only when the probe, which C# packed, holds each field's value where
+    the list says; obj_indexer then reads the block of that type and no other."""
+    lib.xlua_struct_probe.argtypes = [P, C.c_uint]
+    lib.xlua_struct_probe.restype = P
+    lib.xlua_struct_fields.argtypes = [P, C.c_char_p]
+    lib.gen_obj_indexer.argtypes = lib.gen_obj_newindexer.argtypes = [P]
+    meta = tagged_meta(state, 5)
+
+    def fields(text, floats):
+        lib.xlua_rawgeti(state, REGISTRY, meta)
+        push_results(state, "getters = {x = math.abs, y = math.abs} setters = {x = math.abs, y = math.abs} return {}, getters, setters", 3)
+        probe = lib.xlua_struct_probe(state, 8)
+        (C.c_float * 2).from_address(probe + 8)[:] = floats
+        done = lib.xlua_struct_fields(state, text)
+        assert lib.lua_gettop(state) == 4
+        lib.lua_settop(state, 0)
+        return done
+
+    functions = "assert(type(getters.x) == 'function' and type(getters.y) == 'function' and type(setters.x) == 'function')"
+    # Another order, a value or a field that is not there, and lists that are none.
+    for text, floats in [(b"f40 x;f44 y;", (3, 2)), (b"f40 x;f44 y;", (2, 0)), (b"f40 x;f48 y;", (2, 3)), (b"i40 x;f44 y;", (2, 3)),
+                         (b"f40 x;f418446744073709551612 y;", (2, 3)), (b"", (2, 3)), (b"q40 x;", (2, 3)), (b"f40 x;f44", (2, 3)), (b"f40", (2, 3))]:
+        assert fields(text, floats) == 0, text
+        run(state, functions)
+    assert fields(b"f40 x;f44-y;", (2, 3)) == 1
+    run(state, "assert(type(getters.x) == 'userdata' and type(getters.y) == 'userdata' and type(setters.x) == 'userdata' and type(setters.y) == 'function')")
+
+    for name, generator, code, n in [(b"read", lib.gen_obj_indexer, "return {}, getters, nil, nil, {}, nil", 6),
+                                     (b"write", lib.gen_obj_newindexer, "return setters, nil, nil, {}, nil", 5)]:
+        push_results(state, code, n)
+        generator(state)
+        lib.lua_setglobal(state, name)
+    real = lib.xlua_pushstruct(state, 8, meta)
+    (C.c_float * 2).from_address(real + 8)[:] = (1.5, -2.5)
+    lib.lua_setglobal(state, b"real")
+    short = lib.xlua_pushstruct(state, 4, meta)  # as a userdata that a script gave the metatable
+    C.memset(short + 8, 0, 4)
+    lib.lua_setglobal(state, b"short")
+    other = lib.xlua_pushstruct(state, 8, tagged_meta(state, 6))
+    C.memset(other + 8, 0, 8)
+    lib.lua_setglobal(state, b"other")
+    run(state, """
+collectgarbage() collectgarbage()
+assert(read(real, "x") == 1.5 and read(real, "y") == -2.5 and read(short, "x") == 0)
+write(real, "x", 4)
+assert(read(real, "x") == 4 and read(real, "y") == -2.5)
+-- What is not the plain case goes to the function, here math.abs, which refuses it.
+for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, {read, 1, "x"}, {read, io.stdout, "x"},
+        {write, real, "x", "5"}, {write, real, "y", 5}, {write, other, "x", 5}, {write, real, "x"}}) do
+    local ok, message = pcall(call[1], call[2], call[3], call[4])
+    assert(ok == (call[2] == 1) and (ok or message:find("number expected")), message)
+end
+assert(read(real, "x") == 4 and read(real, "y") == -2.5)
+real, short, other, read, write, getters, setters = nil
+""")
+    lib.lua_settop(state, 0)
+
+
 def check_indexers(state):
     # gen_obj_indexer and friends build the __index/__newindex closures of
     # C# objects and classes from values on the stack. Lookups go: members,

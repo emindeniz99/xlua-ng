@@ -3744,8 +3744,66 @@ namespace Coverage
         }
     }
 
+    // Every kind of field that xlua.c reads and writes in a packed struct
+    // (BindingApi.StructFields), and two that it leaves to C#.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct FieldKinds
+    {
+        public sbyte I1; public byte U1; public short I2; public ushort U2; public char Ch; public PackedPoint At;
+        public int I4; public uint U4; public long I8; public ulong U8; public float F4; public double F8; public bool B1;
+        public decimal Dec;
+        public double Sum { get { return I4 + F4; } }
+    }
+
+    // The same fields, which only C# reads and writes.
+    [LuaCallCSharp]
+    public class FieldKindsClass
+    {
+        public sbyte I1; public byte U1; public short I2; public ushort U2; public char Ch; public PackedPoint At;
+        public int I4; public uint U4; public long I8; public ulong U8; public float F4; public double F8; public bool B1;
+        public decimal Dec;
+    }
+
+    // C# sets a public field over another: a write in Lua's copy changes both.
+    [GCOptimize]
+    [LuaCallCSharp]
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+    public struct SharedFields
+    {
+        [System.Runtime.InteropServices.FieldOffset(0)] public int Whole;
+        [System.Runtime.InteropServices.FieldOffset(0)] public byte Low;
+    }
+
+    // A property of the game computes: C# always reads and sets it.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct WithProperty
+    {
+        int level;
+        public int Plain;
+        [AdditionalProperties] public int Level { get { return level; } set { level = Math.Min(value, 10); } }
+    }
+
+    [LuaCallCSharp]
+    public static class FieldCalls
+    {
+        public static FieldKinds Kinds;
+        public static string Read(FieldKinds k) { Kinds = k; return k.I4 + "," + k.U8 + "," + k.F4.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + k.B1; }
+        // Whether the source generator's code is there and used (--source-gen-fallback leaves it out).
+        public static bool SourceGenerated()
+        {
+#if XLUA_SG_SKIP_REGISTER
+            return false;
+#else
+            return Array.Exists(typeof(FieldCalls).Assembly.GetTypes(), t => t.Namespace != null && t.Namespace.StartsWith("XLua.Generated."));
+#endif
+        }
+        public static int ReadLevel(WithProperty p) { return p.Level * 100 + p.Plain; }
+    }
+
     // Like UnityEngine.RaycastHit: no public field, and properties without a
-    // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.PackBytes).
+    // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.StructBytes).
     [GCOptimize]
     [LuaCallCSharp]
     public struct RayHit

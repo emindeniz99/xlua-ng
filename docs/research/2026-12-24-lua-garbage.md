@@ -46,6 +46,21 @@ same 64 bytes of `malloc` as glibc counts them, so nothing is gained.
 So a struct costs by the calls around it: `thing.Position` 152 ns, then each `p.X` 102 ns. C# gets the whole struct for one field.
 Lua can read the field itself: a function of `xlua.genaccessor` takes 20 ns (23 on LuaJIT, where `p.X` takes 144).
 
+Since bridge version 116 `p.X` itself does so (`xlua_struct_fields` in `build/xlua.c`). IL2CPP on Linux x64, High stripping, strict
+arguments, `v` a `Vector3`, medians of three or four runs in ns, the loop included (5; LuaJIT 1): [C]
+
+| | Lua 5.5.1, before | after | LuaJIT, before | after |
+|---|---:|---:|---:|---:|
+| read `v.x` | 120 | 44 | 190 | 104 |
+| write `v.y` | 203 | 37 | 256 | 71 |
+| `v.x, v.y, v.z = v.y, v.z, v.x` | 925 | 236 | 1,417 | 572 |
+| `v:Set(1, 2, 3)`, not changed | 225 | 220 | 277 | 271 |
+
+The player's code grew by 2.4 KB. LuaJIT's API shows no values directly, so the lookup takes more calls there.
+C# packs one struct with a known value in each field when the type is registered; a type whose values are not at the offsets
+that the generator wrote down keeps its C# functions. So do fields that are structs, `decimal`, two or more `bool`s, a game's properties, and
+64-bit integers on LuaJIT.
+
 ## Dead handles
 
 A C# object in Lua is a userdata with a finalizer. Lua looks for dead ones in the atomic step, which cannot be split, about 0.1 us for each. Lua

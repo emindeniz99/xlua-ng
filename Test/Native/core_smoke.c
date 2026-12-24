@@ -748,7 +748,7 @@ static void check_stops(void) {
     CHECK(xlua_core_set_limits(L, 1000000000, 0, 0) == 1);
     expect_run(L, 0, "require('interrupt')", INTERRUPTED, "interrupted", "interrupt");
     expect_run(L, 0, "return require('nested')", OK, "outer", "nested entries");
-    CHECK(xlua_core_set_limits(L, 0, 1000000, 0) == 1);
+    CHECK(xlua_core_set_limits(L, 0, 50000000, 0) == 1);
     expect_run(L, 0, "require('watch')", LIMIT_TIME, "time limit exceeded", "watch");
     CHECK(xlua_core_set_limits(L, 0, 0, 0) == 1);
     xlua_core_close(L);

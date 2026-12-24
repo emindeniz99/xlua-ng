@@ -63,6 +63,7 @@ p.add_argument("--csc", type=Path)
 p.add_argument("--tools", type=Path)
 p.add_argument("--keep-game", action="store_true", help="with --main: keep every member of its files")
 p.add_argument("--ninja", action="store_true")
+p.add_argument("--gc-check", action="store_true", help="look for missing write barriers while the program runs; Il2cppLinux/GcCheck.cpp says how")
 p.add_argument("--jobs", type=int, default=2)
 p.add_argument("--incremental", type=int, metavar="MS", help="the time slice of Unity's incremental collector, which its projects turn on; without it a collection is done at once")
 p.add_argument("--timeout", type=int, default=1800, help="seconds the program may run")
@@ -197,15 +198,15 @@ if not baselib.is_file():
     run(["ar", "rcs", baselib] + sorted(objects.glob("*.elf")))
 fresh("cpp")
 build = out / "build"
-if a.ninja and a.incremental:
-    sys.exit("--incremental needs il2cpp's own compiler run, without --ninja")
+if a.gc_check and not (a.ninja and a.incremental):
+    sys.exit("--gc-check needs --ninja and --incremental")
 run(tool("il2cpp") + ["--convert-to-cpp", "--directory=%s" % linked, "--generatedcppdir=%s" % (out / "cpp"),
                       "--data-folder=%s" % (build / "Data"), "--dotnetprofile=unityaot-linux", "--platform=Linux",
                       "--architecture=x64", "--emit-null-checks", "--enable-array-bounds-check"]
     + ([] if a.ninja else ["--compile-cpp", "--libil2cpp-static", "--outputpath=%s" % (build / "app"), "--configuration=Release",
                            "--cachedirectory=%s" % (out / "cache"), "--jobs=%d" % a.jobs])
-    + (["--incremental-g-c-time-slice=%d" % a.incremental] if a.incremental else []), log=out / "il2cpp.log")
-if a.ninja and il2cpp_compile.compile_program(data / "il2cpp", out / "cpp", build, a.jobs, out / "il2cpp.log"):
+    + (["--incremental-g-c-time-slice=%d" % a.incremental] if a.incremental and not a.ninja else []), log=out / "il2cpp.log")
+if a.ninja and il2cpp_compile.compile_program(data / "il2cpp", out / "cpp", build, a.jobs, out / "il2cpp.log", a.incremental, a.gc_check):
     sys.exit("the C++ did not compile; see %s" % (out / "il2cpp.log"))
 shutil.copy2(a.plugin, build / "libxlua.so")
 run(["cc", "-O1", "-shared", "-fPIC", here / "Il2cppLinux/Icalls.c", "-o", build / "libxlua_host.so", "-ldl"])
@@ -219,6 +220,8 @@ print("+ LD_LIBRARY_PATH=%s %s" % (build, shlex.join(str(x) for x in program)), 
 with open(out / "run.log", "w") as f:
     status = subprocess.run([str(x) for x in program], stdout=f, stderr=subprocess.STDOUT, env=env, cwd=build, timeout=a.timeout).returncode
 text = (out / "run.log").read_text(errors="replace")
+if not a.main:
+    print("\n".join(l for l in text.splitlines() if l.startswith("GC_CHECK")))
 if a.main:
     print(text)
     sys.exit(status)
