@@ -374,6 +374,20 @@ def check_struct_alignment(state):
         assert lib.xlua_unpack_decimal(buff, offset, C.byref(scale), C.byref(sign), C.byref(hi), C.byref(lo64)) == 1
         assert (scale.value, sign.value, hi.value, lo64.value) == (3, 0x80, 7, 5 | 6 << 32), offset
         lib.lua_settop(state, 0)
+    # C# passes the address of a field, and a struct with Pack = 1 has one anywhere.
+    buff = lib.xlua_pushstruct(state, 24, -2)
+    for i in range(24):
+        C.c_uint8.from_address(buff + 8 + i).value = i + 1
+    for name, width, n in [("int8_t", 1, 1), ("int16_t", 2, 1), ("int32_t", 4, 1), ("int64_t", 8, 1), ("float", 4, 1), ("double", 8, 1)] + \
+            [("float%d" % n, 4, n) for n in range(2, 7)]:
+        for shift in [1, 2, 4, 7]:
+            out = C.create_string_buffer(48)
+            at = (C.addressof(out) + 15) // 16 * 16 + shift
+            unpack = getattr(lib, "xlua_unpack_" + name)
+            unpack.argtypes = [P, C.c_int] + [P] * n
+            assert unpack(buff, 0, *[at + i * width for i in range(n)]) == 1
+            assert C.string_at(at, width * n) == bytes(range(1, width * n + 1)), (name, shift)
+    lib.lua_settop(state, 0)
 
 
 def check_global_state_key(state):
