@@ -508,15 +508,15 @@ namespace XLua.LuaDLL
         }
 
         [DllImport(LUADLL,CallingConvention=CallingConvention.Cdecl)]
-		public static extern bool lua_toboolean(IntPtr L, int index);
+		public new static extern bool lua_toboolean(IntPtr L, int index);
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr lua_topointer(IntPtr L, int index);
+        public new static extern IntPtr lua_topointer(IntPtr L, int index);
 
         [DllImport(LUADLL,CallingConvention = CallingConvention.Cdecl)]
-		public static extern IntPtr lua_tolstring(IntPtr L, int index, out IntPtr strLen);//[-0, +0, m]
+		public new static extern IntPtr lua_tolstring(IntPtr L, int index, out IntPtr strLen);//[-0, +0, m]
 
-        public static string lua_tostring(IntPtr L, int index)
+        public new static string lua_tostring(IntPtr L, int index)
 		{
             IntPtr strlen;
 
@@ -577,13 +577,13 @@ namespace XLua.LuaDLL
         const int AsciiDecodeMax = 256;
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
-		public static extern IntPtr lua_atpanic(IntPtr L, lua_CSFunction panicf);
+		public new static extern IntPtr lua_atpanic(IntPtr L, lua_CSFunction panicf);
 
 		[DllImport(LUADLL,CallingConvention=CallingConvention.Cdecl)]
-		public static extern void lua_pushnumber(IntPtr L, double number);
+		public new static extern void lua_pushnumber(IntPtr L, double number);
 
 		[DllImport(LUADLL,CallingConvention=CallingConvention.Cdecl)]
-		public static extern void lua_pushboolean(IntPtr L, bool value);
+		public new static extern void lua_pushboolean(IntPtr L, bool value);
 
         [DllImport(LUADLL, CallingConvention = CallingConvention.Cdecl)]
         public static extern void xlua_pushinteger(IntPtr L, int value);
