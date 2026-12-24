@@ -94,14 +94,20 @@ def dotnet_path():
     """$XLUA_DOTNET, else the SDK that mise.toml pins, else dotnet on PATH."""
     if os.environ.get("XLUA_DOTNET"):
         return os.environ["XLUA_DOTNET"]
+    said = ""
     try:
         return subprocess.run(["mise", "which", "dotnet"], cwd=repo, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
+                              stderr=subprocess.PIPE, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as e:
         found = shutil.which("dotnet")
         if found:
             return found
-    sys.exit("no dotnet: run `mise install dotnet` (mise.toml pins the SDK)")
+        # Such as "Config files in ... are not trusted. Trust them with `mise trust`", in every new clone.
+        said = (getattr(e, "stderr", None) or "").strip()
+    pin = next((l.split('"')[1] for l in (repo / "mise.toml").read_text(encoding="utf-8").splitlines() if l.startswith("dotnet = ")), "")
+    sys.exit("no dotnet: this needs the .NET SDK " + pin + ". With mise (https://mise.jdx.dev) run `mise install dotnet` in the "
+             "repository; or install the SDK from https://dotnet.microsoft.com/download so that `dotnet` is on PATH, or set XLUA_DOTNET to it"
+             + ("\nmise says:\n" + said if said else ""))
 
 
 # Variables that load a runtime into every process they reach: Test/Native/

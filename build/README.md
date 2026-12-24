@@ -177,7 +177,11 @@ A preset only sets defaults. An option given with `-D`, already in the cache or
 set in the environment wins, so a project changes one part of a preset:
 `XLUA_PRESET=minimal XLUA_LUASOCKET=ON build/make_ios_lua55.sh`, or
 `-DXLUA_PRESET=minimal -DXLUA_EXPORTS=all` for a project that loads its own
-native Lua modules. Because cached options keep their values, a build directory
+native Lua modules. A variable that is new or changed since the last run also
+counts in a build directory that already exists (since 2026-12-24; before, the
+cached value stayed and nothing said so); left out, the option keeps its last
+value. The preset itself cannot change there, because every option's cached
+value came from it: a build directory
 stays with the preset it was first configured with: CMake stops when
 `-DXLUA_PRESET` or the environment asks for another one. The `make_*` scripts that
 support variants build a preset other than legacy in build directories of their

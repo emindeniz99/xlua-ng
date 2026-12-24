@@ -141,6 +141,9 @@ if (DEFINED XLUA_PRESET_CONFIGURED AND DEFINED ENV{XLUA_PRESET} AND NOT "$ENV{XL
         AND NOT "$ENV{XLUA_PRESET}" STREQUAL XLUA_PRESET)
     message(FATAL_ERROR "The environment asks for XLUA_PRESET=$ENV{XLUA_PRESET}, but this build directory was configured with XLUA_PRESET=${XLUA_PRESET}. Use a fresh build directory (the make_* scripts: XLUA_VARIANT=<name>).")
 endif ()
+if (DEFINED XLUA_PRESET_CONFIGURED)
+    set (XLUA_RECONFIGURE ON)   # xlua_presets.cmake, xlua_env_option_changed
+endif ()
 set ( XLUA_PRESET_CONFIGURED "${XLUA_PRESET}" CACHE INTERNAL "The preset this build directory was configured with" )
 message (STATUS "Preset: ${XLUA_PRESET}")
 include (${CMAKE_CURRENT_SOURCE_DIR}/xlua_presets.cmake)
@@ -180,6 +183,7 @@ option ( XLUA_ICF "With XLUA_SIZE_FLAGS: identical code folding (-Wl,--icf=all)"
 # the same name.
 if (DEFINED ENV{XLUA_EXPORTS} AND NOT "$ENV{XLUA_EXPORTS}" STREQUAL "")
     set (XLUA_EXPORTS_DEFAULT "$ENV{XLUA_EXPORTS}")
+    xlua_env_option_changed (XLUA_EXPORTS "${XLUA_EXPORTS_DEFAULT}")
 else ()
     set (XLUA_EXPORTS_DEFAULT "${xlua_preset_XLUA_EXPORTS}")
 endif ()
@@ -225,6 +229,7 @@ option ( XLUA_UINT64 "Register the uint64 helper table from luaopen_i64lib (OFF 
 # build/make_android_lua55.sh.
 if (DEFINED ENV{XLUA_LIBS} AND NOT "$ENV{XLUA_LIBS}" STREQUAL "")
     string (REPLACE "," ";" XLUA_LIBS_DEFAULT "$ENV{XLUA_LIBS}")
+    xlua_env_option_changed (XLUA_LIBS "${XLUA_LIBS_DEFAULT}")
 else ()
     set (XLUA_LIBS_DEFAULT "${xlua_preset_XLUA_LIBS}")
 endif ()

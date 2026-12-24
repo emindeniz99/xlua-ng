@@ -146,8 +146,14 @@ the player ([Unity WebGL](build/README.md#unity-webgl)).
 
 Copy `Assets/XLua` (at least `Core` and `Src`) and `Assets/Plugins` from this
 repository into your project's `Assets` folder, then copy the built
-`Plugins` folder over `Assets/Plugins`. The committed `.meta` files carry
-the plugins' import settings. Unity deletes a `.meta` whose library is missing,
+`Plugins` folder over `Assets/Plugins`:
+
+```sh
+cp -R Assets/XLua Assets/Plugins <project>/Assets/
+cp -R build/plugin_lua55/Plugins <project>/Assets/   # macOS: ../xlua-build/plugin_lua55/Plugins
+```
+
+The committed `.meta` files carry the plugins' import settings. Unity deletes a `.meta` whose library is missing,
 so when you add a platform later, copy its `.meta` files from this repository
 again, together with the library. For a WebGL player also copy `build/` next to
 your `Assets` folder: `Assets/Plugins/WebGL/xlua_webgl.cpp` includes the C
@@ -162,8 +168,9 @@ for the layout and the way back to Assembly-CSharp.
 
 ### 3. Install the source generator
 
-Build it with the .NET SDK pinned in [mise.toml](mise.toml) and install it
-next to the `XLua` asmdef:
+Build it with the .NET SDK pinned in [mise.toml](mise.toml) (with
+[mise](https://mise.jdx.dev), `mise install dotnet`; a `dotnet` on `PATH` works
+too) and install it next to the `XLua` asmdef:
 
 ```sh
 python3 Tools/build_source_generator.py --output ../xlua-sourcegen \
@@ -261,7 +268,8 @@ built with `XLUA_LUASCRIPT=ON`, or the `core` preset for a project without the
 C# bridge ([setting up](Assets/XLua/Doc/LuaScript.md#setting-up)). The UPM
 package has only the `core` library, for Android and iOS (define
 `XLUA_CORE_ONLY`). For `LuaScript` next to `LuaEnv`, and for the Editor and
-desktop players, build the library yourself:
+desktop players, build the library yourself, on Linux for example with
+`(cd build && XLUA_LUASCRIPT=ON ./make_linux_lua55.sh)`:
 
 ```csharp
 using System;

@@ -6,7 +6,8 @@
    values of Tools/presets.py NATIVE: legacy with and without -DXLUA_PRESET, and
    minimal from -D and from the environment, on Lua 5.5.1 and LuaJIT; on macOS also
    minimal for iOS (device and simulator), which keeps the memory snapshot.
-3. An option given with -D or in the environment wins over the preset.
+3. An option given with -D or in the environment wins over the preset, also in a
+   build directory configured before; a variable that did not change leaves -D alone.
 4. core configures on Lua 5.5.1 and 5.4.9 with the values of NATIVE; core on
    LuaJIT and Lua 5.3, core with a part of the bridge or a library it cannot
    contain, an unknown preset and a build directory reconfigured with another
@@ -256,6 +257,18 @@ def main():
         expect(result.returncode != 0 and message in result.stdout, "refused: " + name)
     result, cache = configure(out, "legacy-script", [], {"XLUA_LUASCRIPT": "ON"})
     expect(result.returncode == 0 and cache.get("XLUA_LUASCRIPT") == "ON", "legacy with XLUA_LUASCRIPT=ON from the environment")
+    # A first user builds the default library, then the one for LuaScript in the same directory.
+    configure(out, "env-later", [])
+    for env, args, want, what in [
+            ({"XLUA_LUASCRIPT": "ON", "XLUA_LIBS": "package,debug"}, [], ("ON", "package;debug"), "new variables replace the cached values"),
+            ({"XLUA_LUASCRIPT": "ON"}, ["-DXLUA_LUASCRIPT=OFF"], ("OFF", "package;debug"), "-D wins over a variable that did not change"),
+            ({"XLUA_LUASCRIPT": "ON"}, [], ("OFF", "package;debug"), "and stays"),
+            ({"XLUA_LUASCRIPT": "OFF", "XLUA_LIBS": "all"}, [], ("OFF", "all"), "changed variables replace them again")]:
+        result, cache = configure(out, "env-later", args, env, fresh=False)
+        got = (cache.get("XLUA_LUASCRIPT"), cache.get("XLUA_LIBS"))
+        expect(result.returncode == 0 and got == want, "reconfiguring: %s: %s" % (what, got))
+    result, cache = configure(out, "env-and-define", ["-DXLUA_LUASCRIPT=OFF"], {"XLUA_LUASCRIPT": "ON"})
+    expect(result.returncode == 0 and cache.get("XLUA_LUASCRIPT") == "OFF", "-D wins over the environment in a fresh directory")
     result, cache = configure(out, "legacy-script-buffer", ["-DXLUA_LUASCRIPT=ON"], {"XLUA_BUFFER": "ON"})
     expect(result.returncode == 0 and cache.get("XLUA_BUFFER") == "ON" and "buffer library: ON" in result.stdout,
            "legacy with XLUA_LUASCRIPT=ON and XLUA_BUFFER=ON from the environment")
