@@ -1099,19 +1099,19 @@ static int push_member(lua_State *L, int n) {
 	const TValue *name = running_value(L, 2);
 	if (name != NULL && ttisshrstring(name) && ttistable(members)) {
 #if LUA_VERSION_NUM >= 505
-		if (!tagisempty(luaH_getshortstr(hvalue(members), tsvalue(name), s2v(running_top(L))))) {
+		if (!tagisempty(luaH_getshortstr(object_of(Table, members), object_of(TString, name), s2v(running_top(L))))) {
 			api_incr_top(L);
 			return 1;
 		}
 #else
-		const TValue *value = luaH_getshortstr(hvalue(members), tsvalue(name));
+		const TValue *value = luaH_getshortstr(object_of(Table, members), object_of(TString, name));
 		if (!ttisnil(value)) {
 			setobj2s(L, running_top(L), value);
 			api_incr_top(L);
 			return 1;
 		}
 #endif
-		if (hvalue(members)->metatable == NULL) {
+		if (object_of(Table, members)->metatable == NULL) {
 			return 0;
 		}
 	}
@@ -1143,7 +1143,8 @@ static void check_collected(lua_State *L) {
 	if (udata != NULL && userdata_size(L, 1) >= sizeof(int) && *udata == XLUA_COLLECTED) {
 #else
 	const TValue *obj = running_value(L, 1);
-	if (obj != NULL && ttisfulluserdata(obj) && uvalue(obj)->len >= sizeof(int) && *(int *)getudatamem(uvalue(obj)) == XLUA_COLLECTED) {
+	if (obj != NULL && ttisfulluserdata(obj) && object_of(Udata, obj)->len >= sizeof(int)
+			&& *(int *)(void *)getudatamem(object_of(Udata, obj)) == XLUA_COLLECTED) {
 #endif
 		luaL_error(L, "attempt to use a C# object after Lua collected it (a __gc handler kept its userdata)");
 	}
