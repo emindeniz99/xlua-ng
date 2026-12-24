@@ -929,6 +929,8 @@ return setters, A, indexfuncs
     assert lib.lua_pcall(state, 3, 0, 0) == LUA_ERRRUN
     assert lib.lua_tolstring(state, -1, None) == b"cannot set nope, no such field"
     lib.lua_settop(state, -2)
+    C.memset(push_userdata(state, 2), 0xFE, 2)  # -2, but too small for a pool index
+    lib.lua_setglobal(state, b"small")
     run(state, """
 local function raises(text, f, ...)
     local ok, err = pcall(f, ...)
@@ -973,8 +975,9 @@ raises("no static field nope", cn_empty, cls, "nope", 1)
 
 raises("after Lua collected it", oi, collected, "m")
 raises("after Lua collected it", on, collected, "s", 1)
-assert(oi(alive, "m") == "method")
-collected, alive = nil
+assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
+assert(select("#", oi_none()) == 0)
+collected, alive, small = nil
 oi, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
