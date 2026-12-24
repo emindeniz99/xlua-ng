@@ -101,7 +101,9 @@ def dotnet_path():
         found = shutil.which("dotnet")
         if found:
             return found
-    sys.exit("no dotnet: run `mise install dotnet` (mise.toml pins the SDK)")
+    pin = next((l.split('"')[1] for l in (repo / "mise.toml").read_text(encoding="utf-8").splitlines() if l.startswith("dotnet = ")), "")
+    sys.exit("no dotnet: this needs the .NET SDK " + pin + ". With mise (https://mise.jdx.dev) run `mise install dotnet` in the "
+             "repository; or install the SDK from https://dotnet.microsoft.com/download so that `dotnet` is on PATH, or set XLUA_DOTNET to it")
 
 
 # Variables that load a runtime into every process they reach: Test/Native/
