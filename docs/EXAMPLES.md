@@ -30,3 +30,56 @@ The [tutorial source](../Assets/XLua/Tutorial/) also includes C#-to-Lua and
 Lua-to-C# call examples. See [test coverage](../Test/README.md) for what has been
 verified on devices; an example's presence is not proof of every platform/runtime
 combination. These are development examples, not a list of commercial adopters.
+
+## A game script and its C# side
+
+One Lua file and the C# that runs it. MoonSharp's page [MoonSharp or
+xLua-NG](https://github.com/emindeniz99/moonsharp/blob/master/docs/choosing.md)
+shows the same Lua file with MoonSharp's C#; keep the two copies equal.
+
+```lua
+local wave, coins = {}, 0
+
+function start(count)
+    for i = 1, count do wave[i] = { hp = 10 * i } end
+end
+
+function shoot(tower)                 -- the game calls this for every shot
+    local target = wave[1]
+    target.hp = target.hp - tower:Fire()
+    if target.hp <= 0 then
+        table.remove(wave, 1)
+        coins = coins + 5
+    end
+    if #wave == 0 then print(tower.Shots .. " shots, " .. coins .. " coins") end
+    return #wave > 0
+end
+```
+
+```csharp
+using XLua;
+
+[LuaCallCSharp]                                            // bindings, written when the project compiles
+public class Tower
+{
+    public int Shots { get; private set; }
+    public int Fire() { Shots++; return 7; }
+}
+
+[CSharpCallLua] public delegate void StartWave(int count);
+[CSharpCallLua] public delegate bool Shoot(Tower tower);   // players need a marked type for each Lua function
+
+public static class Level
+{
+    static readonly LuaEnv env = new LuaEnv();             // one for the whole game
+
+    public static void Play(string lua)
+    {
+        env.DoString(lua);                                 // LuaException for an error in the script
+        env.Global.Get<StartWave>("start")(3);
+        var shoot = env.Global.Get<Shoot>("shoot");
+        var tower = new Tower();
+        while (shoot(tower)) { }                           // prints "10 shots, 15 coins"
+    }
+}
+```

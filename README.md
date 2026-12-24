@@ -64,6 +64,9 @@ use, a sandbox for untrusted scripts, and regression tests for its changes.
   sanitizers, fuzzing, Lua's and LuaJIT's own test suites, a Unity editor
   suite and player smoke tests ([Test/README.md](Test/README.md)).
 
+To choose between xLua-NG and an interpreter in pure C#, see
+[MoonSharp or xLua-NG](https://github.com/emindeniz99/moonsharp/blob/master/docs/choosing.md).
+
 Kept from upstream: calling C# from Lua and Lua from C# (delegates,
 interfaces, `LuaTable`, `LuaFunction`), hotfix of instrumented C# methods
 ([Hotfix guide](Assets/XLua/Doc/Hotfix_EN.md)), passing configured structs
