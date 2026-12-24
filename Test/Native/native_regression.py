@@ -5,7 +5,7 @@ C# function wrappers).
 
 Usage: python3 Test/Native/native_regression.py /absolute/path/libxlua.so [check ...]
 Checks: parse, struct_offsets, struct_alignment, exported_helpers, value_helpers,
-struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
+struct_accessors, struct_clone, struct_finalizer, c_function_result, struct_bounds, struct_fields, indexers, indexer_base_walk, path_access, protected_helpers, error_handler, weak_table_metatable, traceback_levels, shift_overflow, gc_errors, call_chain, nested_c_calls, foreign_stack, numeric_for_nan, minus_zero_constant, getlocal_overflow, close_without_metamethod, call_extraargs, vararg_overflow, type_error_name, read_closed_file, inspect_thread, weak_resize, hook_table_oom, error_message_oom, close_running_coroutine, generational_shrink, undump_string_size, hex_float_exponent, csharp_functions, setfenv, uint_conversion,
 integer_conversion, argerror, native_modules, luajit_int64, luajit_int64_helpers, luajit_int64_header, luajit_upstream_fixes,
 checked_accessors, checked_cache, registry_checks, core_state, core_host_oom, memory_snapshot_tables,
 memory_snapshot_userdata, memory_snapshot_functions, memory_snapshot_limits,
@@ -374,6 +374,20 @@ def check_struct_alignment(state):
         assert lib.xlua_unpack_decimal(buff, offset, C.byref(scale), C.byref(sign), C.byref(hi), C.byref(lo64)) == 1
         assert (scale.value, sign.value, hi.value, lo64.value) == (3, 0x80, 7, 5 | 6 << 32), offset
         lib.lua_settop(state, 0)
+    # C# passes the address of a field, and a struct with Pack = 1 has one anywhere.
+    buff = lib.xlua_pushstruct(state, 24, -2)
+    for i in range(24):
+        C.c_uint8.from_address(buff + 8 + i).value = i + 1
+    for name, width, n in [("int8_t", 1, 1), ("int16_t", 2, 1), ("int32_t", 4, 1), ("int64_t", 8, 1), ("float", 4, 1), ("double", 8, 1)] + \
+            [("float%d" % n, 4, n) for n in range(2, 7)]:
+        for shift in [1, 2, 4, 7]:
+            out = C.create_string_buffer(48)
+            at = (C.addressof(out) + 15) // 16 * 16 + shift
+            unpack = getattr(lib, "xlua_unpack_" + name)
+            unpack.argtypes = [P, C.c_int] + [P] * n
+            assert unpack(buff, 0, *[at + i * width for i in range(n)]) == 1
+            assert C.string_at(at, width * n) == bytes(range(1, width * n + 1)), (name, shift)
+    lib.lua_settop(state, 0)
 
 
 def check_global_state_key(state):
@@ -1008,6 +1022,181 @@ refused(xlua.structclone, tiny7)
 assert(xlua.structclone(real) ~= nil)
 real, liar = nil
 for size = 0, 7 do _G["tiny" .. size] = nil end
+""")
+    lib.lua_settop(state, 0)
+
+
+def check_struct_fields(state):
+    """xlua_struct_fields replaces the getters and setters of a packed struct by
+    descriptors only when the probe, which C# packed, holds each field's value where
+    the list says; obj_indexer then reads the block of that type and no other."""
+    lib.xlua_struct_probe.argtypes = [P, C.c_uint]
+    lib.xlua_struct_probe.restype = P
+    lib.xlua_struct_fields.argtypes = [P, C.c_char_p]
+    lib.gen_obj_indexer.argtypes = lib.gen_obj_newindexer.argtypes = [P]
+    meta = tagged_meta(state, 5)
+
+    def fields(text, floats):
+        lib.xlua_rawgeti(state, REGISTRY, meta)
+        push_results(state, "getters = {x = math.abs, y = math.abs} setters = {x = math.abs, y = math.abs} return {}, getters, setters", 3)
+        probe = lib.xlua_struct_probe(state, 8)
+        (C.c_float * 2).from_address(probe + 8)[:] = floats
+        done = lib.xlua_struct_fields(state, text)
+        assert lib.lua_gettop(state) == 4
+        lib.lua_settop(state, 0)
+        return done
+
+    functions = "assert(type(getters.x) == 'function' and type(getters.y) == 'function' and type(setters.x) == 'function')"
+    # Another order, a value or a field that is not there, and lists that are none.
+    for text, floats in [(b"b10 x;", (2, 3)), (b"f49 x;", (2, 3)), (b"f46 x;", (2, 3)), (b"f40/x;", (2, 3)), (b"f40 x", (2, 3)), (b"f40x;", (2, 3)), (b"f40 x;f44 y;", (3, 2)), (b"f40 x;f44 y;", (2, 0)), (b"f40 x;f48 y;", (2, 3)), (b"i40 x;f44 y;", (2, 3)),
+                         (b"f40 x;f418446744073709551612 y;", (2, 3)), (b"", (2, 3)), (b"q40 x;", (2, 3)), (b"f40 x;f44", (2, 3)), (b"f40", (2, 3))]:
+        assert fields(text, floats) == 0, text
+        run(state, functions)
+    assert fields(b"f40 x;f44-y;", (2, 3)) == 1
+    run(state, "assert(type(getters.x) == 'userdata' and type(getters.y) == 'userdata' and type(setters.x) == 'userdata' and type(setters.y) == 'function')")
+
+    for name, generator, code, n in [(b"read", lib.gen_obj_indexer, "return {}, getters, nil, nil, {}, nil", 6),
+                                     (b"write", lib.gen_obj_newindexer, "return setters, nil, nil, {}, nil", 5)]:
+        push_results(state, code, n)
+        generator(state)
+        lib.lua_setglobal(state, name)
+    real = lib.xlua_pushstruct(state, 8, meta)
+    (C.c_float * 2).from_address(real + 8)[:] = (1.5, -2.5)
+    lib.lua_setglobal(state, b"real")
+    short = lib.xlua_pushstruct(state, 4, meta)  # as a userdata that a script gave the metatable
+    C.memset(short + 8, 0, 4)
+    lib.lua_setglobal(state, b"short")
+    other = lib.xlua_pushstruct(state, 8, tagged_meta(state, 6))
+    C.memset(other + 8, 0, 8)
+    lib.lua_setglobal(state, b"other")
+    C.memset(push_userdata(state, 16), 0, 16)  # nobody's: no metatable, as a library of the host may have
+    lib.lua_setglobal(state, b"plain")
+    run(state, """
+collectgarbage() collectgarbage()
+assert(read(real, "x") == 1.5 and read(real, "y") == -2.5 and read(short, "x") == 0)
+write(real, "x", 4)
+assert(read(real, "x") == 4 and read(real, "y") == -2.5)
+-- What is not the plain case goes to the function, here math.abs, which refuses it.
+for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, {read, 1, "x"}, {read, plain, "x"},
+        {write, real, "x", "5"}, {write, real, "y", 5}, {write, other, "x", 5}, {write, real, "x"}}) do
+    local ok, message = pcall(call[1], call[2], call[3], call[4])
+    assert(ok == (call[2] == 1) and (ok or message:find("number expected")), message)
+end
+assert(read(real, "x") == 4 and read(real, "y") == -2.5)
+real, short, other, plain, read, write, getters, setters = nil
+""")
+    lib.lua_settop(state, 0)
+    check_struct_field_kinds(state)
+
+
+def check_struct_field_kinds(state):
+    """Every kind of field at an odd offset: the values that obj_indexer and
+    obj_newindexer take themselves, and those they leave to the function."""
+    luajit = is_luajit(state)
+    kinds = [("i1", 1, C.c_int8), ("u1", 1, C.c_uint8), ("i2", 2, C.c_int16), ("u2", 2, C.c_uint16), ("i4", 4, C.c_int32), ("u4", 4, C.c_uint32),
+             ("i8", 8, C.c_int64), ("u8", 8, C.c_uint64), ("f4", 4, C.c_float), ("f8", 8, C.c_double), ("b1", 1, C.c_uint8)]
+    meta = tagged_meta(state, 7)
+    size = sum(width for _, width, _ in kinds)
+    lib.xlua_rawgeti(state, REGISTRY, meta)
+    names = ", ".join("%s = math.abs" % name for name, _, _ in kinds)
+    push_results(state, "getters = {%s} setters = {%s} return {}, getters, setters" % (names, names), 3)
+    probe = lib.xlua_struct_probe(state, size)
+    offset, text = 0, ""
+    for i, (name, width, ctype) in enumerate(kinds):
+        ctype.from_buffer((C.c_char * width).from_address(probe + 8 + offset)).value = 1 if name == "b1" else i + 2
+        text += "%s%d %s;" % (name, offset, name)
+        offset += width
+    # A member that the type does not register has no function to stand for.
+    text += "b1%d missing;" % (offset - 1)
+    assert lib.xlua_struct_fields(state, text.encode()) == 1
+    lib.lua_settop(state, 0)
+    for name, generator, code, n in [(b"read", lib.gen_obj_indexer, "return {}, getters, nil, nil, {}, nil", 6),
+                                     (b"write", lib.gen_obj_newindexer, "return setters, nil, nil, {}, nil", 5)]:
+        push_results(state, code, n)
+        generator(state)
+        lib.lua_setglobal(state, name)
+    real = lib.xlua_pushstruct(state, size, meta)
+    C.memset(real + 8, 0, size)
+    lib.lua_setglobal(state, b"real")
+    # Userdata with the struct's metatable that do not hold what it says: a C# object
+    # that reflection pushed, a header that is longer than the block, and one that is shorter.
+    for name, block, fake_id, length in [(b"object", 8 + size, 3, size), (b"liar", 8, -1, size), (b"roomy", 8 + size, -1, 0)]:
+        address = push_userdata(state, block)
+        C.memset(address, 0, block)
+        C.c_int.from_address(address).value = fake_id
+        C.c_uint.from_address(address + 4).value = length
+        lib.xlua_rawgeti(state, REGISTRY, meta)
+        lib.lua_setmetatable(state, -2)
+        lib.lua_setglobal(state, name)
+    # Lua 5.4 and 5.5 put the data of a userdata with a user value elsewhere in its block.
+    if hasattr(lib, "lua_newuserdatauv"):
+        address = push_userdata(state, 8 + size, user_values=1)
+        C.memset(address, 0, 8 + size)
+        C.c_int.from_address(address).value = -1
+        C.c_uint.from_address(address + 4).value = size
+        lib.xlua_rawgeti(state, REGISTRY, meta)
+        lib.lua_setmetatable(state, -2)
+        lib.lua_setglobal(state, b"uservalue")
+    # In a getter table only a descriptor is one, whatever the size of the userdata.
+    for name, block in [(b"small", 4), (b"large", 64)]:
+        C.memset(push_userdata(state, block), 0, block)
+        lib.lua_setglobal(state, name)
+    run(state, "luajit = %s" % ("true" if luajit else "false") + """
+assert(getters.missing == nil and setters.missing == nil)
+local function refused(...)
+    local ok, message = pcall(...)
+    assert(not ok and message:find("number expected"), message)
+end
+local good = {
+    i1 = {0, 127, -128}, u1 = {0, 255}, i2 = {32767, -32768}, u2 = {0, 65535}, i4 = {2147483647, -2147483648},
+    u4 = {0, 4294967295}, f4 = {0.5, -3}, f8 = {1e300, 7}, b1 = {true, false},
+}
+local bad = {
+    i1 = {128, -129}, u1 = {-1, 256}, i2 = {32768, -32769}, u2 = {-1, 65536}, i4 = {2147483648, -2147483649},
+    u4 = {-1, 4294967296}, f4 = {true}, f8 = {"1"}, b1 = {1, "true"},
+}
+if luajit then
+    assert(type(getters.i8) == "function" and type(getters.u8) == "function" and type(setters.i8) == "function")
+else
+    good.i8, bad.i8 = {math.maxinteger, math.mininteger}, {1.0}
+    assert(read(real, "u8") == 0)
+    refused(write, real, "u8", 1) -- C# decides about the sign
+end
+for name, values in pairs(good) do
+    for _, value in ipairs(values) do
+        write(real, name, value)
+        assert(read(real, name) == value, name)
+    end
+    local last = read(real, name)
+    for _, value in ipairs(bad[name]) do
+        refused(write, real, name, value)
+        assert(read(real, name) == last, name)
+    end
+    if name:find("^[iu]") then
+        refused(write, real, name, 1.5)
+        refused(write, real, name, "1")
+        refused(write, real, name, nil)
+    end
+end
+if uservalue then
+    write(uservalue, "i4", 5)
+    assert(read(uservalue, "i4") == 5 and read(uservalue, "u4") == 0 and read(uservalue, "u2") == 0)
+end
+for _, wrong in ipairs({object, liar, roomy}) do
+    refused(read, wrong, "i4")
+    refused(write, wrong, "i4", 1)
+end
+-- Without arguments, which only a getter table with a metatable can answer.
+local descriptor = getters.i4
+debug.setmetatable(getters, {__index = function() return descriptor end})
+refused(read)
+debug.setmetatable(getters, nil)
+for _, other in ipairs({small, large}) do
+    getters.odd = other
+    local ok, message = pcall(read, real, "odd")
+    assert(not ok and message:find("attempt to call a userdata value"), message)
+end
+real, object, liar, roomy, uservalue, small, large, read, write, getters, setters, luajit = nil
 """)
     lib.lua_settop(state, 0)
 
@@ -5223,13 +5412,17 @@ try:
         "a LuaJIT library without the jit library (XLUA_LIBS): these checks need the global jit"
     if not uint64_built():
         run(state, UINT64_STAND_IN)
-    for name in sys.argv[2:] or ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "struct_bounds", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+    CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
                                     "memory_snapshot_limits", "memory_snapshot_reentrancy", "memory_snapshot_out_of_memory",
-                                    "memory_snapshot_core_limit", "memory_snapshot_instruction_limit", "core_limits", "core_stop_after_last_instruction", "core_watchdog_race", "core_stop_latency_env"] + (["core_sandbox"] if hasattr(lib, "xlua_core_open") else []):
+                                    "memory_snapshot_core_limit", "memory_snapshot_instruction_limit", "core_limits", "core_stop_after_last_instruction", "core_watchdog_race", "core_stop_latency_env"] + (["core_sandbox"] if hasattr(lib, "xlua_core_open") else [])
+    # A check that is not in the list would never run. These are parts of others.
+    left_out = {name[6:] for name in globals() if name.startswith("check_")} - set(CHECKS) - {"struct_field_kinds", "core_stop_latency_env_once"}
+    assert not left_out, "not in the list of checks: %s" % sorted(left_out)
+    for name in sys.argv[2:] or CHECKS:
         if name.startswith("core_sandbox") or name == "core_lua_api":  # XLUA_LUASCRIPT=ON on the full library
             assert core_checks([name] if name != "core_sandbox" else []) == 0
             continue

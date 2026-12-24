@@ -52,14 +52,7 @@ EXPECTED = [
     ("XLSG004", "'Edges.TargetOperators': op_Addition: an extension operator"),
     ("XLSG004", "'System.UIntPtr': xLua does not convert nuint"),
     ("XLSG008", "'Lib.Shared' is already wrapped by the referenced assembly 'Lib'"),
-    ("XLSG010", "GCOptimize type 'Edges.Auto' keeps the property 'X' " + FIELD),
-    ("XLSG010", "GCOptimize type 'Edges.Half' has the field 'secret', which is not public"),
-    ("XLSG010", "GCOptimize type 'Edges.Opt' has the public field 'Level' of type System.Nullable`1[System.Int32]"),
-    ("XLSG010", "GCOptimize type 'Edges.Pos' keeps the property 'X' " + FIELD),
-    ("XLSG010", "GCOptimize type 'Edges.Sized' has the field 'hidden', which is not public"),
     ("XLSG010", "GCOptimize type 'Edges.Tabled' keeps the property 'P' " + FIELD),
-    ("XLSG010", "GCOptimize type 'System.DateTime' keeps its value in fields that are not public"),
-    ("XLSG010", "GCOptimize type 'System.TimeSpan' keeps its value in fields that are not public"),
 ]
 BRIDGE_CASES = {"OverrideKeepsBaseOverloads": "OverrideKeepsBaseOverloads", "ExceptionTextThrows": "ExceptionTextThrows",
                 "InheritedOverloadsAreScored": None}  # the last is in SourceGenEdges/BridgeCases.cs
@@ -126,7 +119,8 @@ def check(build):
     use = ["-analyzer:" + str(analyzer)] if generate else []
     # Warnings in the generated code are errors in a project that asks for it.
     # XLSG014: the minimal preset wants [LuaCallCSharp] on the structs, too.
-    strict = ["-warnaserror+", "-warnaserror-:XLSG010,XLSG014", "-nowarn:0067,0169,0414,0649,8981"]
+    # XLSG015: the fixtures cover boxed structs, too.
+    strict = ["-warnaserror+", "-warnaserror-:XLSG010,XLSG014,XLSG015", "-nowarn:0067,0169,0414,0649,8981"]
     try:
         compile_cs(runtime, RUNTIME, [], defines, ["-target:library", "-warn:0"])
         compile_cs(lib, [HERE / "Lib.cs"], [runtime], defines, ["-target:library"] + use + strict)
@@ -142,7 +136,7 @@ def check(build):
         if n != 1:
             problems.append("%s %s: reported %d times" % (*expected, n))
     problems += ["not expected: %s %s" % f for f in found
-                 if f[0] != "XLSG014" and not any(f[0] == i and f[1].startswith(t) for i, t in EXPECTED)]
+                 if f[0] not in ("XLSG014", "XLSG015") and not any(f[0] == i and f[1].startswith(t) for i, t in EXPECTED)]
     shutil.copy2(a.plugin, work / a.plugin.name)
     env = dict(environment)
     for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:

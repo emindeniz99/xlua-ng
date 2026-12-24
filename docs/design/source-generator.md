@@ -684,6 +684,8 @@ it has no wrapper, so `CS.Game.Shop` resolves after renaming.
 | XLSG012 | error | The assembly references XLua but not XLua.Core; the message names the asmdef and the line to add, and nothing is generated ([Generated code without XLua.Core](#generated-code-without-xluacore-measured-not-taken)) |
 | XLSG013 | warning | The `GEN_CODE_MINIMIZE` mode of the assembly differs from xLua's ([GCM mode as implemented](#gcm-mode-as-implemented-2026-10-18)) |
 | XLSG014 | warning | Strict minimal (`XLUA_NO_REFLECTION`, or `XLUA_PRESET_MINIMAL` without `XLUA_REFLECTION`): a `[GCOptimize]` struct this assembly configures has no bindings, so Lua cannot read its fields; add `[LuaCallCSharp]` (owner decision 2026-10-28, [presets.md](presets.md#reflection-fallback-and-codeemit-as-implemented)). Since owner decision Q41 (2026-10-28) also a struct a referenced assembly configures, such as xLua's `Vector3`, that a member this assembly binds passes; the message names that member. Since owner decision Q58 (2026-10-28) also where a `[CSharpCallLua]` delegate or interface of this assembly passes such a struct (a parameter or result, a property or indexer type, also as `Nullable<T>` or an array element): the warning for a referenced struct names the delegate or interface member when no bound member passes it, and the warning for the assembly's own struct names the first such delegate or interface member |
+| XLSG015 | warning | A `[LuaCallCSharp]` struct without `[GCOptimize]` that could have it: Lua gets it boxed, an object for both collectors. Not for a struct that cannot be packed, one a referenced assembly binds, or xLua's own assembly ([measurement](../research/2026-12-24-frame-garbage.md)) |
+| XLSG016 | info | Lua gets a `[CSharpCallLua]` delegate from a member that this assembly binds, and calls it by reflection, since it is not `[LuaCallCSharp]` |
 
 The spike showed warnings and errors from a 4.3.1 generator in Unity's
 console with file and line in all five editors.
@@ -1626,6 +1628,18 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   type, `b.Caster<T>(Get)` and a setter-only `ArrayAccessor` per table type
   (binding API version 2 replaced them with one `Ops_` method per type,
   [XLua.dll's own bindings](#xluadlls-own-bindings-2026-10-28)).
+- **`[LuaCallCSharp]` delegates** (2026-12-24): `XLua.DelegateCalls.g.cs` has
+  the wrapper of each one's `Invoke`, registered with `b.DelegateCall`. The
+  `__call` of delegates (`StaticLuaCallbacks.DelegateCall`) uses it in place of
+  `MethodInfo.Invoke`. Not for `[CSharpCallLua]` alone: that is the other
+  direction, and a wrapper for each such type would cost size for nothing.
+- **Structs as bytes** (2026-12-24): a `[GCOptimize]` struct that Pack cannot
+  carry field by field (a private field, no setter, a readonly field) but that
+  has no reference inside (`ITypeSymbol.IsUnmanagedType`) is copied whole:
+  `PackUnpack.Pack` calls `BindingApi.StructBytes<T>`, generic code of xLua's own
+  assembly, so the project needs no `unsafe`. The size is read when the player
+  runs, never written into the generated code. Each copy checks it against the
+  length of the block.
 - **Across assemblies:** a type configured in a referenced assembly that can
   configure xLua (xLua itself or one that references it: its
   `[assembly: GCOptimize]` attributes and `[GCOptimize]` on its public types) is
@@ -1636,7 +1650,7 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   sees all assemblies at once, so it needs no such rule.
 - **xLua's defaults:** `SysGenConfig`'s lists (UnityEngine vectors, `Color`,
   `Quaternion`, `Ray`, `Bounds`, `Ray2D` and three `AdditionalProperties`
-  entries) are repeated as assembly attributes, as M1 planned. In the asmdef
+  entries; since 2026-12-24 also `Rect`, the `Int` types, `Plane`, `Matrix4x4` and `Color32`) are repeated as assembly attributes, as M1 planned. In the asmdef
   layout the generator then writes their pushers into `XLua.dll` too
   (`asmdef_compile_check.py --source-gen` checks `Push_UnityEngine_Vector3_`
   there, against 2021.3, 6000.3 and 6000.6).

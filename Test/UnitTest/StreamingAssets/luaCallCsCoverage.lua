@@ -695,6 +695,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseEnvPerThread(self)
     ASSERT_EQ(CS.Coverage.CSharpApi.EnvPerThread(4, 3, 700), "")
 end
 
+-- Two threads dispose an env each at the same time.
+function CMyTestCaseLuaCallCSCoverage.CaseDisposeOnTwoThreads(self)
+    ASSERT_EQ(CS.Coverage.CSharpApi.DisposeOnTwoThreads(), "")
+end
+
 -- A __gc that passes strings to C# runs while C# passes one to Lua: LuaJIT
 -- collects before it copies the bytes of a string it is given.
 function CMyTestCaseLuaCallCSCoverage.CaseStringsAndFinalizers(self)
@@ -2279,4 +2284,232 @@ function CMyTestCaseLuaCallCSCoverage.CaseCallOverloads(self)
     end
     ASSERT_EQ(C.Nested(nested, 5), "3:5,in 5,5.5")
     ASSERT_EQ(table.concat(seen, " "), "3:0,in 0,0.5 3:1,in 1,1.5 3:2,in 2,2.5 3:3,in 3,3.5 3:4,in 4,4.5")
+end
+
+-- A [LuaCallCSharp] delegate called through generated code gives what one
+-- called by reflection gives, errors included.
+function CMyTestCaseLuaCallCSCoverage.CaseDelegateCalls(self)
+    local C = CS.Coverage.DelegateCalls
+    local function show(v)
+        if type(v) ~= "userdata" then return type(v) .. ":" .. tostring(v) end
+        local ok, x = pcall(function() return v.X .. ";" .. v.Y end)
+        return ok and x or "object"
+    end
+    local function call(name, ...)
+        local function pack(...) return {n = select("#", ...), ...} end
+        local results = pack(pcall(C.Make(name), ...))
+        local out = {}
+        for i = 1, results.n do out[i] = show(results[i]) end
+        local text = table.concat(out, " ")
+        return (text:gsub("\n.*", ""):gsub("Plain", "Bound")) -- without the stack trace
+    end
+    local function same(name, ...)
+        local bound, plain = call("Bound" .. name, ...), call("Plain" .. name, ...)
+        ASSERT_EQ(bound, plain)
+        return bound
+    end
+    local at, plainAt = CS.Coverage.PackedPoint(1, 2), CS.Coverage.BoxedPoint()
+    plainAt.X, plainAt.Y = 3, 4
+    local friday = 5
+
+    ASSERT_TRUE(same("Mix", 1, "abc", at, 1.5, 10, 20):find("2;4", 1, true) ~= nil)
+    same("Mix", 1, "abc", at, 1.5)
+    same("Mix", 1, nil, {X = 5, Y = 6}, 1)
+    same("Mix", 1, "abc")
+    same("Mix", "x", 5, at, 1.5)
+    same("Mix", 2.5, "abc", at, 1.5)
+    same("Mix", 1, "abc", "no struct", 1.5)
+    same("Mix")
+
+    ASSERT_EQ(same("Default", 1), "boolean:true string:1,5,c")
+    same("Default", 1, 2)
+    same("Default", 1, 2, "x")
+    ASSERT_EQ(call("BoundDefault", "x"):find("invalid arguments to Coverage.BoundDefault", 1, true) ~= nil, true)
+    ASSERT_EQ(call("PlainDefault", "x"):find("invalid arguments to Coverage.BoundDefault", 1, true) ~= nil, true)
+
+    ASSERT_EQ(same("Object", "o", plainAt, friday, 7), "boolean:true string:o,3,Friday,7")
+    same("Object", nil, plainAt, friday, nil)
+    same("Object", at, {X = 1}, 5)
+    same("Object", at, nil, friday, nil)
+    same("Object", at, plainAt, nil, nil)
+    same("Object")
+
+    -- Both listeners of a multicast delegate, a target that is gone, and no delegate.
+    C.Sum = 0
+    ASSERT_EQ(same("Twice", 4), "boolean:true")
+    ASSERT_EQ(C.Sum, 16)
+    ASSERT_TRUE(same("Throws", 9):find("c# exception:System.ObjectDisposedException", 1, true) ~= nil)
+    same("Number")
+    same("Number", nil)
+    same("Number", "x")
+    same("Number", 1, 2, 3)
+
+    if not CS.LuaTestCommon.NoReflection() and CS.XLua.DelegateBridge.Gen_Flag then
+        local number = C.Make("BoundNumber")
+        local bytes = CS.StaticPusherStructFlags.Allocated(function(n) for i = 1, n do number(i) end end, 2000)
+        ASSERT_EQ(bytes < 2000 or bytes, true)
+    end
+end
+
+-- The fields of a packed struct, which xlua.c reads and writes, are those of a
+-- class with the same fields, which C# does: values, conversions and errors.
+function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)
+    local C = CS.Coverage
+    local names = { "I1", "U1", "I2", "U2", "Ch", "I4", "U4", "I8", "U8", "F4", "F8", "B1" }
+    local values = { 0, 1, -1, 2, 127, 128, -128, -129, 255, 256, 32767, 32768, -32769, 65535, 65536,
+        2147483647, 2147483648, -2147483648, -2147483649, 4294967295, 4294967296, 1.5, 3.0, 1e300, 0/0, 1/0, 2^53,
+        true, false, "12", "x", {}, print }
+    if math.type then values[#values + 1] = math.maxinteger values[#values + 1] = math.mininteger end
+    local struct, class = C.FieldKinds(), C.FieldKindsClass()
+    local function same(a, b) return tostring(a) == tostring(b) and type(a) == type(b) and (not math.type or math.type(a) == math.type(b)) end
+    for _, name in ipairs(names) do
+        ASSERT_EQ(same(struct[name], class[name]) or name, true)
+        for i = 1, #values + 1 do -- the last is nil
+            local a = pcall(function() struct[name] = values[i] end)
+            local b = pcall(function() class[name] = values[i] end)
+            local good = a == b and same(struct[name], class[name])
+            ASSERT_EQ(good or name .. " = " .. tostring(values[i]) .. ": " .. tostring(struct[name]) .. " " .. tostring(class[name]), true)
+        end
+        for _, other in ipairs(names) do
+            ASSERT_EQ(same(struct[other], class[other]) or name .. " changes " .. other, true)
+        end
+    end
+    struct = C.FieldKinds()
+    struct.I4 = 7
+    struct.F4 = 2.5
+    struct.B1 = true
+    struct.At = C.PackedPoint(3, 4)
+    ASSERT_EQ(struct.At.Y, 4)
+    ASSERT_EQ(struct.I4, 7)
+    ASSERT_EQ(struct.Sum, 9.5)
+    ASSERT_EQ(C.FieldCalls.Read(struct), "7,0,2.5,True")
+    ASSERT_EQ(C.FieldCalls.Kinds.B1, true)
+    ASSERT_EQ(pcall(function() return struct.Nothing.x end), false)
+    ASSERT_EQ(pcall(function() struct.Nothing = 1 end), false)
+
+    local shared = C.SharedFields()
+    shared.Whole = 0x01020304
+    ASSERT_EQ(shared.Low, 4)
+    shared.Low = 9
+    ASSERT_EQ(shared.Whole, 0x01020309)
+
+    local p = C.WithProperty()
+    p.Level = 50
+    p.Plain = 3
+    ASSERT_EQ(p.Level, 10)
+    ASSERT_EQ(C.FieldCalls.ReadLevel(p), 1003)
+
+    -- Neither the layout of the struct in C# nor its order of fields counts.
+    for _, name in ipairs({ "Tight", "Spread", "Auto" }) do
+        local s = C[name .. "Layout"]()
+        s.A = 200
+        s.B = 2.5
+        s.C = -7
+        s.D = 123456789
+        s.At = C.PackedPoint(3, 4)
+        s.E = true
+        s.At.X = 99 -- in a copy, as in C#
+        ASSERT_EQ(C.FieldCalls["Read" .. name](s), "200,5,-7,123456789,3,4,True")
+        ASSERT_EQ(s.A == 200 and s.B == 2.5 and s.C == -7 and s.D == 123456789 and s.At.X == 3 and s.At.Y == 4 and s.E, true)
+    end
+
+    local held = C.HeldFields(5)
+    held.Count = 9
+    held.Flag = 1 -- Flags.A, which the minimal preset does not bind
+    ASSERT_EQ(held.Count, 9)
+    ASSERT_EQ(held.FlagName, "A")
+    ASSERT_EQ(held.Fixed, 6)
+    ASSERT_EQ(held.Hidden, 7)
+    ASSERT_EQ(pcall(function() held.Fixed = 1 end), false)
+    ASSERT_EQ(held.Fixed, 6)
+
+    local s = C.SameNames()
+    s.X = 5
+    s.Y = 1
+    ASSERT_EQ(s.x, 10)
+    s.x = 14
+    ASSERT_EQ(s.X, 7)
+    ASSERT_EQ(s.All, 65543)
+    ASSERT_EQ(C.FieldCalls.ReadNames(s), 65543)
+    if pcall(xlua.private_accessible, C.SameNames) then
+        ASSERT_EQ(s.all, 65543)
+        ASSERT_EQ(s.X, 7)
+        s.X = 8
+        ASSERT_EQ(s.all, 65544)
+        ASSERT_EQ(s.Y, 1)
+    end
+
+    -- A getter must not take another type's userdata for the struct.
+    local index = debug.getmetatable(struct).__index
+    ASSERT_EQ(index(struct, "I4"), 7)
+    ASSERT_EQ(pcall(index, p, "I4"), false)
+    ASSERT_EQ(pcall(index, class, "I4"), false)
+    ASSERT_EQ(pcall(index, io and io.stdout or {}, "I4"), false)
+    ASSERT_EQ(pcall(index, 5, "I4"), false)
+
+    -- With the source generator the getter is xlua.c's own, no C# function.
+    local _, getters = debug.getupvalue(index, 2)
+    local direct = type(getters) == "table" and type(rawget(getters, "I4")) == "userdata"
+    ASSERT_EQ(direct, C.FieldCalls.SourceGenerated())
+    if direct then
+        ASSERT_EQ(type(rawget(getters, "At")), "function")
+        local _, plain = debug.getupvalue(debug.getmetatable(p).__index, 2)
+        ASSERT_EQ(type(rawget(plain, "Level")), "function")
+        local _, both = debug.getupvalue(debug.getmetatable(shared).__index, 2)
+        ASSERT_EQ(type(rawget(both, "Low")), "function")
+    end
+end
+
+-- A struct with private fields and without references: Lua gets a copy of its bytes.
+function CMyTestCaseLuaCallCSCoverage.CaseStructAsBytes(self)
+    local C = CS.Coverage.RayHits
+    local all = "4,-4,9,True,40,9223372036854775803,4"
+    local ok, hit = C.Raycast(4)
+    ASSERT_EQ(ok, true)
+    ASSERT_EQ(hit:All(), all)
+    ASSERT_EQ(C.Read(hit), all)
+    ASSERT_EQ(C.ReadObject(hit), all)
+    ASSERT_EQ(hit.Point.Y, -4)
+    ASSERT_EQ(hit.Distance, 4.5)
+    ASSERT_EQ(hit.Front, true)
+    ASSERT_EQ(hit.Collider, "collider 40")
+    ASSERT_EQ(hit.Weight, 1)
+
+    -- Lua's copy changes, by a property and by a method, and the original does not.
+    hit = C.Hits[1]
+    hit.Distance = 7
+    hit:Move(5)
+    ASSERT_EQ(hit:All(), "7,3,14,True,20,9223372036854775805,2")
+    ASSERT_EQ(C.Hits[1]:All(), "2,-2,5,True,20,9223372036854775805,2")
+    ASSERT_EQ(C.Closer(hit).Distance, 6)
+    ASSERT_EQ(hit.Distance, 6)
+    C.Hits[2] = hit
+    ASSERT_EQ(C.Hits[2]:All(), "7,3,12,True,20,9223372036854775805,2")
+    C.Hits[2] = CS.Coverage.RayHit(3)
+    if not CS.LuaTestCommon.NoReflection() then -- which has no List without bindings
+        ASSERT_EQ(C.List[0]:All(), "1,-1,3,False,10,9223372036854775806,1")
+    end
+    ASSERT_EQ(C.Nearest, nil)
+    C.Nearest = hit
+    ASSERT_EQ(C.Nearest:All(), C.Read(hit))
+    C.Nearest = nil
+    ASSERT_EQ(C.DayOf(C.Day(24)), 24)
+
+    -- What is no such struct raises.
+    for _, wrong in ipairs({ C.Other(), CS.Coverage.PackedPoint(1, 2), "x", 5 }) do
+        ASSERT_EQ(pcall(C.Read, wrong), false)
+    end
+    -- A table has no field to set, as without [GCOptimize].
+    ASSERT_EQ(pcall(C.Read, { Nothing = 1 }), not CS.LuaTestCommon.NoReflection())
+    ASSERT_EQ(pcall(C.Read, nil), false)
+
+    if not CS.LuaTestCommon.NoReflection() and CS.XLua.DelegateBridge.Gen_Flag then
+        local bytes = CS.StaticPusherStructFlags.Allocated(function(n)
+            for i = 1, n do
+                local _, hit = C.Raycast(i)
+                local x = hit.Distance
+            end
+        end, 2000)
+        ASSERT_EQ(bytes < 2000 or bytes, true)
+    end
 end

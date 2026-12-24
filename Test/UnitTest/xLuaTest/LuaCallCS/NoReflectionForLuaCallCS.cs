@@ -4,6 +4,7 @@
 // of their members, and the Editor (XLUA_GENERAL here) emits no delegate or
 // interface bridges.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using XLua;
 
@@ -209,6 +210,46 @@ namespace NoReflection
         public static Dictionary<string, int> MakeDictionary()
         {
             return new Dictionary<string, int> { { "a", 1 }, { "b", 2 } };
+        }
+
+        // Collections for `pairs`, by the kind of their elements.
+        public static object MakeCollection(string kind)
+        {
+            switch (kind)
+            {
+                case "int": return new List<int> { 7, -1 };
+                case "float": return new HashSet<float> { 0.5f, 2 };
+                case "double": return new LinkedList<double>(new double[] { 0.25, 4 });
+                case "long": return new Queue<long>(new long[] { long.MaxValue, 2 });
+                case "bool": return new List<bool> { true, false };
+                case "byte": return new List<byte> { 255, 0 };
+                case "short": return new List<short> { -3, 4 };
+                case "string": return new List<string> { "a", null };
+                case "object": return new ArrayList { null, 1, "b" };
+                case "empty": return new List<int>();
+                case "pairs": return new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>("x", 1), new KeyValuePair<string, int>("y", 2) };
+                case "map": return new SortedDictionary<int, string> { { 1, "one" }, { 2, null } };
+                case "yield": return Yield();
+                case "throws": return Throws();
+                default: throw new ArgumentException(kind);
+            }
+        }
+
+        static IEnumerable<int> Yield()
+        {
+            yield return 5;
+            yield return 6;
+        }
+
+        static IEnumerable Throws()
+        {
+            yield return 1;
+            throw new InvalidOperationException("the second element");
+        }
+
+        public static void AddTo(object list)
+        {
+            ((List<int>)list).Add(1);
         }
 
         public static UnboundKind MakeKind()

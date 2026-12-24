@@ -16,6 +16,10 @@ defines of an iOS and an Android player; give it once per Unity version.
 Mono and Unity need: NetStandard/ref/2.1.0 of an editor, or ref/netstandard2.1 of
 the NuGet package NETStandard.Library.Ref 2.1.0.
 
+It compiles the same files with the defines of an IL2CPP player of Unity 2021.3 too
+and fails when the assemblies hold an IL instruction that its il2cpp cannot
+convert (Il2cppInstructions.cs), since that stops the build of the whole game.
+
 It also runs phone.py's own tests: its commands in --dry-run and its messages
 for each thing that can be missing (Test/MobileSmoke/test_phone.py).
 
@@ -93,9 +97,9 @@ def compile_app(work, engine, defines, extra_sources, options):
     core, xlua, app = work / "XLua.Core.dll", work / "XLua.dll", work / "Assembly-CSharp.dll"
     compile_cs(core, runtime_sources("Assets/XLua/Core"), engine, defines, ["-target:library", "-unsafe", "-warn:0"])
     compile_cs(xlua, runtime_sources("Assets/XLua/Src"), engine + [core], defines + STRICT, ["-target:library", "-unsafe", "-warn:0"])
-    # A warning in the phone test is an error, but not the generator's XLSG010, which PhoneHidden asks for.
-    compile_cs(app, sorted((REPO / "Test/MobileSmoke/Phone").glob("*.cs")) + extra_sources, engine + [core, xlua], defines,
-               options + ["-warnaserror+", "-warnaserror-:XLSG010"])
+    # A warning in the phone test is an error, the generator's included.
+    compile_cs(app, sorted((REPO / "Test/MobileSmoke/Phone").glob("*.cs")) + [REPO / "Test/FrameGarbage/World.cs"] + extra_sources, engine + [core, xlua], defines,
+               options + ["-warnaserror+", "-nowarn:XLSG015,0067,0414"])   # the boxed structs and unused parts of World.cs
     return app
 
 
@@ -113,23 +117,34 @@ for engine in a.unity_engine:
 
 versions = [d.name for d in sdk.glob("shared/Microsoft.NETCore.App/*")]
 version = max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])
-hosts = [(".NET " + version, [dotnet, "exec"], net, SCRIPT)]
+runtime_config = json.dumps({"runtimeOptions": {
+    "tfm": "net" + ".".join(version.split(".")[:2]), "framework": {"name": "Microsoft.NETCore.App", "version": version}}})
+# A LuaJIT library has no LuaScript: its app leaves the define out, and those 4 checks say NOT RUN, as the 2 with limits do.
+library = a.plugin.read_bytes()
+luajit = b"LuaJIT 2.1,preset=" in library
+hosts = [(".NET " + version, [dotnet, "exec"], net, SCRIPT if b"luascript=on" in library else [])]
 if a.mono:
     mono = Path(shutil.which(a.mono) or sys.exit("no Mono executable: " + a.mono)).resolve()
     # Without LuaScript: mono-project.com's Mono lacks ReadOnlySpan<T>.GetPinnableReference() of .NET Standard 2.1.
     hosts.append(("Mono", [mono], standard, []))
-expected = len(re.findall(r"new PhoneCheck\(", (REPO / "Test/MobileSmoke/Phone/PhoneChecks.cs").read_text(encoding="utf-8")))
+phone = REPO / "Test/MobileSmoke/Phone"
+expected = len(re.findall(r"new PhoneCheck\(", (phone / "PhoneChecks.cs").read_text(encoding="utf-8") + (phone / "PhoneTest.cs").read_text(encoding="utf-8")))
+bench = (phone / "PhoneBench.cs").read_text(encoding="utf-8")
+timed = len(re.findall(r"\{ \"[a-z ]+\", \"", bench)) + len(re.findall(r"\{ \"game_", bench)) + bench.count("        Add(\"")
 for name, command, framework, defines in hosts:
     work = out / "host" / name.split()[0].strip(".")
     stubs = out / "stubs" / work.name / "UnityEngine.dll"
     stubs.parent.mkdir(parents=True, exist_ok=True)
     compile_cs(stubs, [REPO / "Test/Native/DocSamples/UnityStubs.cs", REPO / "Test/Native/PhoneCheck/PhoneStubs.cs"], framework, [],
-               ["-target:library", "-warn:0"])
+               ["-target:library", "-unsafe", "-warn:0"])
     app = compile_app(work, framework + [stubs], defines, [REPO / "Test/Native/PhoneCheck/PhoneHost.cs"], ["-target:exe"])
     shutil.copy2(stubs, work)
     shutil.copy2(a.plugin, work / a.plugin.name)
-    app.with_suffix(".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
-        "tfm": "net" + ".".join(version.split(".")[:2]), "framework": {"name": "Microsoft.NETCore.App", "version": version}}}))
+    (work / "Resources").mkdir(exist_ok=True)
+    for script in ["normal", "careful"]:
+        shutil.copy2(REPO / ("Test/FrameGarbage/%s.lua" % script), work / ("Resources/phone-%s.txt" % script))
+    shutil.copy2(REPO / "Test/MobileSmoke/games.lua", work / "Resources/phone-games.txt")
+    app.with_suffix(".runtimeconfig.json").write_text(runtime_config)
     result = work / "persistent/xlua-phone-result.txt"
     env = dict(environment)
     for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
@@ -143,13 +158,15 @@ for name, command, framework, defines in hosts:
         code, output = run(command + [app], work, env)
         text = result.read_text(encoding="utf-8") if result.is_file() else ""
         passed = expected - bool(crashed)
-        counts = "%d passed, %d failed" % (passed - (0 if defines else 4), bool(crashed))
-        verdict = ("FAIL" if crashed else "PASS") + ("" if defines else ", 4 not run")
+        not_run = (0 if defines else 4) + (2 if luajit else 0)
+        counts = "%d passed, %d failed" % (passed - not_run, bool(crashed))
+        verdict = ("FAIL" if crashed else "PASS") + (", %d not run" % not_run if not_run else "")
         problems = []
         if code != 0 or not any(l.startswith("XLUA_PHONE_RESULT %s: %s, " % (verdict, counts)) for l in text.splitlines()):
             problems.append("exit code %d, or not %s: %s" % (code, verdict, counts))
-        if len(lines_of(text, "PASS ")) + len(lines_of(text, "NOT RUN LuaScript")) != passed or len(lines_of(text, "BENCH ")) != 5:
-            problems.append("%d PASS and %d BENCH lines" % (len(lines_of(text, "PASS ")), len(lines_of(text, "BENCH "))))
+        if len(lines_of(text, "PASS ")) + len(lines_of(text, "NOT RUN Lua")) != passed or len(lines_of(text, "BENCH ")) != timed \
+                or len(lines_of(text, "FRAMES ")) != 2:
+            problems.append("%d PASS, %d BENCH and %d FRAMES lines" % tuple(len(lines_of(text, k + " ")) for k in ["PASS", "BENCH", "FRAMES"]))
         for line in ["COPY equals the file", "SCREEN %s|%s|" % (verdict, counts),
                      "FIRST ROW FAIL %s: the app ended during this check" % crashed if crashed else "FIRST ROW PASS "]:
             if line not in output:
@@ -158,7 +175,17 @@ for name, command, framework, defines in hosts:
             sys.exit("%s: %s\n%s" % (name, "; ".join(problems), output[-6000:]))
         if not crashed:
             print("%s: %s" % (name, lines_of(text, "XLUA_PHONE_RESULT")[0]), flush=True)
-            print("\n".join("  " + l for l in lines_of(text, "BENCH ") + [l for l in lines_of(text, "PASS ") if "(" in l]), flush=True)
+            print("\n".join("  " + l for l in lines_of(text, "BENCH ") + lines_of(text, "FRAMES ") + [l for l in lines_of(text, "PASS ") if "(" in l]), flush=True)
+
+player = compile_app(out / "il2cpp-2021", net + [out / "stubs/NET/UnityEngine.dll"], ["UNITY_IOS", "ENABLE_IL2CPP"] + SCRIPT, [],
+                     ["-target:library"])
+search = out / "Il2cppInstructions.dll"
+compile_cs(search, [REPO / "Test/Native/Il2cppInstructions.cs"], net, [], ["-target:exe", "-warn:0"])
+search.with_suffix(".runtimeconfig.json").write_text(runtime_config)
+code, output = run([dotnet, "exec", search] + sorted(player.parent.glob("*.dll")))
+print(output, end="", flush=True)
+if code != 0:
+    sys.exit("An IL2CPP player of Unity 2021.3 would not build.")
 
 code, output = run([sys.executable, REPO / "Test/MobileSmoke/test_phone.py"])
 if code != 0:

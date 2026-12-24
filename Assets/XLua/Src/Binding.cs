@@ -61,6 +61,9 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Reflection;
+#if !XLUA_GENERAL
+using Unity.Collections.LowLevel.Unsafe;
+#endif
 
 namespace XLua.Binding
 {
@@ -517,12 +520,98 @@ namespace XLua.Binding
             return buff;
         }
 
+        // Between BeginObjectRegister and EndObjectRegister of a packed struct:
+        // lets xlua.c read and write the fields listed ("f40 x;f44 y;") without a
+        // call into C#. The generated code has packed a struct with a known value in
+        // each field into xlua_struct_probe's block; a type whose values are not
+        // where the list says keeps its C# functions, which also take every
+        // value that needs a conversion or raises.
+        public static bool StructFields(RealStatePtr L, string fields)
+        {
+            return LuaAPI.xlua_struct_fields(L, fields) != 0;
+        }
+
         // StructBuffer in one native call for the usual argument, a struct of the
         // slot's type that this translator has seen; zero for everything else.
         public static IntPtr TryStructBuffer(ObjectTranslator translator, RealStatePtr L, int index, int slot)
         {
             int[] ids = translator.bindingTypeIds;
             return slot < ids.Length && ids[slot] != -1 ? LuaAPI.xlua_tostructbuffer(L, index, ids[slot]) : IntPtr.Zero;
+        }
+
+        // A struct without references whose fields C# cannot all read and set, such
+        // as UnityEngine.RaycastHit, goes to Lua as the bytes that this process
+        // keeps it in. Nothing about the layout is decided when the code is
+        // generated, so the Editor's cannot be mistaken for a player's.
+        // mcs, Mono's old compiler, knows no "unmanaged" constraint, but Mono has
+        // Span<T>; the .NET Framework has no Span<T>.
+#if __MonoCS__
+        public static unsafe class StructBytes<T> where T : struct
+#else
+        public static unsafe class StructBytes<T> where T : unmanaged
+#endif
+        {
+            public static readonly uint Size = check();
+
+            static uint check()
+            {
+#if !XLUA_GENERAL
+                // Lua aligns the block to 8 bytes.
+                if (UnsafeUtility.AlignOf<T>() > 8)
+                {
+                    throw new InvalidOperationException(typeof(T) + " cannot be copied to Lua: it needs more than 8 bytes of alignment. Leave out its [GCOptimize]");
+                }
+#endif
+#if __MonoCS__
+                return (uint)System.Runtime.InteropServices.MemoryMarshal.AsBytes(new Span<T>(new T[1])).Length;
+#else
+                return (uint)sizeof(T);
+#endif
+            }
+
+            // The data of a block that holds a T, else null. The block is build/xlua.c's
+            // CSharpStruct: -1, the length of the data, the data.
+            static byte* dataOf(IntPtr buff)
+            {
+                byte* block = (byte*)buff;
+                return block != null && *(int*)block == -1 && *(uint*)(block + 4) == Size ? block + 8 : null;
+            }
+
+            public static bool Pack(IntPtr buff, ref T value)
+            {
+                byte* data = dataOf(buff);
+                if (data == null) return false;
+#if __MonoCS__
+                Span<T> block = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, T>(new Span<byte>(data, (int)Size));
+                block[0] = value;
+#else
+                *(T*)data = value;
+#endif
+                return true;
+            }
+
+            public static bool UnPack(IntPtr buff, out T value)
+            {
+                byte* data = dataOf(buff);
+                if (data == null)
+                {
+                    value = default(T);
+                    return false;
+                }
+#if __MonoCS__
+                value = System.Runtime.InteropServices.MemoryMarshal.Read<T>(new ReadOnlySpan<byte>(data, (int)Size));
+#else
+                value = *(T*)data;
+#endif
+                return true;
+            }
+        }
+
+        // A Lua table for such a struct that generated code cannot fill: as for
+        // a struct without [GCOptimize].
+        public static object TableToStruct(ObjectTranslator translator, RealStatePtr L, int index, Type type)
+        {
+            return translator.objectCasters.TableCaster(type)(L, index, null);
         }
 
         // The errors of the generated GCOptimize pushers, shared so that each
@@ -784,6 +873,7 @@ namespace XLua.Binding
         internal readonly List<KeyValuePair<Type, string>> names = new List<KeyValuePair<Type, string>>();
         internal readonly List<KeyValuePair<Type, Func<int, LuaEnv, LuaBase>>> interfaceBridges = new List<KeyValuePair<Type, Func<int, LuaEnv, LuaBase>>>();
         internal readonly List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>> delegates = new List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>>();
+        internal readonly List<KeyValuePair<Type, LuaDLL.lua_CSFunction>> delegateCalls = new List<KeyValuePair<Type, LuaDLL.lua_CSFunction>>();
         internal readonly List<KeyValuePair<Type, Action<LuaEnv, ObjectTranslator>>> structs = new List<KeyValuePair<Type, Action<LuaEnv, ObjectTranslator>>>();
         internal readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
         internal readonly List<KeyValuePair<Type, MethodInfo[]>> extensionMethods = new List<KeyValuePair<Type, MethodInfo[]>>();
@@ -857,6 +947,13 @@ namespace XLua.Binding
         public void Delegate(Type delegateType, Func<DelegateBridge, Delegate> create)
         {
             delegates.Add(new KeyValuePair<Type, Func<DelegateBridge, Delegate>>(delegateType, create));
+        }
+
+        // How Lua calls a [LuaCallCSharp] delegate type, without reflection: call
+        // gets the delegate as argument 1. The errors are those of a method.
+        public void DelegateCall(Type delegateType, LuaDLL.lua_CSFunction call)
+        {
+            delegateCalls.Add(new KeyValuePair<Type, LuaDLL.lua_CSFunction>(delegateType, call));
         }
 
         // Generate Code's output (Assets/XLua/Gen/XLuaGenAutoRegister.cs and
@@ -1040,6 +1137,7 @@ namespace XLua.Binding
         static readonly Dictionary<Type, Func<DelegateBridge, Delegate>> delegates = new Dictionary<Type, Func<DelegateBridge, Delegate>>();
         // The same entries in registration order, for the lookup by signature.
         static readonly List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>> delegateOrder = new List<KeyValuePair<Type, Func<DelegateBridge, Delegate>>>();
+        static readonly Dictionary<Type, LuaDLL.lua_CSFunction> delegateCalls = new Dictionary<Type, LuaDLL.lua_CSFunction>();
         static volatile MethodInfo[] bridgeMethods = null;
         static readonly HashSet<Type> structTypes = new HashSet<Type>();
         static readonly List<Action<LuaEnv, ObjectTranslator>> initers = new List<Action<LuaEnv, ObjectTranslator>>();
@@ -1089,6 +1187,10 @@ namespace XLua.Binding
                     if (delegates.ContainsKey(kv.Key)) continue;
                     delegates.Add(kv.Key, kv.Value);
                     delegateOrder.Add(kv);
+                }
+                foreach (var kv in b.delegateCalls)
+                {
+                    if (!delegateCalls.ContainsKey(kv.Key)) delegateCalls.Add(kv.Key, kv.Value);
                 }
                 foreach (var kv in b.structs)
                 {
@@ -1435,6 +1537,16 @@ namespace XLua.Binding
             lock (sync)
             {
                 return delegates.TryGetValue(type, out creator);
+            }
+        }
+
+        // The generated call of a delegate type, or null.
+        internal static LuaDLL.lua_CSFunction DelegateCall(Type type)
+        {
+            LuaDLL.lua_CSFunction call;
+            lock (sync)
+            {
+                return delegateCalls.TryGetValue(type, out call) ? call : null;
             }
         }
 

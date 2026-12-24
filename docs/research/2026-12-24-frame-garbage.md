@@ -16,6 +16,8 @@ so the order of the causes should carry over, the milliseconds not [U].
 - **Lua: 95% are structs**, one userdata of 52 bytes for each `Position`, sum or difference (68 on LuaJIT). [C]
 - **C#'s garbage is what hurts.** A whole collection takes 17 ms with 33 MB of C# heap. Unity's incremental collector makes it 3.5 ms. [C]
 - **Lua 5.5.1 needs no setting.** Its default gave a longest frame of 1.5 ms with 11 MB of scripts and data, generational 4.4 ms. [C]
+  **Corrected:** that holds for a script that leaves few C# objects in Lua. Dead ones can stop it for 8 to 18 ms:
+  [What Lua allocates](2026-12-24-lua-garbage.md).
 - **LuaJIT stops once in each cycle for 7 to 8 ms**, because of dead structs. 14 lines in LuaJIT bring the longest frame to 2.1 ms. [C]
 
 ## Bytes in a frame

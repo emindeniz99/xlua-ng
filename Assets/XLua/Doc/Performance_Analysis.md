@@ -41,7 +41,9 @@ game written with the rules below 0.1 KB each. That was IL2CPP code on a desktop
 | `f.Call()[0]`, a result of `LuaFunction.Call` in C# | 96 bytes in C# | a delegate from `Global.Get<T>`, kept | 0 |
 | `(a.Position - b.Position).Length` | 156 bytes in Lua, 52 for each struct | a method of your class: `a:DistanceTo(b)` | 0 |
 | `local p = t.Position` | 52 bytes in Lua | `local x, y, z = t:GetPosition()`, with three `out float` | 0 |
-| a struct of your own, or a `RaycastHit`, without `[GCOptimize]` | 32 to 64 bytes in C#, 36 in Lua | `[GCOptimize]` on your struct; a method that gives the numbers you need | 0 in C# |
+| a struct of your own, or a `RaycastHit`, without `[GCOptimize]` | 32 to 64 bytes in C#, 36 in Lua | `[GCOptimize]` on your struct, `[assembly: XLua.GCOptimize(typeof(UnityEngine.RaycastHit))]`; a method that gives the numbers you need | 0 in C# |
+| `list[i]` of a C# `List`, or `dictionary:TryGetValue(key)`, without `[LuaCallCSharp]` for that type | 110 to 127 bytes in C#, 1.1 to 1.5 µs | `[assembly: LuaCallCSharp(typeof(List<int>))]` | 0, 0.3 to 0.4 µs |
+| `for k, v in pairs(list)` over a C# `List` of ten | 2,800 bytes in C# | `for i = 0, list.Count - 1 do local v = list[i] end`, with the type configured | 0 |
 | `label.text = "Score: " .. score` in each frame | 63 bytes in C#, 86 in Lua | the same when the score has changed | 0 |
 | `obj:Closed("+", function() ... end)` again and again | 619 bytes in C#, 119 in Lua | one function that you keep, for `"+"` and for `"-"` | 0 |
 | `{ x = 1, y = 2 }` for each event | 96 bytes in Lua | the values as arguments | 0 |
@@ -55,6 +57,7 @@ Settings:
 - **Unity's incremental garbage collector: leave it on.** The longest frame with 33 MB of C# objects was 18 ms without it and 3.5 ms with it.
 - **Lua 5.5: leave the collector as it is.** Its default works in small steps; the longest frame was 1.5 ms with 11 MB of Lua. Generational
   mode (`collectgarbage("generational")`) uses less memory, but does each collection in one piece: 4.4 ms.
+- **On every Lua version, the C# objects that die in Lua make the long pauses, not the bytes.** The collector looks for finalizers in one step, 0.1 µs for each dead object. A struct without `[GCOptimize]` is such an object: ten ray hits in a frame stopped a game with little other garbage for 18 ms, and for 2 ms with the attribute.
 - **`LuaEnv.FullGc()` belongs in a loading screen.** It took 6.8 ms for 10 MB on a desktop.
 - `LuaEnv.Tick()` is not a collection. It lets go of what C# has dropped; call it now and then, as the examples do.
 

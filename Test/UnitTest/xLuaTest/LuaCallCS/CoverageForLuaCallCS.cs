@@ -1006,10 +1006,26 @@ namespace Coverage
             }
 
             var env2 = new LuaEnv();
-            Action held = env2.LoadString<Action>("x = 1");
-            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates."
+            Action held = env2.LoadString<Action>("x = 1", "@game/held.lua");
+            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates: System.Action (game/held.lua)."
                 + " Before Dispose, set the fields that hold them to null", () => env2.Dispose());
+            // It names the types of one function's delegates, and at most five functions, and Dispose can be tried again.
+            env2.DoString("function twice() end for i = 1, 7 do _G['f' .. i] = load('\\n\\nreturn function() end', '@game/f' .. i .. '.lua')() end", "@game/two.lua");
             ((LuaBase)held.Target).Dispose();
+            held = env2.Global.Get<Action>("twice");
+            ParamsBytes other = env2.Global.Get<ParamsBytes>("twice");
+            says("1 Lua function(s) as delegates: System.Action and ", () => env2.Dispose());
+            says(" (game/two.lua:1). Before", () => env2.Dispose());
+            GC.KeepAlive(other);
+            ((LuaBase)held.Target).Dispose();
+            var many = new List<Action>();
+            for (int i = 1; i <= 7; i++) many.Add(env2.Global.Get<Action>("f" + i));
+            says("7 Lua function(s) as delegates: System.Action (game/f", () => env2.Dispose());
+            says(".lua:3), ...", () => env2.Dispose());
+            // Without debug.getinfo it still says the types.
+            env2.DoString("debug.getinfo = nil");
+            says("delegates: System.Action, System.Action, System.Action, System.Action, System.Action, .... Before", () => env2.Dispose());
+            foreach (Action a in many) ((LuaBase)a.Target).Dispose();
             env2.Dispose();
         }
 
@@ -1276,10 +1292,9 @@ namespace Coverage
 
         static void useEnv(int thread, int round, int calls)
         {
-            fresh(env =>
-            {
-                using (var delegates = new Delegates(env)) useEnv(env, delegates.Get<Func<string, string>>, thread, round, calls);
-            });
+            // Not fresh(), whose own GC.WaitForPendingFinalizers on several threads can hang (DisposeOnTwoThreads).
+            using (var env = new LuaEnv())
+            using (var delegates = new Delegates(env)) useEnv(env, delegates.Get<Func<string, string>>, thread, round, calls);
         }
 
         static void useEnv(LuaEnv env, Func<string, Func<string, string>> get, int thread, int round, int calls)
@@ -1304,6 +1319,40 @@ namespace Coverage
                 expectEqual(own + "-" + text, r[2], "a static method's string");
                 expectEqual(text, r[3], "a field");
             }
+        }
+
+        sealed class SlowToFinalize
+        {
+            ~SlowToFinalize() { System.Threading.Thread.Sleep(1); }
+        }
+
+        // Two envs disposed at the same time. Mono and IL2CPP wake one of the
+        // threads that wait for the finalizers: until 2026-12-24 the other one
+        // stayed in Dispose.
+        public static string DisposeOnTwoThreads()
+        {
+            for (int round = 0; round < 10; round++)
+            {
+                var both = new System.Threading.Barrier(2);
+                var disposed = new System.Threading.CountdownEvent(2);
+                var leave = new System.Threading.ManualResetEvent(false);
+                System.Threading.ThreadStart use = () =>
+                {
+                    var env = new LuaEnv();
+                    // Finalizers still run when both threads wait for them.
+                    for (int i = 0; i < 10; i++) new SlowToFinalize();
+                    both.SignalAndWait();
+                    env.Dispose();
+                    disposed.Signal();
+                    // A thread that ends wakes the finalizer thread, which lets the other one go.
+                    leave.WaitOne();
+                };
+                for (int i = 0; i < 2; i++) new System.Threading.Thread(use) { IsBackground = true }.Start();
+                bool done = disposed.Wait(30000);
+                leave.Set();
+                if (!done) return "round " + round + ": a thread is still in Dispose after 30 s";
+            }
+            return "";
         }
 
         // Strings pushed while a __gc, which pushes and reads strings of its own, may run.
@@ -3631,4 +3680,237 @@ namespace Coverage
     }
 
     public class ShapesCallsArgument { public override string ToString() { return "argument"; } }
+
+    // Delegates that Lua calls: those with [LuaCallCSharp] through generated
+    // code, the others by reflection. Both give Lua the same.
+    [LuaCallCSharp] public delegate double BoundMix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest);
+    [LuaCallCSharp] public delegate string BoundDefault(int a, int b = 5, string c = "c");
+    [LuaCallCSharp] public delegate void BoundNumber(int n);
+    [LuaCallCSharp] public delegate object BoundObject(object o, BoxedPoint p, DayOfWeek day, long? maybe);
+    public delegate double PlainMix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest);
+    public delegate string PlainDefault(int a, int b = 5, string c = "c");
+    public delegate void PlainNumber(int n);
+    public delegate object PlainObject(object o, BoxedPoint p, DayOfWeek day, long? maybe);
+
+    [LuaCallCSharp] public struct BoxedPoint { public int X, Y; }
+
+    [LuaCallCSharp]
+    public static class DelegateCalls
+    {
+        public static int Sum;
+
+        public static object Make(string name)
+        {
+            switch (name)
+            {
+                case "BoundMix": return new BoundMix(Mix);
+                case "PlainMix": return new PlainMix(Mix);
+                case "BoundDefault": return new BoundDefault(Default);
+                case "PlainDefault": return new PlainDefault(Default);
+                case "BoundNumber": return new BoundNumber(Number);
+                case "PlainNumber": return new PlainNumber(Number);
+                case "BoundTwice": return new BoundNumber(Number) + Number;
+                case "PlainTwice": return new PlainNumber(Number) + Number;
+                case "BoundObject": return new BoundObject(Object);
+                case "PlainObject": return new PlainObject(Object);
+                case "BoundThrows": return new BoundNumber(new Disposable().Use);
+                case "PlainThrows": return new PlainNumber(new Disposable().Use);
+                default: throw new ArgumentException(name);
+            }
+        }
+
+        // A target that is gone. The method of a destroyed Unity object runs, too,
+        // until it touches the engine, which throws MissingReferenceException.
+        sealed class Disposable
+        {
+            public void Use(int n) { throw new ObjectDisposedException("the target " + n); }
+        }
+
+        static double Mix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest)
+        {
+            moved = new PackedPoint(at.X + a, at.Y + rest.Length);
+            f *= 2;
+            foreach (int r in rest) a += r;
+            return a + (b == null ? 0 : b.Length) + f;
+        }
+
+        static string Default(int a, int b, string c) { return a + "," + b + "," + c; }
+
+        static void Number(int n) { Sum += n; }
+
+        static object Object(object o, BoxedPoint p, DayOfWeek day, long? maybe)
+        {
+            return o == null ? (object)p : o + "," + p.X + "," + day + "," + (maybe.HasValue ? maybe.Value.ToString() : "none");
+        }
+    }
+
+    // Every kind of field that xlua.c reads and writes in a packed struct
+    // (BindingApi.StructFields), and two that it leaves to C#.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct FieldKinds
+    {
+        public sbyte I1; public byte U1; public short I2; public ushort U2; public char Ch; public PackedPoint At;
+        public int I4; public uint U4; public long I8; public ulong U8; public float F4; public double F8; public bool B1;
+        public decimal Dec;
+        public double Sum { get { return I4 + F4; } }
+    }
+
+    // The same fields, which only C# reads and writes.
+    [LuaCallCSharp]
+    public class FieldKindsClass
+    {
+        public sbyte I1; public byte U1; public short I2; public ushort U2; public char Ch; public PackedPoint At;
+        public int I4; public uint U4; public long I8; public ulong U8; public float F4; public double F8; public bool B1;
+        public decimal Dec;
+    }
+
+    // C# sets a public field over another: a write in Lua's copy changes both.
+    [GCOptimize]
+    [LuaCallCSharp]
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+    public struct SharedFields
+    {
+        [System.Runtime.InteropServices.FieldOffset(0)] public int Whole;
+        [System.Runtime.InteropServices.FieldOffset(0)] public byte Low;
+    }
+
+    // A property of the game computes: C# always reads and sets it.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct WithProperty
+    {
+        int level;
+        public int Plain;
+        [AdditionalProperties] public int Level { get { return level; } set { level = Math.Min(value, 10); } }
+    }
+
+    // The layout of C# is not the one that Lua sees: C# packs the fields by name.
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    public struct TightLayout { public byte A; public double B; public short C; public int D; public PackedPoint At; public bool E; }
+
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    public struct SpreadLayout
+    {
+        [FieldOffset(48)] public byte A;
+        [FieldOffset(16)] public double B;
+        [FieldOffset(40)] public short C;
+        [FieldOffset(8)] public int D;
+        [FieldOffset(56)] public PackedPoint At;
+        [FieldOffset(0)] public bool E;
+    }
+
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Auto)]
+    public struct AutoLayout { public byte A; public double B; public short C; public int D; public PackedPoint At; public bool E; }
+
+    // Fields that C# does not all pack: Lua has the struct's bytes, and C# reads them.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct HeldFields
+    {
+        public int Count;
+        public Flags Flag;
+        public readonly int Fixed;
+        int hidden;
+        public HeldFields(int n) { Count = n; Flag = Flags.None; Fixed = n + 1; hidden = n + 2; }
+        public int Hidden { get { return hidden; } }
+        public string FlagName { get { return Flag.ToString(); } }
+    }
+
+    // Names that differ only in case, and a private field under the public ones.
+    [GCOptimize]
+    [LuaCallCSharp]
+    [StructLayout(LayoutKind.Explicit)]
+    public struct SameNames
+    {
+        [FieldOffset(0)] int all;
+        [FieldOffset(0)] public short X;
+        [FieldOffset(2)] public short Y;
+        public int x { get { return X * 2; } set { X = (short)(value / 2); } }
+        public int All { get { return all; } }
+    }
+
+    [LuaCallCSharp]
+    public static class FieldCalls
+    {
+        static string all(byte a, double b, short c, int d, PackedPoint at, bool e) { return a + "," + (int)(b * 2) + "," + c + "," + d + "," + at.X + "," + at.Y + "," + e; }
+        public static string ReadTight(TightLayout s) { return all(s.A, s.B, s.C, s.D, s.At, s.E); }
+        public static string ReadSpread(SpreadLayout s) { return all(s.A, s.B, s.C, s.D, s.At, s.E); }
+        public static string ReadAuto(AutoLayout s) { return all(s.A, s.B, s.C, s.D, s.At, s.E); }
+        public static int ReadNames(SameNames s) { return s.All; }
+        public static FieldKinds Kinds;
+        public static string Read(FieldKinds k) { Kinds = k; return k.I4 + "," + k.U8 + "," + k.F4.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + k.B1; }
+        // Whether the source generator's code is there and used (--source-gen-fallback leaves it out).
+        public static bool SourceGenerated()
+        {
+#if XLUA_SG_SKIP_REGISTER
+            return false;
+#else
+            return Array.Exists(typeof(FieldCalls).Assembly.GetTypes(), t => t.Namespace != null && t.Namespace.StartsWith("XLua.Generated."));
+#endif
+        }
+        public static int ReadLevel(WithProperty p) { return p.Level * 100 + p.Plain; }
+    }
+
+    // Like UnityEngine.RaycastHit: no public field, and properties without a
+    // setter. With [GCOptimize] it goes to Lua as bytes (BindingApi.StructBytes).
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct RayHit
+    {
+        PackedPoint point;
+        float distance;
+        bool front;
+        int collider;
+        long id;
+        double weight;
+
+        public RayHit(int n)
+        {
+            point = new PackedPoint(n, -n);
+            distance = n + 0.5f;
+            front = n % 2 == 0;
+            collider = n * 10;
+            id = long.MaxValue - n;
+            weight = n / 4.0;
+        }
+
+        public PackedPoint Point { get { return point; } set { point = value; } }
+        public float Distance { get { return distance; } set { distance = value; } }
+        public bool Front { get { return front; } }
+        public string Collider { get { return "collider " + collider; } }
+        public double Weight { get { return weight; } }
+        public void Move(int by) { point = new PackedPoint(point.X + by, point.Y + by); }
+        public string All() { return point.X + "," + point.Y + "," + (int)(distance * 2) + "," + front + "," + collider + "," + id + "," + (int)(weight * 4); }
+    }
+
+    // The same bytes, but another type.
+    [GCOptimize]
+    [LuaCallCSharp]
+    public struct OtherHit
+    {
+        RayHit hit;
+        public int Dummy { get { return 1; } }
+    }
+
+    [LuaCallCSharp]
+    public static class RayHits
+    {
+        public static RayHit[] Hits = { new RayHit(1), new RayHit(2), new RayHit(3) };
+        public static List<RayHit> List { get { return new List<RayHit>(Hits); } }
+        public static RayHit? Nearest;
+        public static bool Raycast(int n, out RayHit hit) { hit = new RayHit(n); return n > 0; }
+        public static string Read(RayHit hit) { return hit.All(); }
+        public static string ReadObject(object hit) { return ((RayHit)hit).All(); }
+        public static void Closer(ref RayHit hit) { hit.Distance -= 1; }
+        public static DateTime Day(int day) { return new DateTime(2026, 12, day); }
+        public static int DayOf(DateTime d) { return d.Day; }
+        public static OtherHit Other() { return new OtherHit(); }
+    }
 }

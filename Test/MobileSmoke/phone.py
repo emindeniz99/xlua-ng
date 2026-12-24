@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
-"""The phone test: prepare, build, install, run and fetch the result (PHONE.md).
+"""The phone test: doctor, then one command for each phone (PHONE.md).
 
     python3 Test/MobileSmoke/phone.py doctor
-    python3 Test/MobileSmoke/phone.py prepare
     python3 Test/MobileSmoke/phone.py ios
     python3 Test/MobileSmoke/phone.py android
 
 doctor    looks for everything that the other commands need, the phones included,
           and says for each thing what to do. It builds and changes nothing; adb
           leaves its server running.
-prepare   builds xLua's native libraries for iOS and Android (or takes them from
-          --run ID, a run of native-build.yml, or --artifacts DIR), and makes a
-          Unity project per platform in --work. It replaces its own old projects.
-ios       builds the app with IL2CPP in release mode twice, with High and with
-android   Medium stripping, installs both on the connected phone, starts them,
-          waits for the result file and prints it. Results stay in WORK/results.
+ios       builds xLua's native libraries (or takes them from --run ID, a run of
+android   native-build.yml, or --artifacts DIR) and a Unity project in --work, then
+          three apps with IL2CPP in release mode (APPS below). It installs each on
+          the connected phone, starts it and waits for its result. All results are
+          in one text file, which the last line names; it is written again after
+          each step, so it is there whatever ends the command. The same command
+          goes on from where it stopped; --again does everything again.
+prepare   only the libraries and the project, for one or both platforms.
 
 Everything that can be missing ends the command with one line that says what to
 do. --dry-run prints each command without running it and needs nothing.
 """
 import argparse
+import collections
 import errno
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -37,11 +41,18 @@ import urllib.parse
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 RESULT = "xlua-phone-result.txt"
+LIBRARY = {"ios": "Plugins/iOS/libxlua.a", "android": "Plugins/Android/libs/arm64-v8a/libxlua.so"}
+# What differs between the apps. A free Apple ID may have three of its apps on a phone.
+App = collections.namedtuple("App", "name engine incremental stripping title")
+APPS = [App("on", "lua55", True, "High", "Lua 5.5, incremental collector on, High stripping (Unity's defaults)"),
+        App("off", "lua55", False, "Medium", "Lua 5.5, incremental collector off, Medium stripping"),
+        App("luajit", "luajit", True, "High", "LuaJIT, incremental collector on, High stripping")]
 MODULES = {"ios": ("iOSSupport", "iOS Build Support"), "android": ("AndroidPlayer", "Android Build Support, with its SDK, NDK and OpenJDK")}
 
 
 class Problem(Exception):
     """What is missing and what to do, for the owner."""
+    log = None   # the file with the messages of the command that failed
 
 
 def say(text):
@@ -111,11 +122,15 @@ def tail(log, lines=15):
 def explain(log, known, what):
     """The Problem for a failed command: the first known message in its log, or its last lines."""
     text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-    for pattern, advice in known:
-        if re.search(pattern, text):
-            return Problem("%s failed: %s\nLog: %s" % (what, advice, log))
-    errors = [l for l in text.splitlines() if re.search(r"\berror\b|XLUA_NG_.*FAIL|Exception:", l, re.I)]
-    return Problem("%s failed. Its messages:\n%s\nLog: %s" % (what, "\n".join(errors[:8]) or tail(log), log))
+    advice = next((advice for pattern, advice in known if re.search(pattern, text)), None)
+    problem = Problem("%s failed: %s\nLog: %s" % (what, advice, log) if advice
+                      else "%s failed. Its messages:\n%s\nLog: %s" % (what, "\n".join(errors_in(text)[:8]) or tail(log), log))
+    problem.log = log
+    return problem
+
+
+def errors_in(text):
+    return [l for l in text.splitlines() if re.search(r"\berror\b|XLUA_NG_.*FAIL|Exception:", l, re.I)]
 
 
 # ---------------------------------------------------------------- Unity
@@ -175,7 +190,7 @@ def unity(a, platforms):
     names = [MODULES[p][1] for p in platforms if not (engines(good[order[0]]) / MODULES[p][0]).is_dir()]
     raise Problem("Unity %s has no %s. In Unity Hub: Installs, the gear of this version, Add modules.%s"
                   % (order[0], " and no ".join(names),
-                     "\nTo test one platform only: phone.py prepare --only ios (or android)" if len(platforms) > 1 else ""))
+                     "\nTo test one platform only: phone.py ios (or android)" if len(platforms) > 1 else ""))
 
 
 UNITY_ERRORS = [
@@ -210,7 +225,7 @@ def dotnet(c):
 
 def cmake(c):
     if not shutil.which("cmake"):
-        raise Problem("cmake is missing: %s. Without it, use the libraries of a GitHub Actions run: phone.py prepare --run ID" % brew("cmake"))
+        raise Problem("cmake is missing: %s. Without it, use the libraries of a GitHub Actions run: phone.py ios --run ID (or android)" % brew("cmake"))
     found = re.search(r"version (\d+)\.(\d+)[\d.]*", c.read(["cmake", "--version"])[1])
     if found and (int(found.group(1)), int(found.group(2))) < (3, 22):
         raise Problem("cmake %s is too old, it needs 3.22: brew upgrade cmake" % found.group()[8:])
@@ -256,49 +271,63 @@ def has_luascript(library):
     return b"luascript=on" in data
 
 
-def libraries(a, c, platforms, engines):
-    """{platform: library file}, built here or taken from an artifact."""
-    inside = {"ios": "Plugins/iOS/libxlua.a", "android": "Plugins/Android/libs/arm64-v8a/libxlua.so"}
-    found = {}
+def libraries(a, c, platform, engines):
+    """{engine: library file}, built here or taken from an artifact. LuaJIT may be missing: its app is then left out."""
     if a.run or a.artifacts:
         folder = a.artifacts
+        name = "xlua-lua-5.5.1-" + platform
         if a.run:
             folder = a.work / "artifacts" / a.run
-            for p in platforms:
-                name = "xlua-lua-5.5.1-" + p
-                say("Downloading " + name)
-                if (folder / name).is_dir():
-                    continue
-                log = a.work / "logs" / ("download-%s.log" % p)
-                if c.run(["gh", "run", "download", a.run, "--name", name, "--dir", folder / name], log, 900):
-                    shutil.rmtree(folder / name, ignore_errors=True)
-                    raise explain(log, [(r"no (valid )?artifacts? (found|match)", "run %s has no artifact %s. It must be a run of "
-                                         "native-build.yml that is not older than its artifacts are kept." % (a.run, name)),
-                                        (r"gh auth login|401|403", "gh is not signed in: gh auth login")], "The download of " + name)
-        for p in platforms:
-            files = [f for f in sorted(folder.rglob(Path(inside[p]).name)) if f.as_posix().endswith(inside[p])] if not c.dry else [folder / inside[p]]
-            if not files:
-                raise Problem("No %s below %s. Unpack the artifact xlua-lua-5.5.1-%s there." % (inside[p], folder, p))
-            found[p] = files[0]
-        return found
-    for p in platforms:
-        env = {"XLUA_BUILD_ROOT": str(a.work / "native"), "XLUA_LUASCRIPT": "ON"}
-        if p == "android":
-            env["ANDROID_ABIS"] = "arm64-v8a"
-            if not own_ndk():
-                env["ANDROID_NDK"] = str(engines / "AndroidPlayer/NDK")
-        say("Building xLua's native library for " + p)
-        log = a.work / "logs" / ("native-%s.log" % p)
-        if c.run([REPO / "build" / ("make_%s_lua55.sh" % p)], log, 1800, env):
-            raise explain(log, [(r"requires Xcode|No CMAKE_C_COMPILER|xcodebuild.*requires", "Xcode is not selected: "
-                                 "sudo xcode-select -s /Applications/Xcode.app"),
-                                (r"CMake [\d.]+ or higher is required", "cmake is too old: brew upgrade cmake")], "The native build for " + p)
-        found[p] = a.work / "native/plugin_lua55" / inside[p]
+            say("Downloading " + name)
+            log = a.work / "logs" / ("download-%s.log" % platform)
+            if not (folder / name).is_dir() and c.run(["gh", "run", "download", a.run, "--name", name, "--dir", folder / name], log, 900):
+                shutil.rmtree(folder / name, ignore_errors=True)
+                raise explain(log, [(r"no (valid )?artifacts? (found|match)", "run %s has no artifact %s. It must be a run of "
+                                     "native-build.yml that is not older than its artifacts are kept." % (a.run, name)),
+                                    (r"gh auth login|401|403", "gh is not signed in: gh auth login")], "The download of " + name)
+        files = [f for f in sorted(folder.rglob(Path(LIBRARY[platform]).name)) if f.as_posix().endswith(LIBRARY[platform])] if not c.dry \
+            else [folder / LIBRARY[platform]]
+        if not files:
+            raise Problem("No %s below %s. Unpack the artifact %s there." % (LIBRARY[platform], folder, name))
+        say("NOTE: the runs of native-build.yml have no LuaJIT for phones, so its app is left out. A local build has it.")
+        return {"lua55": files[0]}
+    env = {"XLUA_BUILD_ROOT": str(a.work / "native")}
+    if platform == "android":
+        env["ANDROID_ABIS"] = "arm64-v8a"
+        if not own_ndk():
+            env["ANDROID_NDK"] = str(engines / "AndroidPlayer/NDK")
+    say("Building xLua's native library for " + platform)
+    log = a.work / "logs" / ("native-%s.log" % platform)
+    if c.run([REPO / "build" / ("make_%s_lua55.sh" % platform)], log, 1800, dict(env, XLUA_LUASCRIPT="ON")):
+        raise explain(log, [(r"requires Xcode|No CMAKE_C_COMPILER|xcodebuild.*requires", "Xcode is not selected: "
+                             "sudo xcode-select -s /Applications/Xcode.app"),
+                            (r"CMake [\d.]+ or higher is required", "cmake is too old: brew upgrade cmake")], "The native build for " + platform)
+    found = {"lua55": a.work / "native/plugin_lua55" / LIBRARY[platform]}
+    if any(app.engine == "luajit" for app in a.apps):
+        say("Building the same with LuaJIT")
+        log = a.work / "logs" / ("native-%s-luajit.log" % platform)
+        if c.run([REPO / "build" / ("make_%s_luajit.sh" % platform)], log, 1800, env):
+            say("NOTE: LuaJIT could not be built, so its app is left out. The report has its messages. Log: %s" % log)
+        else:
+            # The script for iOS writes into the repository, where git ignores it.
+            found["luajit"] = (REPO / "build" if platform == "ios" else a.work / "native") / "plugin_luajit" / LIBRARY[platform]
     return found
 
 
-def prepare(a, c):
-    platforms = [a.only] if a.only else ["ios", "android"]
+def source():
+    """The commit, and a mark for changes that are not committed: what a project was made from."""
+    def git(*args):
+        try:
+            r = subprocess.run(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=REPO)
+        except OSError:
+            return b""   # a copy of the repository without git
+        return r.stdout if r.returncode == 0 else b""
+    commit = git("rev-parse", "HEAD").decode().strip()[:12] or "unknown commit"
+    changes = git("diff", "HEAD")
+    return commit + (" with changes " + hashlib.sha256(changes).hexdigest()[:8] if changes else "")
+
+
+def prepare(a, c, platforms):
     version, _, engines = unity(a, platforms)
     say("Unity " + version)
     if not c.dry:
@@ -308,26 +337,43 @@ def prepare(a, c):
         if "ios" in platforms and not a.run and not a.artifacts:
             xcode(a, c)
         a.work.mkdir(parents=True, exist_ok=True)
-    found = libraries(a, c, platforms, engines)
     for p in platforms:
         project = a.work / p
-        script = not c.dry and has_luascript(found[p])
-        if project.exists() and not c.dry:
-            if not (project / "phone.json").is_file():
-                raise Problem("%s exists and is not a project of phone.py. Move it away, or use --work DIR." % project)
-            shutil.rmtree(project)
+        if project.exists() and not c.dry and not (project / "phone.json").is_file():
+            raise Problem("%s exists and is not a project of phone.py. Move it away, or use --work DIR." % project)
+        found = libraries(a, c, p, engines)
+        if not c.dry:
+            script = {engine: has_luascript(file) for engine, file in found.items()}
+            for engine, file in found.items():
+                kept = a.work / "libraries" / p / engine / file.name
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(file, kept)
+            if project.exists():
+                shutil.rmtree(project)
         log = a.work / "logs" / ("prepare-%s.log" % p)
         say("Preparing the Unity project for " + p)
-        if c.run([sys.executable, HERE / "prepare.py", "--phone", "--output", project, "--unity-version", version, "--%s-plugin" % p, found[p],
+        if c.run([sys.executable, HERE / "prepare.py", "--phone", "--output", project, "--unity-version", version, "--%s-plugin" % p, found["lua55"],
                   "--source-gen", a.work / "source-gen"], log, 1800):
             raise explain(log, [(r"no \.NET SDK|dotnet.*not found|No such file or directory: 'dotnet'|needs the \.NET SDK",
                                  "the .NET SDK is missing. brew install mise, then in this folder: mise trust && mise install dotnet")],
                           "prepare.py for " + p)
         if not c.dry:
-            (project / "phone.json").write_text(json.dumps({"unity": version, "editor": str(engines), "luascript": script}) + "\n")
-            if not script:
-                say("NOTE: this library has no LuaScript, so its 4 checks will say NOT RUN. A local build (prepare without --run) has it.")
-    say("PREPARED: %s. Next: connect the phone, then phone.py %s" % (a.work, " and phone.py ".join(platforms)))
+            (project / "phone.json").write_text(json.dumps({"unity": version, "editor": str(engines), "luascript": script, "source": source(),
+                                                          "libraries": libraries_from(a)}) + "\n")
+            if not script["lua55"]:
+                say("NOTE: this library has no LuaScript, so its 4 checks will say NOT RUN. A local build (without --run) has it.")
+    say("PREPARED: %s" % a.work)
+
+
+def libraries_from(a):
+    return "run " + a.run if a.run else "folder " + str(a.artifacts) if a.artifacts else "built here"
+
+
+def prepared(a, platform):
+    """What phone.json says, or None when there is no project of this source with these libraries."""
+    file = a.work / platform / "phone.json"
+    state = json.loads(file.read_text()) if file.is_file() else {}
+    return state if state.get("source") == source() and state.get("libraries") == libraries_from(a) else None
 
 
 # ---------------------------------------------------------------- iPhone
@@ -437,19 +483,22 @@ class Iphone:
         self.team = team(a, c)
         if c.dry:
             c.show(["xcrun", "devicectl", "list", "devices", "--json-output", "FILE"])
-            self.id = "DEVICE-ID"
+            self.id, self.label = "DEVICE-ID", ""
             return
         self.id, self.label = iphone(a, c)
         say("iPhone: " + self.label)
 
-    def app_id(self, level):
+    def private(self):
+        return [self.id, self.label, self.team]
+
+    def app_id(self, name):
         # An identifier belongs to the first team that registers it, so the team is a part of it.
-        return "%s.%s" % (self.a.app_id or "org.xluang.phone." + self.team.lower(), level.lower())
+        return "%s.%s" % (self.a.app_id or "org.xluang.phone." + self.team.lower(), name)
 
     method, target, built = "SmokeBuild.BuildIos", "iOS", "unity-ios-smoke"
 
-    def install(self, level, out):
-        derived, log = out / "DerivedData", self.a.work / "logs" / ("xcodebuild-%s.log" % level.lower())
+    def install(self, app, out):
+        derived, log = out / "DerivedData", self.a.work / "logs" / ("xcodebuild-%s.log" % app)
         say("Compiling and signing with Xcode. If the Mac asks for a password for codesign, type the one of your Mac account and choose Always Allow.")
         if self.c.run(["xcodebuild", "-project", out / self.built / "Unity-iPhone.xcodeproj", "-scheme", "Unity-iPhone", "-configuration", "Release",
                        "-destination", "id=" + self.id, "-derivedDataPath", derived, "-allowProvisioningUpdates", "CODE_SIGN_STYLE=Automatic",
@@ -458,9 +507,9 @@ class Iphone:
                 (r"No Account for Team|No Accounts?:|Unable to log in|session has expired", "Xcode is not signed in for team %s. In Xcode: Settings, "
                  "Accounts, add your Apple ID or sign in again." % self.team),
                 (r"maximum (number of )?App IDs?|maximum number of apps", "a free Apple ID may make 10 app identifiers in 7 days. Use "
-                 "--stripping High, or the identifier of an app you already have with --app-id."),
+                 "--app on, or the identifier of an app you already have with --app-id."),
                 (r"cannot be registered to your development team|identifier .* is not available", "the app identifier %s belongs to another team. "
-                 "Choose your own prefix: --app-id com.yourname.xlua" % self.app_id(level)),
+                 "Choose your own prefix: --app-id com.yourname.xlua" % self.app_id(app)),
                 (r"device is not registered|doesn't include the currently selected device", "the phone is not in the team's device list. A paid "
                  "team's admin must add it, or use your own Apple ID with --team."),
                 (r"No profiles for|requires a provisioning profile", "Xcode has no provisioning profile. Open %s once in Xcode and choose your team "
@@ -559,18 +608,22 @@ class Android:
         self.c, self.a = c, a
         self.adb = find_adb(c, engines)
         self.id, model, sdk = android_phone(a, c, self.adb)
+        self.label = ""
         if not c.dry:
             say("Android phone: %s, API %s" % (model, sdk))
+
+    def private(self):
+        return [self.id]
 
     def shell(self, *args, timeout=60):
         return self.c.read([self.adb, "-s", self.id, "shell", *args], timeout)[1]
 
-    def app_id(self, level):
-        return "%s.%s" % (self.a.app_id or "org.xluang.phone", level.lower())
+    def app_id(self, name):
+        return "%s.%s" % (self.a.app_id or "org.xluang.phone", name)
 
     method, target, built = "SmokeBuild.BuildAndroid", "Android", "unity-android-smoke.apk"
 
-    def install(self, level, out):
+    def install(self, app, out):
         apk = out / self.built
         code, text = self.c.read([sys.executable, HERE / "check_apk_16k.py", "--unity-libs-ok", apk])
         self.pages = "16 KB pages: " + ("PASS, the APK's libraries are aligned" if code == 0 else "FAIL\n" + text.strip())
@@ -580,7 +633,7 @@ class Android:
         code, text = self.c.read(install, 600)
         if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in text or "INSTALL_FAILED_VERSION_DOWNGRADE" in text:
             # An app of the same test, built on another machine.
-            self.c.read([self.adb, "-s", self.id, "uninstall", self.app_id(level)], 120)
+            self.c.read([self.adb, "-s", self.id, "uninstall", self.app_id(app)], 120)
             code, text = self.c.read(install, 600)
         if code:
             if "USER_RESTRICTED" in text:
@@ -618,7 +671,7 @@ def follow(phone, app, build, a):
                 told = todo
             if todo is None:
                 started, changed = True, time.monotonic()
-                say("The app runs. Leave the phone unlocked; it takes about a minute.")
+                say("The app runs. Leave the phone unlocked; it takes about a minute and a half.")
             else:
                 time.sleep(a.poll)
                 continue
@@ -646,59 +699,214 @@ def follow(phone, app, build, a):
                   % (crashes, "\n".join(text.splitlines()[-5:]) or "(none)"))
 
 
+class Report:
+    """The one file to send: every app of a platform, also when the command could not finish."""
+
+    def __init__(self, a, platform):
+        self.a, self.platform = a, platform
+        self.file = a.work / ("xlua-ng-phone-%s.txt" % platform)
+        self.private, self.problems, self.unity, self.results = [], [], "", {}
+
+    def problem(self, e):
+        text = str(e)
+        log = getattr(e, "log", None)
+        if log and log.is_file():
+            lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+            errors = list(dict.fromkeys(l.strip() for l in errors_in("\n".join(lines))))[:20]
+            text += "\nErrors in the log:\n%s\nThe log's last 40 lines:\n%s" % ("\n".join(errors) or "(none)", "\n".join(lines[-40:]))
+        self.problems.append(text)
+
+    def write(self):
+        if self.a.dry_run:
+            return
+        done = [(app, self.results[app.name]) for app in APPS if app.name in self.results and self.results[app.name].get("text")]
+        lines = ["XLUA-NG PHONE TEST, " + {"ios": "iOS", "android": "Android"}[self.platform], "",
+                 "Source: %s. Unity %s." % (source(), self.unity or "not found")]
+        device = next((l[18:].split(" | ") for _, r in done for l in r["text"].splitlines() if l.startswith("XLUA_PHONE_DEVICE ")), None)
+        lines += ["Phone: " + (", ".join(device[:3]) if device else "no app has run"), ""]
+        for app in APPS:
+            r = self.results.get(app.name, {})
+            last = next((l for l in r.get("text", "").splitlines() if l.startswith("XLUA_PHONE_RESULT ")), None)
+            lines += [app.title + ":", "  %s" % (last[18:] if last else "no result"),
+                      "  %d seconds on the phone. %s" % (r["seconds"], r["pages"]) if last else ""]
+        for text in self.problems:
+            lines += ["", "PROBLEM: " + text]
+        lines += ["", "SPEED. Less is better."] + speed([(app, r["text"]) for app, r in done])
+        for app, r in done:
+            lines += ["", "=" * 20 + " " + app.title, r["text"].strip()]
+        self.a.work.mkdir(parents=True, exist_ok=True)
+        self.file.write_text(scrub("\n".join(lines) + "\n", self.private), encoding="utf-8")
+
+
+def speed(texts):
+    """The BENCH and FRAMES lines of the apps side by side; the ratio is to the first app."""
+    if not texts:
+        return ["(no app has run)"]
+    times, names = [], []
+    for _, text in texts:
+        found = {}
+        for l in text.splitlines():
+            m = re.match(r"BENCH [^:]+: (.+?) ([\d.]+) ns \(", l)
+            if m:
+                found[m.group(1)] = float(m.group(2))
+        names += [n for n in found if n not in names]
+        times.append(found)
+    games = [n for n in names if n.startswith("game_")]
+    mean = "mean of the game_ programs"
+    for found in times:
+        have = [found[n] for n in games if found.get(n)]
+        if games and len(have) == len(games):
+            found[mean] = math.exp(sum(math.log(v) for v in have) / len(have))
+    heads = {"on": "collector on", "off": "collector off", "luajit": "LuaJIT"}
+    head = "%-30s %14s" % ("nanoseconds", heads[texts[0][0].name]) + "".join(" %14s %6s" % (heads[app.name], "ratio") for app, _ in texts[1:])
+    rows = [head]
+    for name in ([mean] if games else []) + names:
+        first = times[0].get(name)
+        row = "%-30s %14s" % (name, "%.1f" % first if first else "-")
+        for found in times[1:]:
+            value = found.get(name)
+            row += " %14s %6s" % ("%.1f" % value if value else "-", "%.2f" % (value / first) if value and first else "-")
+        rows.append(row)
+    for app, text in texts:
+        rows += ["%s: %s" % (heads[app.name], l) for l in text.splitlines() if l.startswith("FRAMES ")]
+    return rows
+
+
+def scrub(text, private):
+    """Without what belongs to the owner: the home folder, the phone's name and id, the signing team, mail addresses."""
+    text = text.replace(str(Path.home()), "~")
+    text = re.sub(r"/(?:Users|home)/[^/\s\"':]+", "~", text)
+    for word in sorted({w for w in private if w and len(w) > 3 and w.lower() not in ("iphone", "phone", "android")}, key=len, reverse=True):
+        text = re.sub(re.escape(word), "(left out)", text, flags=re.I)
+    return re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "(mail address)", text)
+
+
 def build_and_run(a, c, platform):
-    project = a.work / platform
-    state = {"unity": "", "luascript": True}
+    """Runs the apps, and writes the report whatever happens."""
+    report = Report(a, platform)
+    try:
+        code = run_apps(a, c, platform, report)
+    except (Problem, OSError) as e:
+        problem = no_room(e) if isinstance(e, OSError) else str(e)
+        report.problem(e)
+        say("\nPROBLEM: %s\nThen run the same command again; it goes on from here." % problem)
+        code = 2
+    except KeyboardInterrupt:
+        report.problem("stopped with Ctrl-C")
+        say("\nStopped. The same command goes on from here.")
+        code = 130
     if not c.dry:
-        if not (project / "phone.json").is_file():
-            raise Problem("Nothing is prepared in %s. Run first: phone.py prepare" % project)
-        state = json.loads((project / "phone.json").read_text())
+        try:
+            report.write()
+        except OSError as e:
+            say("The report could not be written: " + no_room(e))
+            return 2
+        say("\nSEND THIS FILE: %s" % report.file)
+    return code
+
+
+def no_room(e):
+    return "%s. %s" % (e, "Make room on the disk." if e.errno == errno.ENOSPC else "Send this line.")
+
+
+def run_apps(a, c, platform, report):
+    state = {"unity": "", "luascript": {"lua55": True}}
+    folder = a.work / "results"
+    if not c.dry:
+        if a.again:
+            for app in a.apps:
+                (folder / ("%s-%s.json" % (platform, app.name))).unlink(missing_ok=True)
+        if prepared(a, platform) is None:
+            prepare(a, c, [platform])
+        state = prepared(a, platform)
+    else:
+        prepare(a, c, [platform])
+        state["luascript"]["luajit"] = False
     if a.unity is None and state.get("editor"):
         a.unity = editor_home(Path(state["editor"]))
     version, exe, engines = unity(a, [platform])
+    report.unity = version
     if state["unity"] and version != state["unity"]:
-        raise Problem("The project was prepared for Unity %s, and this command found %s. Run phone.py prepare again." % (state["unity"], version))
+        prepare(a, c, [platform])
+        state = prepared(a, platform)
+    project, key = a.work / platform, "%s, Unity %s, libraries %s" % (state.get("source"), version, libraries_from(a))
+    saved = {}
+    for app in APPS:
+        file = folder / ("%s-%s.json" % (platform, app.name))
+        old = json.loads(file.read_text()) if file.is_file() and not c.dry else {}
+        saved[app.name] = old if old.get("key") == key else {"key": key}
+    report.results = saved
+    report.write()
     # The phone first: a missing one shows before the long build.
     phone = Iphone(a, c) if platform == "ios" else Android(a, c, engines)
-    results, failed = [], False
-    for level in a.stripping:
-        out = a.work / "builds" / platform / level.lower()
-        build = "%s-%s-%s" % (platform, level.lower(), time.strftime("%Y%m%d-%H%M%S"))
-        app = phone.app_id(level)
-        say("\nBuilding %s with %s stripping in Unity %s (the longest step)" % (platform, level, version))
-        if not c.dry:
-            shutil.rmtree(out, ignore_errors=True)
-            out.mkdir(parents=True)
-            resources = project / "Assets/Resources"
-            resources.mkdir(exist_ok=True)
-            (resources / "xlua-phone-build.txt").write_text("%s\n%s\n" % (build, level))
-        env = {"XLUA_SMOKE_OUTPUT_ROOT": str(out), "XLUA_SMOKE_STRIPPING": level, "XLUA_SMOKE_RELEASE": "1", "XLUA_SMOKE_APP_ID": app,
-               "XLUA_SMOKE_PRODUCT": "xLua " + level, "XLUA_SMOKE_DEFINES": "XLUA_LUASCRIPT" if state["luascript"] else ""}
-        log = a.work / "logs" / ("unity-%s-%s.log" % (platform, level.lower()))
-        cmd = [exe, "-batchmode", "-quit", "-projectPath", project, "-buildTarget", phone.target, "-executeMethod", phone.method, "-logFile", "-"]
-        code = c.run(cmd, log, 5400, env)
-        if code or not c.dry and "XLUA_NG_BUILD_PASS" not in log.read_text(encoding="utf-8", errors="replace"):
-            raise explain(log, UNITY_ERRORS, "The Unity build")
-        phone.install(level, out)
-        if c.dry:
-            phone.start(app)
-            phone.fetch(app)
+    report.private += phone.private()
+    failed = False
+    for app in a.apps:
+        r = saved[app.name]
+        if app.engine not in state["luascript"]:
+            say("\nLeft out: %s (no library)" % app.title)
             continue
-        text = follow(phone, app, build, a)
-        file = a.work / "results" / (build + ".txt")
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text, encoding="utf-8")
-        shown = [l for l in text.splitlines() if l.strip() and not l.startswith(("RUNNING ", "XLUA_PHONE_BUILD"))]
+        if re.search(r"^XLUA_PHONE_RESULT PASS", r.get("text", ""), re.M):
+            say("\nAlready done: %s (--again repeats it)" % app.title)
+            failed = failed or "FAIL" in r["pages"]
+            continue
+        say("\n" + app.title)
+        out = a.work / "builds" / platform / app.name
+        if not (r.get("built") and out.is_dir()):
+            r["build"] = "%s-%s-%s" % (platform, app.name, time.strftime("%Y%m%d-%H%M%S"))
+            build_app(a, c, app, r["build"], project, out, exe, phone, version, state["luascript"][app.engine])
+            r["built"] = True
+            save(c, folder, platform, app, r)
+        else:
+            say("Built already.")
+        say("The phone is needed now: connected and unlocked.")
+        phone.install(app.name, out)
+        r["pages"] = phone.pages
+        name = phone.app_id(app.name)
+        if c.dry:
+            phone.start(name)
+            phone.fetch(name)
+            continue
+        started = time.monotonic()
+        r["text"] = follow(phone, name, r["build"], a)
+        r["seconds"] = round(time.monotonic() - started)
+        save(c, folder, platform, app, r)
+        report.write()
+        shown = [l for l in r["text"].splitlines() if l.strip() and not l.startswith(("RUNNING ", "XLUA_PHONE_BUILD"))]
         say("\n".join(shown))
-        results.append((shown[-1], file))
-        failed = failed or not shown[-1].startswith("XLUA_PHONE_RESULT PASS") or "FAIL" in phone.pages
         say(phone.pages)
-    if c.dry:
-        return 0
-    say("\nSend these files (or photograph the phone):")
-    for line, file in results:
-        say("%s\n  %s" % (line, file))
+        failed = failed or not shown[-1].startswith("XLUA_PHONE_RESULT PASS") or "FAIL" in phone.pages
     return 1 if failed else 0
+
+
+def save(c, folder, platform, app, r):
+    if not c.dry:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ("%s-%s.json" % (platform, app.name))).write_text(json.dumps(r, indent=1), encoding="utf-8")
+
+
+def build_app(a, c, app, build, project, out, exe, phone, version, luascript):
+    say("Building it in Unity %s (the longest step)" % version)
+    if not c.dry:
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        resources = project / "Assets/Resources"
+        resources.mkdir(exist_ok=True)
+        (resources / "xlua-phone-build.txt").write_text("%s\n%s\n%s\n" % (build, app.stripping, "on" if app.incremental else "off"))
+        platform = "ios" if phone.target == "iOS" else "android"
+        name = Path(LIBRARY[platform]).name
+        used = [f for f in (project / "Assets").rglob(name) if "Plugins" in f.parts]
+        if len(used) != 1:
+            raise Problem("%d files %s in %s. Move the folder away and run this again." % (len(used), name, project))
+        shutil.copy2(a.work / "libraries" / platform / app.engine / name, used[0])
+    env = {"XLUA_SMOKE_OUTPUT_ROOT": str(out), "XLUA_SMOKE_STRIPPING": app.stripping, "XLUA_SMOKE_RELEASE": "1",
+           "XLUA_SMOKE_INCREMENTAL_GC": "1" if app.incremental else "0", "XLUA_SMOKE_APP_ID": phone.app_id(app.name),
+           "XLUA_SMOKE_PRODUCT": "xLua " + app.name, "XLUA_SMOKE_DEFINES": "XLUA_LUASCRIPT" if luascript else ""}
+    log = a.work / "logs" / ("unity-%s-%s.log" % (phone.target.lower(), app.name))
+    cmd = [exe, "-batchmode", "-quit", "-projectPath", project, "-buildTarget", phone.target, "-executeMethod", phone.method, "-logFile", "-"]
+    code = c.run(cmd, log, 5400, env)
+    if code or not c.dry and "XLUA_NG_BUILD_PASS" not in log.read_text(encoding="utf-8", errors="replace"):
+        raise explain(log, UNITY_ERRORS, "The Unity build")
 
 
 # ---------------------------------------------------------------- doctor
@@ -739,7 +947,7 @@ def disk(a):
     folder = next(f for f in [a.work, *a.work.parents] if f.is_dir())
     free = shutil.disk_usage(folder).free / 1e9
     if free < 20:
-        raise Unsure("%.0f GB free at %s. Two Unity projects and four builds may need more than that (nobody has measured it)." % (free, folder))
+        raise Unsure("%.0f GB free at %s. Two Unity projects and six builds may need more than that (nobody has measured it)." % (free, folder))
     return "%.0f GB free" % free
 
 
@@ -786,24 +994,24 @@ def doctor(a, c):
     if count["FIX"]:
         say("\nDOCTOR: %d to fix, from the top. Then run phone.py doctor again." % count["FIX"])
         return 2
-    prepared = all((a.work / p / "phone.json").is_file() for p in platforms)
-    say("\nDOCTOR: nothing to fix%s. Next: phone.py %s" % (
-        ", %d to look at" % count["LOOK"] if count["LOOK"] else "", " and phone.py ".join(platforms) if prepared else "prepare" + (" --only " + a.only if a.only else "")))
+    say("\nNext: phone.py " + ", then phone.py ".join(platforms))
+    say("DOCTOR: nothing to fix" + (", %d to look at" % count["LOOK"] if count["LOOK"] else ""))
     return 0
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["doctor", "prepare", "ios", "android"])
-    p.add_argument("--work", type=Path, default=REPO.parent / "xlua-phone", help="the working folder (default: xlua-phone next to the repository)")
+    p.add_argument("command", choices=["doctor", "ios", "android", "prepare"])
+    p.add_argument("--work", type=Path, default=Path.home() / "xlua-ng-phone", help="the working folder (default: ~/xlua-ng-phone)")
     p.add_argument("--unity", type=Path, help="the editor's folder (default: the newest in Unity Hub's folder, 6000.3 first)")
     p.add_argument("--only", choices=["ios", "android"], help="doctor and prepare: one platform")
-    p.add_argument("--run", help="prepare: the id of a run of native-build.yml whose libraries to use")
-    p.add_argument("--artifacts", type=Path, help="prepare: a folder with the unpacked artifacts of such a run")
+    p.add_argument("--run", help="the id of a run of native-build.yml whose libraries to use")
+    p.add_argument("--artifacts", type=Path, help="a folder with the unpacked artifacts of such a run")
     p.add_argument("--team", help="ios: the signing team's id (default: the one in the keychain)")
-    p.add_argument("--app-id", help="the start of the app identifiers; the stripping level is added")
+    p.add_argument("--app-id", help="the start of the app identifiers; the app's name is added")
     p.add_argument("--device", help="the phone's id, when several are connected")
-    p.add_argument("--stripping", choices=["High", "Medium"], action="append", help="one level only (default: High, then Medium)")
+    p.add_argument("--app", choices=[app.name for app in APPS], action="append", help="one app only: the collector on or off, or LuaJIT (default: all)")
+    p.add_argument("--again", action="store_true", help="ios and android: forget the results so far")
     p.add_argument("--wait", type=float, default=15, help="minutes to wait for one app's result")
     p.add_argument("--stall", type=float, default=45, help=argparse.SUPPRESS)
     p.add_argument("--poll", type=float, default=3, help=argparse.SUPPRESS)
@@ -813,20 +1021,20 @@ def main():
     if a.command == "doctor" and a.dry_run:
         p.error("doctor builds, installs and changes nothing; it has no --dry-run")
     a.work = a.work.resolve()
-    a.stripping = a.stripping or ["High", "Medium"]
+    a.apps = [app for app in APPS if not a.app or app.name in a.app]
     c = Commands(a.dry_run)
     try:
         if a.command == "doctor":
             return doctor(a, c)
         if a.command == "prepare":
-            prepare(a, c)
+            prepare(a, c, [a.only] if a.only else ["ios", "android"])
             return 0
         return build_and_run(a, c, a.command)
     except Problem as e:
         say("\nPROBLEM: " + str(e))
         return 2
     except OSError as e:
-        say("\nPROBLEM: %s. %s" % (e, "Make room on the disk and run this again." if e.errno == errno.ENOSPC else "Send this line."))
+        say("\nPROBLEM: " + no_room(e))
         return 2
 
 

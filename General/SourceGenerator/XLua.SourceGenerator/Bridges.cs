@@ -268,6 +268,39 @@ namespace XLua.SourceGenerator
             set.DelegatePragmas = refReadOnly ? "#pragma warning disable CS9198 // `ref readonly` parameters bound to `in` bridges\n" : "";
         }
 
+        // ---- [LuaCallCSharp] delegates: Lua calls them without reflection ----
+
+        // The call of a delegate of each type, written as the wrapper of its
+        // Invoke method: Lua passes the delegate as argument 1.
+        static void DelegateCalls(WrapperSet set, List<INamedTypeSymbol> delegates, MemberContext ctx, List<string> notBound)
+        {
+            var c = ctx.Compilation;
+            // An xLua without it calls them by reflection.
+            if (delegates.Count == 0 || c.GetTypeByMetadataName("XLua.Binding.AssemblyBindings").GetMembers("DelegateCall").IsEmpty) return;
+            var w = new Writer { Indent = 1 };
+            var registration = new StringBuilder();
+            int k = 0;
+            foreach (var d in delegates.OrderBy(t => Names.Clr(t), StringComparer.Ordinal))
+            {
+                string why = DelegateProblem(d, ctx);
+                if (why != null)
+                {
+                    notBound.Add(Names.Clr(d) + "|Lua calls it by reflection: " + why);
+                    continue;
+                }
+                var invoke = d.DelegateInvokeMethod;
+                ctx.Experimental.Add(d);
+                ctx.Experimental.Add(invoke);
+                var group = new MethodGroup { Key = "Call" + k++, Name = "Invoke" };
+                foreach (int defaults in MemberContext.DefaultCounts(invoke))
+                    group.Overloads.Add(new Overload { Method = invoke, DefaultCount = defaults, Parameters = invoke.Parameters.ToArray() });
+                Method(w, new ClassInfo { Type = d }, group, ctx, "internal static");
+                registration.Append("            b.DelegateCall(typeof(").Append(Names.Typeof(d)).Append("), DelegateCalls._m_").Append(group.Key).Append(");\n");
+            }
+            set.DelegateCalls = w.ToString();
+            set.DelegateRegistration += registration.ToString();
+        }
+
         // `in` for both `in` and `ref readonly`, as the legacy bridges declare them.
         static string BridgeModifier(IParameterSymbol p)
         {

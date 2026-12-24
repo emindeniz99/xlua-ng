@@ -477,7 +477,7 @@ namespace XLua.SourceGenerator
         // (Generator.cs getClassInfo): 0, then 1, 2... while the parameters
         // from the end are optional (a params array counts when the parameter
         // before it is optional).
-        static IEnumerable<int> DefaultCounts(IMethodSymbol m)
+        internal static IEnumerable<int> DefaultCounts(IMethodSymbol m)
         {
             yield return 0;
             var ps = m.Parameters;

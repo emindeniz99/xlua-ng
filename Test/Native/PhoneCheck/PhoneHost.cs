@@ -14,11 +14,16 @@ public static class PhoneHost
         System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Threading.Thread.CurrentThread.CurrentCulture
             = new System.Globalization.CultureInfo("tr-TR");
         Directory.CreateDirectory(Application.persistentDataPath);
+        PhoneTest.Seconds = 0.4f;
         var app = new GameObject("PhoneTest").AddComponent<PhoneTest>();
         const BindingFlags any = BindingFlags.Instance | BindingFlags.NonPublic;
         var draw = typeof(PhoneTest).GetMethod("OnGUI", any);
         var frames = (IEnumerator)typeof(PhoneTest).GetMethod("Start", any).Invoke(app, null);
-        while (frames.MoveNext()) draw.Invoke(app, null);
+        while (frames.MoveNext())
+        {
+            draw.Invoke(app, null);
+            Time.Next();
+        }
         GUILayout.Drawn.Clear();
         GUILayout.Pressed = true;
         draw.Invoke(app, null);

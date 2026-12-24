@@ -58,6 +58,8 @@ When adding this configuration for a C# type, xLua will generate the adapter cod
 
 Adding this configuration to a static class of extension methods will also generate the adaptation code and append it to the member methods of the extended type. The source generator merges extension methods into a wrapper only within one assembly, so configure the extended type in the assembly of the extension class.
 
+On a delegate type this configuration makes Lua call its delegates (`world.OnHurt(who, 5)`) without reflection and without garbage for the arguments: `[assembly: XLua.LuaCallCSharp(typeof(System.Action<int>))]` for a type you cannot change. It is separate from `CSharpCallLua`, which is for the other direction, a Lua function that C# calls through a delegate.
+
 XLua will only generate the type loaded with this configuration. It will not automatically generate the adaptation code of its parent type. When accessing the parent type method of the child type object, if the parent type has the LuaCallCSharp configuration, the parent type's adaptation code will be executed. Otherwise it will try to gain access using the reflection mode.
 
 In an IL2CPP player generated code is much faster than reflection. Five kinds of call measured took five to eleven times as long through reflection: 718 against 63 ns for a method with two `int`s, 614 against 59 ns for setting an `int` property ([the measurement](https://github.com/emindeniz99/moonsharp/blob/next/src/DevTools/Research/WhichOne/README.md), Linux x64, not a phone). A development build with IL2CPP, and play mode of a project that builds with IL2CPP, log one warning for the first type that Lua uses without generated bindings. Add LuaCallCSharp to the type, or ReflectionUse if reflection is meant; the define `NOT_GEN_WARNING` names every such type.
@@ -100,11 +102,17 @@ For non-enum complex types with a parameterless constructor, the generator also 
 
 In the [minimal preset](#presets) this generated conversion is the only one: a Lua table passed where C# expects a class or struct (a parameter, `LuaTable.Get<T>`, `LuaTable.Cast<T>`, a delegate's result, the elements of a list) converts only if the type has `GCOptimize`, a class with a public parameterless constructor or a struct. Otherwise the conversion raises `cannot convert a table to T: T has no generated table converter ...`. `LuaCallCSharp` does not write a table conversion. Pass a C# object instead of a table, add `GCOptimize` (`[assembly: XLua.GCOptimize(typeof(T))]` for a type you cannot change), or define `XLUA_REFLECTION`.
 
+With the source generator, Lua reads and writes the number and `bool` fields of a `LuaCallCSharp` struct with `GCOptimize` in its own copy, without a call into C#. For properties this is so only in Unity's own types, and only for reading: a public field is the fast choice for a struct that scripts work with.
+
+A `LuaCallCSharp` struct that could have `GCOptimize` and does not gets warning `XLSG015`: each result of the type is an object that Lua's collector finds in one step, and hundreds of them in a frame make a long one. If Lua rarely gets the struct, silence it with the line `-nowarn:XLSG015` in `Assets/csc.rsp`, or in a `csc.rsp` next to the asmdef.
+
+xLua configures no type of Unity's physics, as a project can turn that module off. A game that casts rays wants `[assembly: XLua.GCOptimize(typeof(UnityEngine.RaycastHit))]` and the same for `LuaCallCSharp`.
+
 ### XLua.AdditionalProperties
 
 This is GCOptimize's extended configuration. Sometimes, some structs want to make the field private and access the field through the property. In this case, you need to use this configuration (by default, GCOptimize only packetizes/depacketizes the public field).
 
-A struct that keeps part of its value elsewhere, such as an auto-property without this configuration, a `record struct`, `DateTime` or a private field, is passed as a boxed object, so nothing of it is lost, and the generator reports warning `XLSG010` with the name of the field or property. Mark an auto-property that has a public `get` and `set` with `[AdditionalProperties]` to pass the struct without boxing.
+A struct that keeps part of its value elsewhere, such as an auto-property without this configuration, a `record struct`, `DateTime`, `UnityEngine.RaycastHit` or a private field, is copied as the bytes C# keeps it in, so nothing of it is lost. That needs a struct without references: with a `string` or a class inside it is passed as a boxed object, and the generator reports warning `XLSG010` with the name of the field or property. Mark an auto-property that has a public `get` and `set` with `[AdditionalProperties]` to let a Lua table set it.
 
 Name the type and its properties at assembly level: `[assembly: AdditionalProperties(typeof(UnityEngine.Ray), "origin", "direction")]`. xLua configures several UnityEngine value types this way in [GenAttributes.cs](../Src/GenAttributes.cs).
 

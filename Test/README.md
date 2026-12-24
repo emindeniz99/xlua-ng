@@ -1421,14 +1421,28 @@ python3 Test/Native/phone_check.py --plugin BUILD/libxlua.so --output DIR
 It compiles the app of `Test/MobileSmoke/Phone` with xLua as Unity does, on a
 stub of UnityEngine, and runs it on .NET: every check passes, the screen, the
 file and the copied text agree, and a check that ended the last run counts as
-failed and is left out. The plugin needs LuaScript (`-DXLUA_LUASCRIPT=ON`).
+failed and is left out. The timed lines and the frames of the small game run too. The
+plugin has LuaScript (`-DXLUA_LUASCRIPT=ON`) or is a LuaJIT one, for the third app.
 `--mono mono` also runs it on Mono, and `--unity-engine DIR` compiles it against
 real `UnityEngine*.dll` with the defines of iOS and Android players; both need
 `--netstandard DIR`. Then `Test/MobileSmoke/test_phone.py` runs `phone.py`
-against stand-ins for Unity, Xcode, `devicectl` and `adb`: both builds, a crash,
-the message for each thing that can be missing, and `phone.py doctor` on a Mac
-that gets one thing after the other. IL2CPP, stripping and the
-real programs run only on the Mac with the phones.
+against stand-ins for Unity, Xcode, `devicectl` and `adb`: the three builds, a crash,
+the message for each thing that can be missing, going on after it, the report and
+what it leaves out, and `phone.py doctor` on a Mac
+that gets one thing after the other.
+
+The checks, the timed lines and the small game also run as IL2CPP code, with
+Unity's stripping and incremental collector, but without the engine
+([il2cpp_linux.py](UnityMatrix/il2cpp_linux.py) says what `DATA` is):
+
+```sh
+PHONE_SCRIPTS=$PWD/Test python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA \
+    --unity-version 6000.0.85f1 --plugin BUILD/libxlua.so --output DIR --stripping High --incremental 3 \
+    --define XLUA_STRICT_ARGUMENTS --define XLUA_LUASCRIPT --main Test/Native/PhoneCheck/PhoneIl2cpp.cs \
+    --main Test/FrameGarbage/World.cs $(for f in Api Bench Checks Frames; do echo --main Test/MobileSmoke/Phone/Phone$f.cs; done)
+```
+
+The app itself, the real programs and ARM run only on the Mac with the phones.
 
 ## Lua's official test suites
 
@@ -2896,9 +2910,18 @@ programs for `--main` in `Il2cppLinux`: `Examples.cs` (with `--keep-game`),
 library that has `LuaScript`). Results for 2021.3 and 2022.3:
 [2026-12-24-il2cpp-older-unity.md](../docs/research/2026-12-24-il2cpp-older-unity.md).
 
+`--ninja --incremental 3 --gc-check` builds with Unity's incremental collector
+and `Il2cppLinux/GcCheck.cpp`, which searches the heap for references that were
+stored without a write barrier; exit code 97 and `GC_CHECK FAIL` mean that there
+is one. `GC_DROP=1000000` in the environment leaves out one of a million, as a
+control. Results:
+[2026-12-24-incremental-collector.md](../docs/research/2026-12-24-incremental-collector.md).
+
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
+With a LuaJIT library as `--plugin`, the cases that make and close environments also check what `LuaEnv.Dispose` does
+about old values on the stack (`ClearStackBelow`): without it four of them fail there, and none with Lua 5.5.
 The program contains Unity's libil2cpp, so keep it on your machine.
 
 [Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
@@ -3953,9 +3976,9 @@ preset with its `XLUA_REFLECTION` opt-in):
   `XLUA_ANDROID_SOURCE_PLUGIN`, iOS, tvOS, WebGL, Switch and UWP IL2CPP; with
   `HOTFIX_ENABLE`; Android IL2CPP with each feature define, `GEN_CODE_MINIMIZE`,
   `THREAD_SAFE`, `DEVELOPMENT_BUILD`, all feature defines and all of them
-  together, `XLUA_MEMORY_DIAGNOSTICS` with `XLUA_NO_UTIL`, `XLUA_NO_PROFILER`,
-  `SINGLE_ENV` and `THREAD_SAFE`; iOS with the feature defines and hotfix; `NATIVE_LUA_PUSHSTRING`,
-  `SINGLE_ENV`, `GENERIC_SHARING` and `NOT_GEN_WARNING`.
+  together, `XLUA_MEMORY_DIAGNOSTICS` with `XLUA_NO_UTIL`, `XLUA_NO_PROFILER`
+  and `THREAD_SAFE`; iOS with the feature defines and hotfix; `NATIVE_LUA_PUSHSTRING`,
+  `GENERIC_SHARING` and `NOT_GEN_WARNING`.
 - **The bridge checks:** with `ikdasm` or `monodis` (Mono) on the PATH, every configuration
   also disassembles the runtime assembly (`XLua`, or `Assembly-CSharp` in the
   Assets layout) and checks that it calls `xlua_tryget_cachedud_checked` and

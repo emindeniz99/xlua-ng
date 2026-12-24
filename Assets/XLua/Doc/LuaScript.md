@@ -344,6 +344,9 @@ calls through the properties of the same names.
   within the watchdog's period, a quarter of the limit (1 to 20 ms). With an
   `InstructionLimit` as well, the instruction hook also reads the clock about
   every million instructions.
+- **A limit on instructions does not bound the time:** a script at its memory
+  limit spends it on collections (1,000,000 instructions took 36.5 s in a
+  measured case with a 16 MB limit). Set a `TimeLimit` beside it.
 - `MemoryUsed`, `MemoryPeak` and `LastInstructionCount` (counted while an
   instruction limit is set) report what a call used; `CollectGarbage()` runs
   a full collection.

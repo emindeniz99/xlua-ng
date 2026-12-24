@@ -38,7 +38,7 @@ class Builder:
                 allow_warnings=False, extra=(), timeout=None):
         """Compiles sources into dest with the generator; its files go to <dest stem>.generated next to dest.
         Fails on a compile error, an analyzer load warning and, unless allow_warnings, a generator warning
-        or error. Returns csc's output. timeout: seconds for the compiler, which is killed after them
+        or error (but XLSG015, advice on speed: the suite has boxed structs on purpose). Returns csc's output. timeout: seconds for the compiler, which is killed after them
         (subprocess.TimeoutExpired); None waits."""
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,7 @@ class Builder:
                                 timeout=timeout)
         (dest.parent / (dest.stem + ".csc.log")).write_text(result.stdout)
         if result.returncode != 0 or re.search(LOAD_PROBLEMS, result.stdout) \
-                or (not allow_warnings and re.search(r"(error|warning) XLSG", result.stdout)):
+                or (not allow_warnings and re.search(r"(error|warning) XLSG(?!015\b)", result.stdout)):
             print(result.stdout)
             raise SystemExit("%s does not compile with the source generator, or the generator did not load or warned; see %s"
                              % (dest.name, dest.parent / (dest.stem + ".csc.log")))

@@ -575,6 +575,30 @@ end)
 coroutine.resume(co)
 coroutine.close(co)
 
+--- a stop's traceback is where the script stopped, not its __close handler
+--- instructions: 20000
+--- status: 10
+--- expect: t:3: in main chunk
+local c <close> = setmetatable({}, {__close = function() end})
+local d <close> = setmetatable({}, {__close = function() while true do end end})
+while true do end
+
+--- a stop's traceback with the closing value of a generic for pending
+--- instructions: 20000
+--- status: 10
+--- expect: t:2: in main chunk
+for i in function() return 1 end, nil, nil, setmetatable({}, {__close = function() end}) do
+  while true do end
+end
+
+--- a stop's traceback names the function that was stopped below a __close
+--- instructions: 20000
+--- status: 10
+--- expect: t:1: in upvalue 'inner'
+local function inner() while true do end end
+local function outer() local c <close> = setmetatable({}, {__close = function() end}) inner() end
+outer()
+
 --- a failed coroutine.wrap runs a __close under the limit
 --- instructions: 20000
 --- status: 10

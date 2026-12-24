@@ -154,6 +154,10 @@ namespace Edges
         // Late.dll comes after two envs: one has used Lib.Shared, neither Lib.Thing.
         static void LateAssembly(LuaEnv used, Func<string, Func<object>> lua)
         {
+#if !XLUA_PRESET_MINIMAL
+            // Lua has a struct by reflection before the generated code for it comes.
+            Check("a struct by reflection", "5,4,True", lua("dot = CS.Lib.Dot(); dot.X = 5; dot.Y = 2; dot.On = true; return dot:All()"));
+#endif
             using (var idle = new LuaEnv())
             {
                 Check("before the assembly", "nil", () => idle.DoString("local t = CS.Lib.Thing(); return tostring(t.LateNew)")[0]);
@@ -174,6 +178,11 @@ namespace Edges
             }
             LateCalls("an env in use", lua);
             // A type keeps the metatable it has in an env (docs/MIGRATING.md).
+#if !XLUA_PRESET_MINIMAL
+            Check("late: the struct from before", "5true 6,4,True", lua("local s = dot.X .. tostring(dot.On); dot.X = 6; return s .. ' ' .. dot:All()"));
+            // It is a C# object for Lua and no packed struct, which the new code expects: an error, no wrong value.
+            Check("late: the struct from before as an argument", "false true", lua("local ok, m = pcall(CS.Late.Api.Read, dot); return tostring(ok) .. ' ' .. tostring(m:find('unpack fail for Lib.Dot') ~= nil)"));
+#endif
             Check("late: a type the env has used", "nil", lua("return tostring(CS.Lib.Shared().LateUsed)"));
             using (var env = new LuaEnv())
             {
@@ -187,6 +196,7 @@ namespace Edges
             where = "late, " + where + ": ";
             Check(where + "generated wrapper", "nil5", lua("return tostring(CS.Late.Api.Hidden) .. CS.Late.Api.Add(2, 3)"));
             Check(where + "struct", 21, lua("local p = CS.Late.Api.Swap({X = 1, Y = 2}); return p.X * 10 + p.Y"));
+            Check(where + "fields of a struct", "3true 8 8,5,False 8,5,False", lua("local d = CS.Late.Api.Dot(); local s = d.X .. tostring(d.On); d.X = 8; d.Y = 2.5; d.On = false; return s .. ' ' .. d.X .. ' ' .. d:All() .. ' ' .. CS.Late.Api.Read(d)"));
             Check(where + "delegate", 12, lua("return CS.Late.Api.Moved(function(p) return p end)"));
             Check(where + "interface", 8, lua("return CS.Late.Api.NextOf({Next = function(self, n) return n * 2 end})"));
         }

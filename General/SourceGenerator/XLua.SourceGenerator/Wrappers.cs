@@ -30,6 +30,7 @@ namespace XLua.SourceGenerator
         public string LinkXml = "";     // "assembly|type|element|name" lines: members reached by reflection (LinkXml.cs)
         public string ObfuzLines = "";  // the same lines for the obfuz rules (ObfuzRules.cs), and enums read by name
         public string Pragmas = "";     // the #pragma line for [Experimental] members, or "" (Experimental.cs)
+        public string DelegateUses = "";  // "delegate CLR name|C# name|member" lines: the delegates that Lua gets from the members, the first member each (XLSG016)
         public string StructUses = "";  // "struct CLR name|member" lines: the structs the bound members pass, the first member each (XLSG014)
 
         public string HintName
@@ -41,7 +42,7 @@ namespace XLua.SourceGenerator
         {
             return o != null && LuaName == o.LuaName && TypeofExpr == o.TypeofExpr && ClassName == o.ClassName && Source == o.Source
                 && Manifest == o.Manifest && Dropped == o.Dropped && NoOps == o.NoOps && Fallbacks == o.Fallbacks && LinkXml == o.LinkXml
-                && ObfuzLines == o.ObfuzLines && Pragmas == o.Pragmas && StructUses == o.StructUses;
+                && ObfuzLines == o.ObfuzLines && Pragmas == o.Pragmas && StructUses == o.StructUses && DelegateUses == o.DelegateUses;
         }
 
         public override bool Equals(object obj)
@@ -75,6 +76,7 @@ namespace XLua.SourceGenerator
         public string DelegatePragmas = "";    // #pragma lines the Bridges file needs
         public string Pragmas = "";            // the #pragma line for [Experimental] types and members in the files that are not one type's
         public string DelegateRegistration = "";   // b.Delegate(...) statements
+        public string DelegateCalls = "";      // the members of the DelegateCalls class (Bridges.cs)
         public string DelegateManifest = "[]";     // JSON: the bridges by SignatureKey with their delegate types
         public string InterfaceManifest = "[]";    // JSON: the interface bridges with the members they implement
         public string StructsSource = "";      // the members of the Structs class (Structs.cs)
@@ -83,6 +85,8 @@ namespace XLua.SourceGenerator
         public string StructManifest = "[]";   // JSON: the GCOptimize types and their layout
         public string PackManifest = "[]";     // JSON: the types with Pack/UnPack
         public string NotPackable = "";        // "type|reason" lines: GCOptimize types that are not packed (XLSG010)
+        public string SlowDelegates = "";      // "C# name|member" lines: [CSharpCallLua] delegates that Lua calls by reflection (XLSG016)
+        public string BoxedStructs = "";       // the C# names, a line each: [LuaCallCSharp] structs that [GCOptimize] would pack (XLSG015)
         public string UnboundStructs = "";     // "type|C# name|fields" lines: GCOptimize structs Lua cannot read without reflection (XLSG014)
         public string ExposedStructs = "";     // "type|C# name|fields|member|assembly" lines: the same for a referenced assembly's struct that a bound member passes (XLSG014)
         public string LinkXml = "";            // the link.xml fragment (LinkXml.cs), or ""
@@ -98,10 +102,10 @@ namespace XLua.SourceGenerator
                 && ExtensionRegistration == o.ExtensionRegistration && ExtensionManifest == o.ExtensionManifest
                 && BoundElsewhere == o.BoundElsewhere && NotWrapped == o.NotWrapped && DelegateBridges == o.DelegateBridges
                 && DelegatePragmas == o.DelegatePragmas && Pragmas == o.Pragmas && DelegateRegistration == o.DelegateRegistration
-                && DelegateManifest == o.DelegateManifest && InterfaceManifest == o.InterfaceManifest
+                && DelegateCalls == o.DelegateCalls && DelegateManifest == o.DelegateManifest && InterfaceManifest == o.InterfaceManifest
                 && StructsSource == o.StructsSource && PackSource == o.PackSource && StructRegistration == o.StructRegistration
                 && StructManifest == o.StructManifest && PackManifest == o.PackManifest && NotPackable == o.NotPackable
-                && UnboundStructs == o.UnboundStructs && ExposedStructs == o.ExposedStructs
+                && SlowDelegates == o.SlowDelegates && BoxedStructs == o.BoxedStructs && UnboundStructs == o.UnboundStructs && ExposedStructs == o.ExposedStructs
                 && LinkXml == o.LinkXml && HotfixBridges == o.HotfixBridges && HotfixManifest == o.HotfixManifest
                 && ObfuzRules == o.ObfuzRules && GcmMismatch == o.GcmMismatch && Gcm == o.Gcm;
         }
@@ -168,6 +172,7 @@ namespace XLua.SourceGenerator
             // legacy generator's list order does).
             var typed = TypedConfiguration(compilation);
             var luaCallCSharp = new List<INamedTypeSymbol>();
+            var delegateCalls = new List<INamedTypeSymbol>();
             var notWrapped = new List<string>();
             var seen = new HashSet<string>();
             foreach (var e in entries.Where(x => x.Kind == ConfigKind.LuaCallCSharp && x.Problem == TypeProblem.None && x.LuaName != null)
@@ -186,8 +191,12 @@ namespace XLua.SourceGenerator
                     continue;
                 }
                 // Generator.cs GetGenConfig: public, not obsolete, not a delegate, no compiler-generated name.
-                if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly) || named.TypeKind == TypeKind.Delegate
-                    || named.MetadataName.Contains("<")) continue;
+                if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly) || named.MetadataName.Contains("<")) continue;
+                if (named.TypeKind == TypeKind.Delegate)
+                {
+                    delegateCalls.Add(named);
+                    continue;
+                }
                 if (MemberContext.IsUnsupported(named))
                 {
                     notWrapped.Add(e.LuaName + "|a ref struct, which cannot cross the bridge; Lua does not see its members");
@@ -254,6 +263,12 @@ namespace XLua.SourceGenerator
             ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx, elsewhere);
             var callLuaUses = new List<string>();
             CallLuaBridges(set2, compilation, entries, typed, ctx, notWrapped, callLuaUses, ct);
+            DelegateCalls(set2, delegateCalls, ctx, notWrapped);
+            var bridged = new HashSet<string>(entries.Where(x => x.Kind == ConfigKind.CSharpCallLua && x.LuaName != null).Select(x => x.LuaName));
+            var called = new HashSet<string>(delegateCalls.Select(d => Names.Clr(d)));
+            set2.SlowDelegates = string.Join("\n", models.SelectMany(m => m.DelegateUses.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                .Select(line => line.Split('|')).Where(x => bridged.Contains(x[0]) && !called.Contains(x[0])).GroupBy(x => x[0])
+                .Select(g => g.Select(x => x[1] + "|" + x[2]).OrderBy(x => x, StringComparer.Ordinal).First()).OrderBy(x => x, StringComparer.Ordinal));
             // XLSG014: before the struct set is trimmed to what the wrappers
             // use (a Nullable<T> or an array element is pushed boxed).
             var unbound = strictMinimal ? UnboundStructs(structs, ctx, elsewhere, callLuaUses) : new List<string>();
@@ -262,7 +277,7 @@ namespace XLua.SourceGenerator
             set2.NotWrapped = string.Join("\n", notWrapped.OrderBy(x => x, StringComparer.Ordinal));
             var trimmed = structs.Copy();
             TrimStructs(trimmed, string.Concat(set2.Types.Select(t => t.Source)) + string.Concat(set2.Interfaces.Select(t => t.Source))
-                + set2.DelegateBridges, compilation);
+                + set2.DelegateBridges + set2.DelegateCalls, compilation);
             structs = trimmed;
             foreach (var s in structs.Values.Concat(structs.Tables).Concat(structs.Packed))
             {
@@ -278,6 +293,10 @@ namespace XLua.SourceGenerator
             set2.StructManifest = StructManifest(structs);
             set2.PackManifest = PackManifest(structs);
             set2.NotPackable = string.Join("\n", structs.NotPackable);
+            // A struct a reference binds is that assembly's to mark, and its warning.
+            if (!runtimeItself)
+                set2.BoxedStructs = string.Join("\n", structs.Boxed.Where(x => !elsewhere.ContainsKey(x.Substring(0, x.IndexOf('|'))))
+                    .Select(x => x.Substring(x.IndexOf('|') + 1)).OrderBy(x => x, StringComparer.Ordinal));
             set2.UnboundStructs = string.Join("\n", unbound);
             set2.ExposedStructs = string.Join("\n", exposed);
             var reflectionUse = ReflectionUseLinkLines(compilation, entries, typed);
@@ -346,15 +365,20 @@ namespace XLua.SourceGenerator
         {
             var users = FirstUsers(callLuaUses);
             return structs.Values.Concat(structs.Tables)
-                .Where(s => s.Own && !s.IsEnum && s.Type.IsValueType && s.Fields.Count > 0 && !(s.Flag == 1 && s.Size != -1)
+                .Where(s => s.Own && !s.IsEnum && s.Type.IsValueType && (s.Fields.Count > 0 || s.Bytes) && !(s.Flag == 1 && s.Size != -1)
                     && !ctx.Wrapped.Contains(s.Clr) && !elsewhere.ContainsKey(s.Clr))
                 .Select(s =>
                 {
                     string user;
-                    return s.Clr + "|" + s.Type.ToDisplayString() + "|" + string.Join(", ", s.Fields.Select(f => f.Name))
+                    return s.Clr + "|" + s.Type.ToDisplayString() + "|" + FieldNames(s)
                         + "|" + (users.TryGetValue(s.Clr, out user) ? user : "");
                 })
                 .Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        }
+
+        static string FieldNames(StructType s)
+        {
+            return s.Fields.Count > 0 ? string.Join(", ", s.Fields.Select(f => f.Name)) : "which are properties";
         }
 
         // "CLR name|user" lines as a map, the first line of each struct.
@@ -386,7 +410,7 @@ namespace XLua.SourceGenerator
             var candidates = new Dictionary<string, StructType>();
             foreach (var s in structs.Values.Concat(structs.Tables))
             {
-                if (!s.Own && !s.IsEnum && s.Type.IsValueType && s.Fields.Count > 0 && !(s.Flag == 1 && s.Size != -1)
+                if (!s.Own && !s.IsEnum && s.Type.IsValueType && (s.Fields.Count > 0 || s.Bytes) && !(s.Flag == 1 && s.Size != -1)
                     && !ctx.Wrapped.Contains(s.Clr) && !elsewhere.ContainsKey(s.Clr) && !candidates.ContainsKey(s.Clr))
                 {
                     candidates.Add(s.Clr, s);
@@ -409,7 +433,7 @@ namespace XLua.SourceGenerator
             return first.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
             {
                 var s = candidates[kv.Key];
-                return s.Clr + "|" + s.Type.ToDisplayString() + "|" + string.Join(", ", s.Fields.Select(f => f.Name)) + "|" + kv.Value
+                return s.Clr + "|" + s.Type.ToDisplayString() + "|" + FieldNames(s) + "|" + kv.Value
                     + "|" + (s.Type.ContainingAssembly == null ? "" : s.Type.ContainingAssembly.Name);
             }).ToList();
         }
@@ -435,6 +459,30 @@ namespace XLua.SourceGenerator
             foreach (var a in info.Setters) use(a.Type, a.Name);
             foreach (var i in info.Indexers) method(i, i.Parameters, "this[]");
             foreach (var i in info.NewIndexers) method(i, i.Parameters, "this[]");
+            return string.Join("\n", first.Select(kv => kv.Key + "|" + kv.Value));
+        }
+
+        // The delegates that Lua gets from the bound members of a type, and so can
+        // call: results, properties, fields and out parameters. A plain parameter
+        // is a function that Lua gives.
+        static string DelegateUses(INamedTypeSymbol type, ClassInfo info)
+        {
+            var first = new Dictionary<string, string>();
+            Action<ITypeSymbol, string> use = (t, member) =>
+            {
+                if (t == null || t.TypeKind != TypeKind.Delegate || first.ContainsKey(Names.Clr(t))) return;
+                first.Add(Names.Clr(t), t.ToDisplayString() + "|" + type.ToDisplayString() + "." + member);
+            };
+            foreach (var g in info.Methods)
+            {
+                foreach (var o in g.Overloads)
+                {
+                    use(o.Method.ReturnType, g.Name);
+                    foreach (var p in o.Parameters.Where(p => p.RefKind == RefKind.Out || p.RefKind == RefKind.Ref)) use(p.Type, g.Name);
+                }
+            }
+            foreach (var a in info.Getters) use(a.Type, a.Name);
+            foreach (var i in info.Indexers) use(i.ReturnType, "this[]");
             return string.Join("\n", first.Select(kv => kv.Key + "|" + kv.Value));
         }
 
@@ -1262,6 +1310,7 @@ namespace XLua.SourceGenerator
             foreach (var s in info.Setters.Where(s => !s.IsStatic))
                 w.Line(Utils + ".RegisterFunc(L, " + Utils + ".SETTER_IDX, " + Names.Literal(s.Name) + ", " + Member(w, "_s_set_" + s.Name) + ");");
             foreach (var l in info.Lazy.Where(l => !l.IsStatic)) LazyRegistration(w, l);
+            NativeFields(w, type, c);
             w.Line(Utils + ".EndObjectRegister(type, L, translator, " + (hasIndexer ? Member(w, "__CSIndexer") : "null") + ", " + (hasNewIndexer ? Member(w, "__NewIndexer") : "null") + ", null, null, null);");
             w.Line();
             w.Line(Utils + ".BeginClassRegister(type, L, " + Member(w, "__CreateInstance") + ", " + clsFields + ", " + clsGetters + ", " + clsSetters + ");");
@@ -1302,6 +1351,7 @@ namespace XLua.SourceGenerator
                 LinkXml = LazyLinkLines(type, info),
                 ObfuzLines = LazyLinkLines(type, info),
                 StructUses = StructUses(type, info),
+                DelegateUses = DelegateUses(type, info),
             };
         }
 
@@ -2171,7 +2221,7 @@ namespace XLua.SourceGenerator
             w.Close();
         }
 
-        static void Method(Writer w, ClassInfo info, MethodGroup group, MemberContext ctx)
+        static void Method(Writer w, ClassInfo info, MethodGroup group, MemberContext ctx, string visibility = "static")
         {
             var c = ctx.Compilation;
             var type = info.Type;
@@ -2186,7 +2236,7 @@ namespace XLua.SourceGenerator
                 k.Body = () => MethodBody(w, type, group, overload, offset, c);
                 candidates.Add(k);
             }
-            Function(w, "_m_" + group.Key);
+            Function(w, "_m_" + group.Key, visibility);
             Try(w);
             if (group.IsStatic && (group.Overloads.Any(o => CallNeedsTranslator(o.Method, c)) || (many && ScoresNeedTranslator(candidates, c)))) FindTranslatorLine(w);
             var first = group.Overloads[0];

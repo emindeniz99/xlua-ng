@@ -830,8 +830,8 @@ well; [build/README.md](../../build/README.md#bytecode-options) has the details.
 **`LuaEnv` on a bytecode-only library** (done 2026-10-18; owner decision of
 the same day, option 2 of the three that were proposed: the native library
 carries the chunks). Its constructor runs Lua source: `init_xlua`
-(`LuaEnv.cs`), the `OpenLibraries` chunk of `LuaOptions.Libraries`, the pairs
-helper of `ObjectTranslator.CreateEnumerablePairs`, and the embedded modules
+(`LuaEnv.cs`), the `OpenLibraries` chunk of `LuaOptions.Libraries`, a helper
+for `pairs` (C# since 2026-12-24), and the embedded modules
 `xlua.util`, `perf.profiler` and `xlua.memory`. As decided:
 
 - **The chunks are in the native library**, only with `XLUA_BYTECODE_ONLY`,

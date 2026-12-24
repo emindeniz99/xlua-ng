@@ -342,7 +342,7 @@ MODULE_OPTIONS = {"util": "XLUA_BYTECODE_UTIL", "profiler": "XLUA_BYTECODE_PROFI
 def check_builtin_chunks(lib, state, compile_):
     chunks = builtin_chunks()
     names = {c[0]: c for c in chunks}
-    assert set(names) >= {"init_xlua", "remove_libraries", "enumerable_pairs", "xlua.util"}, chunks
+    assert set(names) >= {"init_xlua", "remove_libraries", "xlua.util"}, chunks
     modules = os.environ.get("XLUA_EXPECT_BYTECODE_MODULES")
     wanted = None if modules is None else {MODULE_OPTIONS[m.strip()] for m in modules.split(",") if m.strip()}
     rows = []
@@ -372,11 +372,10 @@ for _, c in ipairs({ROWS}) do
 end
 local f, err = loader("no.such.chunk", 0)
 assert(f == nil and err:find("has no precompiled chunk 'no.such.chunk'", 1, true), tostring(err))
--- The setup chunks give a function each, which LuaEnv calls.
-assert(type(loader("enumerable_pairs", PAIRS)()) == "function")
+-- A setup chunk gives a function, which LuaEnv calls.
 assert(type(loader("remove_libraries", REMOVE)()) == "function")
 return table.concat(found, " ")
-""".replace("ROWS", ", ".join(rows)).replace("PAIRS", str(names["enumerable_pairs"][3])) \
+""".replace("ROWS", ", ".join(rows)) \
         .replace("REMOVE", str(names["remove_libraries"][3]))
     print("built-in chunks: " + value(lib, state, compile_(code)).decode())
     # Out of memory while the loader loads a chunk, at each allocation in turn: nil

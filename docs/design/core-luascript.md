@@ -948,6 +948,10 @@ error for `stop_reason` again. The messages ("instruction limit exceeded",
 and anchored in the registry, so raising allocates nothing. Because the hook
 stays armed until the entry ends, `pcall`, `xpcall` handlers written in Lua
 and `__close` handlers all fail again, and the error reaches C#.
+The message handler describes the stop once per call: the traceback is that
+of the first raise, where the script was stopped, and the raises in pending
+`__close` handlers add none
+([core-stop-latency.md](../research/core-stop-latency.md#pending-close-variables-after-a-stop-2026-12-24)).
 
 **Coroutines inherit hooks only when they are created** (`lstate.c:306-309`
 in 5.4, `291-294` in 5.5). A script that spreads a loop over many coroutines
