@@ -2154,6 +2154,14 @@ namespace XLua
 #elif UNITY_EDITOR_WIN
             var mono_path = Path.Combine(Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName),
                 "Data/MonoBleedingEdge/bin/mono.exe");
+#else
+            // The Linux editor: Data/MonoBleedingEdge next to the Unity executable.
+            var mono_path = Path.Combine(Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName),
+                "Data/MonoBleedingEdge/bin/mono");
+            if (!File.Exists(mono_path))
+            {
+                UnityEngine.Debug.LogError("can not find mono!");
+            }
 #endif
             var inject_tool_path = "./Tools/XLuaHotfixInject.exe";
             // A missing injector or Cecil file stops injection; tools built from an
