@@ -1484,7 +1484,7 @@ namespace XLua.Binding
                 {
                     foreach (var method in bridgeClass.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
                     {
-                        if (method.IsGenericMethodDefinition || !method.Name.StartsWith("__Gen_Delegate_Imp")) continue;
+                        if (method.IsGenericMethodDefinition || !method.Name.StartsWith("__Gen_Delegate_Imp", StringComparison.Ordinal)) continue;
                         var parameters = method.GetParameters();
                         if (parameters.Length > 0 && parameters[0].ParameterType == typeof(DelegateBridge))
                         {

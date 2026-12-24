@@ -634,3 +634,9 @@ end
 function CMyTestCaseLuaCallCSUpstream.CaseDeepCSharpRecursion(self)
     ASSERT_EQ(CS.Upstream.DeepRecursion.Check(), "")
 end
+
+-- Names are compared by their characters, not by the rules of the device's
+-- language (Upstream.PrefixedNames).
+function CMyTestCaseLuaCallCSUpstream.CaseNamesInTurkish(self)
+    ASSERT_EQ(CS.Upstream.NamesInCultures.Check("tr-TR"), "")
+end

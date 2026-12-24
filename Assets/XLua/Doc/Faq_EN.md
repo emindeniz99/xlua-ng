@@ -555,7 +555,9 @@ Lua may be faster. The comparison behind this advice is in
 
 ## How do I load Lua bytecode?
 
-Compile with the matching runtime's `luac` and load the result as you would source bytes. Upstream Lua 5.3 bytecode distinguishes 32-bit and 64-bit runtimes; see [Compatible Bytecode](compatible_bytecode.md) for that runtime's compatibility option.
+[Shipping Lua as bytecode](Bytecode.md) has a build step for the default Lua 5.5.1, and what to watch for.
+
+In general: compile with the matching runtime's `luac` or `string.dump` and load the result as you would source bytes. Upstream Lua 5.3 bytecode distinguishes 32-bit and 64-bit runtimes; see [Compatible Bytecode](compatible_bytecode.md) for that runtime's compatibility option.
 
 This fork's compatibility-format extension is Lua 5.3-only. Lua 5.4, Lua 5.5, and LuaJIT bytecode must match the selected runtime and its format requirements; do not assume the Lua 5.3 option makes other bytecode portable. See [build instructions](../../../build/README.md).
 

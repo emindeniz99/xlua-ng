@@ -84,6 +84,17 @@ FRAGMENTS = {
         ("coroutine", ENV + "string[] moduleNames = { \"main\" }; ", None),
     "var root = Path.Combine(Application.persistentDataPath, \"lua\");": ("statements", ENV, []),
     "luaenv.AddLoader((ref string filepath) =>": ("statements", ENV, None),
+    # The build step of the guide first, from a folder Lua as a project has it, and then what it made: a module, and an
+    # error with the line of the source.
+    "luaenv.AddLoader((ref string module) =>": ("statements", ENV + (
+        "Directory.CreateDirectory(\"Lua/ui\"); "
+        "File.WriteAllText(\"Lua/ui/shop.lua\", \"print('gold', 1 << 40)\\nlocal t\\nreturn t.price\"); "
+        "new CompileLua().OnPreprocessBuild(null); "
+        "byte[] made = File.ReadAllBytes(\"Assets/LuaBytecode/Resources/ui/shop.lua.bytes\"); Console.WriteLine(made[0]); "
+        "try { luaenv.DoString(made); } catch (LuaException e) { Console.WriteLine(e.Message); } "
+        "File.WriteAllText(\"Lua/ui/shop.lua\", \"local = 1\"); "
+        "try { new CompileLua().OnPreprocessBuild(null); } catch (LuaException e) { Console.WriteLine(e.Message); } "),
+        ["27", "gold\t1099511627776", "ui/shop.lua:3: attempt to index", "ui/shop.lua:1: <name> expected"]),
     "var before = luaEnv.TakeMemorySnapshot();   // runs a full Lua collection first":
         ("statements", "LuaEnv luaEnv = new LuaEnv(); ", None),
     "LuaTable sandbox = luaenv.NewTable();":
@@ -465,7 +476,8 @@ def compile_all(folder, engine, base):
 work = out / "run"
 stubs = work / "UnityEngine.dll"
 net = sorted(framework.glob("*.dll"))
-compile_cs(stubs, [REPO / "Test/Native/DocSamples/UnityStubs.cs"], net)
+editor = REPO / "Test/Native/DocSamples/UnityEditorStubs.cs"
+compile_cs(stubs, [REPO / "Test/Native/DocSamples/UnityStubs.cs", editor], net)
 app = compile_all(work, [stubs], net)
 if a.unity_engine:
     engine = sorted(a.unity_engine.glob("UnityEngine*.dll"))
@@ -478,7 +490,7 @@ if a.unity_engine:
                         encoding="utf-8")
     standard = sorted(a.netstandard.glob("*.dll"))
     extra = out / "unity" / "UnityPackages.dll"
-    compile_cs(extra, [packages], standard + engine)
+    compile_cs(extra, [packages, editor], standard + engine)
     compile_all(out / "unity", engine + [extra], standard)
     print("XLUA_DOC_SAMPLES_UNITY_PASS: %d C# samples compile against %s" % (len(csharp), engine[0].parent.name))
 

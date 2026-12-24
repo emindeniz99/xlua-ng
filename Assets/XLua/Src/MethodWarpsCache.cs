@@ -204,6 +204,44 @@ namespace XLua
             }
             return overloads.ToArray();
         }
+
+        // Whether Prepare leaves one of these members, whose types the caller has checked (HasUnsupportedType).
+        internal static bool Any(MemberInfo[] members)
+        {
+            foreach (var member in members)
+            {
+                var method = (MethodBase)member;
+                if (!method.IsGenericMethodDefinition || MethodWrapsCache.tryMakeGenericMethod(ref method)) return true;
+            }
+            return false;
+        }
+    }
+
+    // The overloads of a member that a type wrapped by reflection has, analysed when a
+    // script first calls it: a type has many members that no script calls. Shared by
+    // the envs; two threads may both do the work, and either result is good.
+    internal sealed class LateOverloads
+    {
+        readonly Type type;
+        readonly MemberInfo[] members;
+        OverloadSignature[] signatures;
+
+        internal LateOverloads(Type type, MemberInfo[] members)
+        {
+            this.type = type;
+            this.members = members;
+        }
+
+        internal OverloadSignature[] Get()
+        {
+            var found = System.Threading.Volatile.Read(ref signatures);
+            if (found == null)
+            {
+                found = OverloadSignature.Prepare(type, members);
+                System.Threading.Volatile.Write(ref signatures, found);
+            }
+            return found;
+        }
     }
 
     public class OverloadMethodWrap
@@ -515,8 +553,11 @@ namespace XLua
         // With invalidArguments: how the wrapper is called (BindingApi.StaticCall, InstanceCall or ConstructorCall).
         internal int call;
         internal Type operatorType;
-        private List<OverloadMethodWrap> overloads = new List<OverloadMethodWrap>();
-        private bool forceCheck;
+        // Null until the first call when they come late.
+        private List<OverloadMethodWrap> overloads;
+        private readonly MethodWrapsCache cache;
+        private readonly LateOverloads late;
+        private readonly bool forceCheck;
         // Whether two overloads can match the same arguments with different
         // costs (OverloadScore.Needed); otherwise the first match is the best.
         private bool scored;
@@ -526,8 +567,20 @@ namespace XLua
         public MethodWrap(string methodName, List<OverloadMethodWrap> overloads, bool forceCheck)
         {
             this.methodName = methodName;
-            this.overloads = overloads;
             this.forceCheck = forceCheck;
+            setOverloads(overloads);
+        }
+
+        internal MethodWrap(string methodName, MethodWrapsCache cache, LateOverloads late, bool forceCheck)
+        {
+            this.methodName = methodName;
+            this.forceCheck = forceCheck;
+            this.cache = cache;
+            this.late = late;
+        }
+
+        void setOverloads(List<OverloadMethodWrap> overloads)
+        {
             if (overloads.Count > 1)
             {
                 var shapes = new OverloadScore.Shape[overloads.Count];
@@ -553,12 +606,15 @@ namespace XLua
                     numbers = new int[last];
                 }
             }
+            this.overloads = overloads;
         }
 
         public int Call(RealStatePtr L)
         {
             try
             {
+                if (overloads == null) setOverloads(cache.OverloadsOf(late.Get()));
+
                 if (overloads.Count == 1 && !overloads[0].HasDefalutValue && !forceCheck)
                 {
 #if XLUA_STRICT_ARGUMENTS
@@ -882,12 +938,12 @@ namespace XLua
 
         public MethodWrap _GenMethodWrap(Type type, string methodName, IEnumerable<MemberInfo> methodBases, bool forceCheck = false)
         {
-            return GenMethodWrap(methodName, OverloadSignature.Prepare(type, methodBases), forceCheck);
+            return new MethodWrap(methodName, OverloadsOf(OverloadSignature.Prepare(type, methodBases)), forceCheck);
         }
 
-        // A wrapper of this env over overloads that OverloadSignature.Prepare
-        // made, possibly for another env.
-        internal MethodWrap GenMethodWrap(string methodName, OverloadSignature[] signatures, bool forceCheck = false)
+        // This env's wrappers of overloads that OverloadSignature.Prepare made,
+        // possibly for another env.
+        internal List<OverloadMethodWrap> OverloadsOf(OverloadSignature[] signatures)
         {
             List<OverloadMethodWrap> overloads = new List<OverloadMethodWrap>(signatures.Length);
             for (int i = 0; i < signatures.Length; i++)
@@ -896,7 +952,7 @@ namespace XLua
                 overload.Init(objCheckers, objCasters, signatures[i]);
                 overloads.Add(overload);
             }
-            return new MethodWrap(methodName, overloads, forceCheck);
+            return overloads;
         }
 
         internal static bool tryMakeGenericMethod(ref MethodBase method)

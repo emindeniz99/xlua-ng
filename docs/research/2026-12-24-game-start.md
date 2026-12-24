@@ -1,7 +1,7 @@
 # What a phone pays when a game starts
 
-Date: 2026-12-24. Tree: `batch/2026-12-24-e` c1ab8a31, Lua 5.5.1. A survey: nothing here is implemented. Improvements 2 and 3
-were tried in a prototype ([patch](2026-12-24-game-start.patch), for reading, not for merging).
+Date: 2026-12-24. Tree: `batch/2026-12-24-e` c1ab8a31, Lua 5.5.1. A survey; improvements 2 and 3 were tried in a prototype
+([patch](2026-12-24-game-start.patch)). Since then all three are done: [last section](#afterwards-the-three-improvements).
 
 **How it was measured [C]:** [Test/GameStart](../../Test/GameStart/README.md), compiled by Unity 6000.0.85f1's own linker, il2cpp
 and libil2cpp as a console program on Linux x64, without the engine. Every step runs in a process of its own. **No phone, no ARM
@@ -102,8 +102,7 @@ Measured in one session of 25 rounds, where base and its copy differ by 0.1% for
 **About 1.** The FAQ has two sentences on bytecode and points to a page for Lua 5.3
 ([compatible_bytecode.md](../../Assets/XLua/Doc/compatible_bytecode.md)); no page shows how to make it for the default Lua 5.5.1.
 The header check of 5.5.1 compares the sizes of `int`, `Instruction`, `lua_Integer` and `lua_Number`, not of `size_t` or
-pointers (`build/lua-5.5.1/src/lundump.c:380-391`) **[C]**, so one file should serve 64-bit and 32-bit phones **[U: not run on
-a 32-bit build]**. The bytecode must come from the same Lua version, and only from the game itself: Lua does not verify it
+pointers (`build/lua-5.5.1/src/lundump.c:380-391`) **[C]**, so one file should serve 64-bit and 32-bit phones; run since then, below. The bytecode must come from the same Lua version, and only from the game itself: Lua does not verify it
 ([Security](../../Assets/XLua/Doc/Security.md)).
 
 **About 2.** If the game compares strings by culture anyway, the tables are built then, and the time only moves **[U]**. The
@@ -125,3 +124,28 @@ A phone, ARM, 32-bit, a real player and what the engine has already touched when
 5.3, 5.4 and LuaJIT, hotfix, reading the scripts from storage, many small files in place of one. Before the first registration
 the test program looks through all types for `[RuntimeInitializeOnLoadMethod]`, which warms some metadata; the registration may
 cost more in a player.
+
+## Afterwards: the three improvements
+
+Branch `perf/game-start`, the same day, from 18559a05. 25 rounds in one session, on the same kind of machine, faster than above:
+
+| Step | Base | Copy of the base | Branch |
+|---|---:|---:|---:|
+| `new LuaEnv`, ms | 4.30 | 4.18 | 3.72 |
+| the same, KB kept, KB native | 152, 1,312 | 152, 1,312 | 108, 1,171 |
+| 50 types reached by reflection, ms | 11.49 | 11.53 | 7.79 |
+| their first use, ms | 0.34 | 0.34 | 1.00 |
+| their later uses, us | 171 | 171 | 174 |
+| both, KB kept | 1,760 | 1,760 | 1,260 |
+| 50 types with generated code, reached, ms | 1.07 | 1.08 | 1.03 |
+
+`XLua.dll` in the player grows by 512 bytes.
+
+1. **Bytecode:** [Shipping Lua as bytecode](../../Assets/XLua/Doc/Bytecode.md), with a build step. Lua 5.5.1 built with 32 and with 64
+   bits makes the same bytes and runs the other's **[C]** (`Test/Native/bytecode_sizes.py`, x86; no ARM phone).
+2. **Names by ordinal:** done in the runtime, not in the Editor tools. A type with a method called `U+0640` + `op_...` could not be
+   used at all before **[C]**. Turkish changes nothing here: the prefixes are compared with their case. On the way: a type
+   with an ordinary method called `op_...` could not be used by reflection either; fixed too.
+3. **Late analysis:** done in `MethodWrap` itself. `CasePrivateOverloadsListedOnce` now calls the methods from Lua before it
+   counts the overloads. The planted fault `Test/Controls/faults/private-overloads.patch` shows that it still notices a doubled
+   overload, and so does `CasePrivateSingleOverloadUnchecked`, which only calls methods.

@@ -33,6 +33,8 @@ version. The API can still change, so read the changelog before each update.
   at assembly level: `[assembly: LuaCallCSharp(typeof(Transform))]`.
 - **A UPM package** with the native plugins, the generator, the guides and two
   samples. xLua compiles into its own assemblies, so your asmdefs can use it.
+- **A guide to shipping Lua as bytecode** with a build step: it loads about
+  eleven times faster than source.
 - **Presets.** The default keeps upstream's features; what behaves differently
   is in MIGRATING.md. The define `XLUA_PRESET_MINIMAL` leaves out parts such
   as LuaSocket, `io` and the reflection fallback, and locks down what Lua can

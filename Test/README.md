@@ -1318,6 +1318,16 @@ The tests do not run in the Linux container: its Mono declares
 `ReadOnlySpan<T>`'s `ref readonly` members without the `modreq` that the
 macOS build has, which Roslyn refuses.
 
+## Bytecode with 32 and 64 bits
+
+```sh
+python3 Test/Native/bytecode_sizes.py --output DIR Test/UnitTest/StreamingAssets/*.lua
+```
+
+It builds the vendored Lua 5.5.1 with `-m32` and `-m64` (`gcc-multilib` on Ubuntu), compiles the files with both, compares
+the bytes and loads each one's bytecode with the other: the guide on [bytecode](../Assets/XLua/Doc/Bytecode.md) promises that
+one file serves both. 2026-12-24, Linux x64: 13 files, the same bytes.
+
 ## Code samples in the guides
 
 `Test/Native/doc_samples.py` compiles every C# and Lua block of the README, the
