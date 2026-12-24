@@ -532,7 +532,7 @@ namespace XLua
         // call records its running thread, so that Interrupt also stops a call without limits.
         int interruptFlag;
 
-        // Interrupt may run on any thread; Dispose closes the state under the same lock.
+        // Interrupt and the statistics may run on any thread; Dispose closes the state under the same lock.
         readonly object interruptLock = new object();
 
         /// <summary>
@@ -547,9 +547,7 @@ namespace XLua
         {
             get
             {
-                LuaDLL.xlua_core_stats stats;
-                LuaAPI.xlua_core_get_stats(StatsState, out stats);
-                return stats.instruction_limit;
+                return Stats().instruction_limit;
             }
             set
             {
@@ -571,9 +569,7 @@ namespace XLua
         {
             get
             {
-                LuaDLL.xlua_core_stats stats;
-                LuaAPI.xlua_core_get_stats(StatsState, out stats);
-                return TimeSpan.FromTicks(stats.time_limit_ns / 100);
+                return TimeSpan.FromTicks(Stats().time_limit_ns / 100);
             }
             set
             {
@@ -667,9 +663,7 @@ namespace XLua
         {
             get
             {
-                LuaDLL.xlua_core_stats stats;
-                LuaAPI.xlua_core_get_stats(StatsState, out stats);
-                return stats.memory_limit;
+                return Stats().memory_limit;
             }
             set
             {
@@ -710,9 +704,19 @@ namespace XLua
             {
                 throw new InvalidOperationException("memory statistics need a LuaEnv created with LuaOptions");
             }
-            LuaDLL.xlua_core_stats stats;
-            LuaAPI.xlua_core_get_stats(StatsState, out stats);
-            return stats;
+            return Stats();
+        }
+
+        // Not luaEnvLock, which a thread holds while its call runs: the statistics are
+        // there to watch such a call.
+        LuaDLL.xlua_core_stats Stats()
+        {
+            lock (interruptLock)
+            {
+                LuaDLL.xlua_core_stats stats;
+                LuaAPI.xlua_core_get_stats(StatsState, out stats);
+                return stats;
+            }
         }
 
         private static List<Action<LuaEnv, ObjectTranslator>> initers = null;
@@ -1091,24 +1095,16 @@ namespace XLua
                 var state = LuaAPI.xlua_gl(L);
                 translator.closing = true;
 
-                if (coreState)
+                // The watchdog, Interrupt and the statistics must be done with the state before it is freed.
+                if (coreState) LuaWatchdog.Remove(L);
+                lock (interruptLock)
                 {
-                    // The watchdog and Interrupt must be done with the state before it is freed.
-                    LuaWatchdog.Remove(L);
-                    lock (interruptLock)
-                    {
-                        LuaAPI.xlua_core_close(L);
-                        rawL = IntPtr.Zero;
-                    }
-                }
-                else
-                {
-                    LuaAPI.lua_close(L);
+                    if (coreState) LuaAPI.xlua_core_close(L);
+                    else LuaAPI.lua_close(L);
+                    rawL = IntPtr.Zero;
                 }
                 ObjectTranslatorPool.Instance.Remove(state, translator);
                 translator = null;
-
-                rawL = IntPtr.Zero;
 
                 disposed = true;
 #if THREAD_SAFE || HOTFIX_ENABLE

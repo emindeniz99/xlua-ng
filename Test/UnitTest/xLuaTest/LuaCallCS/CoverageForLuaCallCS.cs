@@ -2966,6 +2966,45 @@ namespace Coverage
         }
     }
 
+    // A thread that reads the statistics while Dispose closes the state
+    // (CaseStatisticsWhileDisposing): it waits, and then finds the LuaEnv
+    // disposed. It read memory that Dispose was freeing.
+    public static class StatisticsWhileDisposing
+    {
+        static System.Threading.Thread reader;
+        static string read;
+        static LuaEnv env;
+
+        // Runs in a __gc, so inside Dispose.
+        public static void Read()
+        {
+            reader = new System.Threading.Thread(() =>
+            {
+                try { read = "read " + (env.MemoryUsed + env.MemoryPeak + env.MemoryLimit + env.InstructionLimit + env.TimeLimit.Ticks); }
+                catch (ObjectDisposedException) { read = "disposed"; }
+            });
+            reader.Start();
+            read = reader.Join(200) ? "did not wait: " + read : null;
+        }
+
+        public static string Check()
+        {
+            env = new LuaEnv(new LuaOptions());
+            env.DoString(@"
+                local function gc() CS.Coverage.StatisticsWhileDisposing.Read() end
+                if newproxy then
+                    keep = newproxy(true)
+                    getmetatable(keep).__gc = gc
+                else
+                    keep = setmetatable({}, {__gc = gc})
+                end");
+            env.Dispose();
+            if (reader == null) return "the __gc did not run";
+            reader.Join();
+            return read;
+        }
+    }
+
     // A path with a NUL character (CaseNulInPath): the message of each call's
     // exception, and what is left on the Lua stack.
     public static class NulInPath

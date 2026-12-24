@@ -109,7 +109,8 @@ so the same numbers give other sequences now; the unit tests keep the cases.
   second waits and then throws `ObjectDisposedException`. `MemoryUsed`,
   `MemoryPeak` and the getters of the limits take no lock, so that a thread can
   watch a running call; reading them while another thread disposes the
-  environment can read freed memory.
+  environment can read freed memory. Fixed on 2026-12-24: the statistics take
+  the lock of `Interrupt`, which no running call holds.
 
 ## Open: a huge `__len`
 

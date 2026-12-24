@@ -1950,6 +1950,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseGcAtDisposeCallsCSharp(self)
     ASSERT_EQ(CS.Coverage.GcAtDispose.Check(), table.concat({once, once, once}, ";"))
 end
 
+-- MemoryUsed and the limits, read by a thread while another disposes the LuaEnv.
+function CMyTestCaseLuaCallCSCoverage.CaseStatisticsWhileDisposing(self)
+    ASSERT_EQ(CS.Coverage.StatisticsWhileDisposing.Check(), "disposed")
+end
+
 -- An extension method of a [LuaCallCSharp] enum.
 function CMyTestCaseLuaCallCSCoverage.CaseEnumExtension(self)
     local K = CS.Coverage.ParityKind
