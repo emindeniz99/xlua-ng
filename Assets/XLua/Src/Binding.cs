@@ -1315,8 +1315,8 @@ namespace XLua.Binding
                 if (!unboundPending || reflectionMeant.Contains(type) || type.IsDefined(typeof(ReflectionUseAttribute), false)) return;
                 unboundPending = false;
             }
-            string message = "xLua: " + type + " has no generated bindings. In an IL2CPP player Lua reaches it through reflection: each call takes five to "
-                + "eleven times as long, and stripping can remove members that only Lua uses. "
+            string message = "xLua: " + type + " has no generated bindings. In an IL2CPP player Lua reaches it through reflection: generated bindings are much "
+                + "faster on a device, and stripping can remove members that only Lua uses. "
                 + (type.IsDefined(typeof(LuaCallCSharpAttribute), false)
                     ? "It has [LuaCallCSharp], so the xLua source generator did not run for its assembly: look for warning CS9057 or CS8032 in the compiler output. "
                     : "Add [LuaCallCSharp] to it, or [assembly: XLua.LuaCallCSharp(typeof(...))] if it is not yours. ")

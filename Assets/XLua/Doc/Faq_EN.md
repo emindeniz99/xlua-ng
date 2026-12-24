@@ -176,7 +176,7 @@ For `require 'a.b'`, the loader receives `"a.b"`. Resolve that module name, load
 
 ## What is generated code?
 
-Generated wrappers and bridges adapt calls between Lua and C#. In an IL2CPP player they are five to eleven times as fast as reflection ([measured](Configure_EN.md)) and are recommended for frequently used APIs. Reflection reduces wrapper code size and can suit less performance-sensitive APIs, provided required metadata and AOT code are preserved. The xLua source generator writes them for the configured types while the scripts compile ([Configuration](Configure_EN.md#the-source-generator)).
+Generated wrappers and bridges adapt calls between Lua and C#. In an IL2CPP player they are much faster than reflection (five to eleven times in [five kinds of call](Configure_EN.md)) and are recommended for frequently used APIs. Reflection reduces wrapper code size and can suit less performance-sensitive APIs, provided required metadata and AOT code are preserved. The xLua source generator writes them for the configured types while the scripts compile ([Configuration](Configure_EN.md#the-source-generator)).
 
 ## What if generated code breaks after an API changes?
 
