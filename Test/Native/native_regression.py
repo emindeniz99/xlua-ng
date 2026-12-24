@@ -929,6 +929,8 @@ return setters, A, indexfuncs
     assert lib.lua_pcall(state, 3, 0, 0) == LUA_ERRRUN
     assert lib.lua_tolstring(state, -1, None) == b"cannot set nope, no such field"
     lib.lua_settop(state, -2)
+    C.memset(push_userdata(state, 2), 0xFE, 2)  # -2, but too small for a pool index
+    lib.lua_setglobal(state, b"small")
     run(state, """
 local function raises(text, f, ...)
     local ok, err = pcall(f, ...)
@@ -973,8 +975,9 @@ raises("no static field nope", cn_empty, cls, "nope", 1)
 
 raises("after Lua collected it", oi, collected, "m")
 raises("after Lua collected it", on, collected, "s", 1)
-assert(oi(alive, "m") == "method")
-collected, alive = nil
+assert(oi(alive, "m") == "method" and oi(small, "m") == "method")
+assert(select("#", oi_none()) == 0)
+collected, alive, small = nil
 oi, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, cn_empty, calls, types, static_s = nil
 """)
 
@@ -4544,7 +4547,7 @@ def check_core_limits(state):
     done = threading.Event()
 
     def watchdog():
-        # No sleep: the owner thread also meets the lock taken (the spin loop).
+        # No sleep: the owner thread also meets the lock taken (LOCK_CONTENTION).
         while not done.is_set():
             lib.xlua_core_watch(L)
 
@@ -4553,6 +4556,7 @@ def check_core_limits(state):
     try:
         stopped("while true do end", XLUA_LIMIT_TIME, time_ns=20 * 10 ** 6)
         stopped("coroutine.wrap(function() while true do end end)()", XLUA_LIMIT_TIME, time_ns=20 * 10 ** 6)
+        stopped(core_regression.LOCK_CONTENTION.decode(), XLUA_LIMIT_TIME, time_ns=200 * 10 ** 6)
         stopped("local s = ('a'):rep(1e5) s:find('.-.-.-.-b')", XLUA_LIMIT_TIME, time_ns=50 * 10 ** 6)
         for _ in range(200):  # back-to-back short calls under a tiny limit are never hit by a stale deadline
             status, message, stats = call("return 1", time_ns=50 * 10 ** 6)
