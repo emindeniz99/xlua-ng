@@ -2690,6 +2690,52 @@
    "fallback": []
   },
   {
+   "type": "Coverage.BoxedPoint",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "X",
+    "Y"
+   ],
+   "setters": [
+    "X",
+    "Y"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "Coverage.DelegateCalls",
+   "kind": "class",
+   "constructors": [],
+   "methods": [
+    {
+     "name": "Make",
+     "static": true,
+     "overloads": [
+      "Coverage.DelegateCalls::Make(System.String)"
+     ]
+    }
+   ],
+   "getters": [
+    "Sum static"
+   ],
+   "setters": [
+    "Sum static"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.ShapesCalls",
    "kind": "class",
    "constructors": [],
@@ -4564,6 +4610,13 @@
    "constructors": [],
    "methods": [
     {
+     "name": "AddTo",
+     "static": true,
+     "overloads": [
+      "NoReflection.Api::AddTo(System.Object)"
+     ]
+    },
+    {
      "name": "CallDelegate",
      "static": true,
      "overloads": [
@@ -4603,6 +4656,13 @@
      "static": true,
      "overloads": [
       "NoReflection.Api::KindValue(NoReflection.UnboundKind)"
+     ]
+    },
+    {
+     "name": "MakeCollection",
+     "static": true,
+     "overloads": [
+      "NoReflection.Api::MakeCollection(System.String)"
      ]
     },
     {

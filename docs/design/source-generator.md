@@ -1626,6 +1626,11 @@ How it follows section 2 rows 6 to 8 and the M0 API:
   type, `b.Caster<T>(Get)` and a setter-only `ArrayAccessor` per table type
   (binding API version 2 replaced them with one `Ops_` method per type,
   [XLua.dll's own bindings](#xluadlls-own-bindings-2026-10-28)).
+- **`[LuaCallCSharp]` delegates** (2026-12-24): `XLua.DelegateCalls.g.cs` has
+  the wrapper of each one's `Invoke`, registered with `b.DelegateCall`. The
+  `__call` of delegates (`StaticLuaCallbacks.DelegateCall`) uses it in place of
+  `MethodInfo.Invoke`. Not for `[CSharpCallLua]` alone: that is the other
+  direction, and a wrapper for each such type would cost size for nothing.
 - **Across assemblies:** a type configured in a referenced assembly that can
   configure xLua (xLua itself or one that references it: its
   `[assembly: GCOptimize]` attributes and `[GCOptimize]` on its public types) is

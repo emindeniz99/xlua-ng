@@ -3631,4 +3631,66 @@ namespace Coverage
     }
 
     public class ShapesCallsArgument { public override string ToString() { return "argument"; } }
+
+    // Delegates that Lua calls: those with [LuaCallCSharp] through generated
+    // code, the others by reflection. Both give Lua the same.
+    [LuaCallCSharp] public delegate double BoundMix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest);
+    [LuaCallCSharp] public delegate string BoundDefault(int a, int b = 5, string c = "c");
+    [LuaCallCSharp] public delegate void BoundNumber(int n);
+    [LuaCallCSharp] public delegate object BoundObject(object o, BoxedPoint p, DayOfWeek day, long? maybe);
+    public delegate double PlainMix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest);
+    public delegate string PlainDefault(int a, int b = 5, string c = "c");
+    public delegate void PlainNumber(int n);
+    public delegate object PlainObject(object o, BoxedPoint p, DayOfWeek day, long? maybe);
+
+    [LuaCallCSharp] public struct BoxedPoint { public int X, Y; }
+
+    [LuaCallCSharp]
+    public static class DelegateCalls
+    {
+        public static int Sum;
+
+        public static object Make(string name)
+        {
+            switch (name)
+            {
+                case "BoundMix": return new BoundMix(Mix);
+                case "PlainMix": return new PlainMix(Mix);
+                case "BoundDefault": return new BoundDefault(Default);
+                case "PlainDefault": return new PlainDefault(Default);
+                case "BoundNumber": return new BoundNumber(Number);
+                case "PlainNumber": return new PlainNumber(Number);
+                case "BoundTwice": return new BoundNumber(Number) + Number;
+                case "PlainTwice": return new PlainNumber(Number) + Number;
+                case "BoundObject": return new BoundObject(Object);
+                case "PlainObject": return new PlainObject(Object);
+                case "BoundThrows": return new BoundNumber(new Disposable().Use);
+                case "PlainThrows": return new PlainNumber(new Disposable().Use);
+                default: throw new ArgumentException(name);
+            }
+        }
+
+        // A target that is gone, as a destroyed Unity object raises.
+        sealed class Disposable
+        {
+            public void Use(int n) { throw new ObjectDisposedException("the target " + n); }
+        }
+
+        static double Mix(int a, string b, PackedPoint at, ref float f, out PackedPoint moved, params int[] rest)
+        {
+            moved = new PackedPoint(at.X + a, at.Y + rest.Length);
+            f *= 2;
+            foreach (int r in rest) a += r;
+            return a + (b == null ? 0 : b.Length) + f;
+        }
+
+        static string Default(int a, int b, string c) { return a + "," + b + "," + c; }
+
+        static void Number(int n) { Sum += n; }
+
+        static object Object(object o, BoxedPoint p, DayOfWeek day, long? maybe)
+        {
+            return o == null ? (object)p : o + "," + p.X + "," + day + "," + (maybe.HasValue ? maybe.Value.ToString() : "none");
+        }
+    }
 }

@@ -2458,6 +2458,35 @@ namespace Game
         Assert.True(WrapperFiles(run).All(s => s.Contains("MonoPInvokeCallback")), "plain wrappers for an XLua with XLUA_NO_GCM");
     }
 
+    // [LuaCallCSharp] delegates: Lua calls them through generated code (DelegateCalls).
+    public static void DelegatesThatLuaCalls()
+    {
+        const string source = Usings + @"
+[assembly: LuaCallCSharp(typeof(Action<int>), typeof(Func<string, Game.Vec>))]
+namespace Game
+{
+    [GCOptimize, LuaCallCSharp] public struct Vec { public float X, Y; }
+    [LuaCallCSharp, CSharpCallLua] public delegate bool Damage(Vec at, ref int amount, out float factor, string why = null, params int[] more);
+    [LuaCallCSharp] public unsafe delegate void Pointer(int* p);
+    [LuaCallCSharp] internal delegate void Hidden(int i);
+    [CSharpCallLua] public delegate void OnlyFromCSharp(int i);
+}";
+        foreach (var run in new[] { Harness.Generate("Game", source),
+            Harness.Generate(Harness.Compile("Game", new[] { source }, new[] { Harness.RuntimeGcm }, Harness.GcmParse)) })
+        {
+            Assert.Compiles(run);
+            string bindings = run.Source(Emitter.BindingsFile), calls = run.Source(Emitter.DelegateCallsFile);
+            Assert.Equal(3, Count(bindings, "b.DelegateCall("), "Damage, Action<int> and Func<string, Vec>");
+            foreach (var type in new[] { "global::Game.Damage", "global::System.Action<int>", "global::System.Func<string, global::Game.Vec>" })
+                Assert.True(bindings.Contains("b.DelegateCall(typeof(" + type + "), DelegateCalls._m_Call"), type + ":\n" + bindings);
+            Assert.Equal(3, Count(calls, "MonoPInvokeCallback"), "a callback each, in GCM mode too");
+            Assert.True(calls.Contains("Structs.Push_Game_Vec_"), "a [GCOptimize] result is not boxed");
+            Assert.True(run.Result.Diagnostics.Any(d => d.Id == "XLSG004" && d.GetMessage().Contains("Game.Pointer': Lua calls it by reflection")), "Pointer is reported");
+        }
+        Assert.True(!Harness.Generate("Game", Usings + "[CSharpCallLua] public delegate void D(int i);").Result.GeneratedSources
+            .Any(s => s.HintName == Emitter.DelegateCallsFile), "no file without such a delegate");
+    }
+
     // XLSG014 (owner decision 2026-10-28): in strict minimal (XLUA_NO_REFLECTION,
     // or XLUA_PRESET_MINIMAL without XLUA_REFLECTION) a [GCOptimize] struct
     // without [LuaCallCSharp] has a pusher but no wrapper, so Lua reading its

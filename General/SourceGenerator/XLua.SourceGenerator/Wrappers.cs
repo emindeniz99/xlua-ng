@@ -75,6 +75,7 @@ namespace XLua.SourceGenerator
         public string DelegatePragmas = "";    // #pragma lines the Bridges file needs
         public string Pragmas = "";            // the #pragma line for [Experimental] types and members in the files that are not one type's
         public string DelegateRegistration = "";   // b.Delegate(...) statements
+        public string DelegateCalls = "";      // the members of the DelegateCalls class (Bridges.cs)
         public string DelegateManifest = "[]";     // JSON: the bridges by SignatureKey with their delegate types
         public string InterfaceManifest = "[]";    // JSON: the interface bridges with the members they implement
         public string StructsSource = "";      // the members of the Structs class (Structs.cs)
@@ -98,7 +99,7 @@ namespace XLua.SourceGenerator
                 && ExtensionRegistration == o.ExtensionRegistration && ExtensionManifest == o.ExtensionManifest
                 && BoundElsewhere == o.BoundElsewhere && NotWrapped == o.NotWrapped && DelegateBridges == o.DelegateBridges
                 && DelegatePragmas == o.DelegatePragmas && Pragmas == o.Pragmas && DelegateRegistration == o.DelegateRegistration
-                && DelegateManifest == o.DelegateManifest && InterfaceManifest == o.InterfaceManifest
+                && DelegateCalls == o.DelegateCalls && DelegateManifest == o.DelegateManifest && InterfaceManifest == o.InterfaceManifest
                 && StructsSource == o.StructsSource && PackSource == o.PackSource && StructRegistration == o.StructRegistration
                 && StructManifest == o.StructManifest && PackManifest == o.PackManifest && NotPackable == o.NotPackable
                 && UnboundStructs == o.UnboundStructs && ExposedStructs == o.ExposedStructs
@@ -168,6 +169,7 @@ namespace XLua.SourceGenerator
             // legacy generator's list order does).
             var typed = TypedConfiguration(compilation);
             var luaCallCSharp = new List<INamedTypeSymbol>();
+            var delegateCalls = new List<INamedTypeSymbol>();
             var notWrapped = new List<string>();
             var seen = new HashSet<string>();
             foreach (var e in entries.Where(x => x.Kind == ConfigKind.LuaCallCSharp && x.Problem == TypeProblem.None && x.LuaName != null)
@@ -186,8 +188,12 @@ namespace XLua.SourceGenerator
                     continue;
                 }
                 // Generator.cs GetGenConfig: public, not obsolete, not a delegate, no compiler-generated name.
-                if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly) || named.TypeKind == TypeKind.Delegate
-                    || named.MetadataName.Contains("<")) continue;
+                if (!Names.IsPublic(named) || Names.IsObsolete(named, ctx.ObsoleteErrorsOnly) || named.MetadataName.Contains("<")) continue;
+                if (named.TypeKind == TypeKind.Delegate)
+                {
+                    delegateCalls.Add(named);
+                    continue;
+                }
                 if (MemberContext.IsUnsupported(named))
                 {
                     notWrapped.Add(e.LuaName + "|a ref struct, which cannot cross the bridge; Lua does not see its members");
@@ -254,6 +260,7 @@ namespace XLua.SourceGenerator
             ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx, elsewhere);
             var callLuaUses = new List<string>();
             CallLuaBridges(set2, compilation, entries, typed, ctx, notWrapped, callLuaUses, ct);
+            DelegateCalls(set2, delegateCalls, ctx, notWrapped);
             // XLSG014: before the struct set is trimmed to what the wrappers
             // use (a Nullable<T> or an array element is pushed boxed).
             var unbound = strictMinimal ? UnboundStructs(structs, ctx, elsewhere, callLuaUses) : new List<string>();
@@ -262,7 +269,7 @@ namespace XLua.SourceGenerator
             set2.NotWrapped = string.Join("\n", notWrapped.OrderBy(x => x, StringComparer.Ordinal));
             var trimmed = structs.Copy();
             TrimStructs(trimmed, string.Concat(set2.Types.Select(t => t.Source)) + string.Concat(set2.Interfaces.Select(t => t.Source))
-                + set2.DelegateBridges, compilation);
+                + set2.DelegateBridges + set2.DelegateCalls, compilation);
             structs = trimmed;
             foreach (var s in structs.Values.Concat(structs.Tables).Concat(structs.Packed))
             {
@@ -2171,7 +2178,7 @@ namespace XLua.SourceGenerator
             w.Close();
         }
 
-        static void Method(Writer w, ClassInfo info, MethodGroup group, MemberContext ctx)
+        static void Method(Writer w, ClassInfo info, MethodGroup group, MemberContext ctx, string visibility = "static")
         {
             var c = ctx.Compilation;
             var type = info.Type;
@@ -2186,7 +2193,7 @@ namespace XLua.SourceGenerator
                 k.Body = () => MethodBody(w, type, group, overload, offset, c);
                 candidates.Add(k);
             }
-            Function(w, "_m_" + group.Key);
+            Function(w, "_m_" + group.Key, visibility);
             Try(w);
             if (group.IsStatic && (group.Overloads.Any(o => CallNeedsTranslator(o.Method, c)) || (many && ScoresNeedTranslator(candidates, c)))) FindTranslatorLine(w);
             var first = group.Overloads[0];
