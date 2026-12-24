@@ -565,6 +565,11 @@ namespace Upstream
                 var functions = (System.Collections.IList)Field(Field(env, "translator"), "fix_cs_functions");
                 int before = functions.Count;
                 env.DoString("xlua.private_accessible(CS.Upstream.PrivateOverloads)");
+                // A wrapper finds its overloads when a script first calls it.
+                env.DoString(@"local T = CS.Upstream.PrivateOverloads
+                    local o = T()
+                    assert(o:Pick(1.5) == 'double' and o:Pick(true) == 'bool' and o:Pick(o) == 'object')
+                    assert(o:Single('a') == 's:a' and T.Single(1, 2) == 'ij')");
                 var wraps = new System.Collections.Generic.List<string>();
                 for (int i = before; i < functions.Count; i++)
                 {

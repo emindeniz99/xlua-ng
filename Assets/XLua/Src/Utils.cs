@@ -788,10 +788,7 @@ namespace XLua
 				// What _GenMethodWrap is given for a method entry.
 				internal Type wrapType;
 				internal string wrapName;
-				internal MemberInfo[] members;
-				// Null when preparing the overloads threw: the env then calls
-				// _GenMethodWrap, which throws as it did before.
-				internal OverloadSignature[] overloads;
+				internal LateOverloads overloads;
 			}
 
 			internal Entry[] entries;
@@ -857,17 +854,8 @@ namespace XLua
 
 			static Entry methodEntry(Kind kind, string name, bool isStatic, Type wrapType, string wrapName, MemberInfo[] members)
 			{
-				OverloadSignature[] overloads;
-				try
-				{
-					overloads = OverloadSignature.Prepare(wrapType, members);
-				}
-				catch (Exception)
-				{
-					overloads = null;
-				}
 				return new Entry { kind = kind, name = name, isStatic = isStatic, wrapType = wrapType, wrapName = wrapName,
-					members = members, overloads = overloads };
+					overloads = new LateOverloads(wrapType, members) };
 			}
 
 			static ReflectionMembers make(Type type, BindingFlags access, IEnumerable<MethodInfo> extend_methods)
@@ -1104,7 +1092,7 @@ namespace XLua
 					// No overload Lua can call (generic methods without a class constraint):
 					// not a member, so that one of the base class is found, as in generated
 					// and emitted code.
-					if (entry.overloads == null || entry.overloads.Length > 0) entries.Add(entry);
+					if (OverloadSignature.Any(group)) entries.Add(entry);
 				}
 
 				return new ReflectionMembers { entries = entries.ToArray(), itemGetters = itemGetters.ToArray(), itemSetters = itemSetters.ToArray(),
@@ -1118,8 +1106,7 @@ namespace XLua
 			// with one overload, and its errors and those of methods read as there.
 			bool binaryOperator = entry.kind == ReflectionMembers.Kind.Operator
 				&& entry.wrapName != "op_UnaryNegation" && entry.wrapName != "op_OnesComplement";
-			var wrap = entry.overloads != null ? translator.methodWrapsCache.GenMethodWrap(entry.wrapName, entry.overloads, binaryOperator)
-				: translator.methodWrapsCache._GenMethodWrap(entry.wrapType, entry.wrapName, entry.members, binaryOperator);
+			var wrap = new MethodWrap(entry.wrapName, translator.methodWrapsCache, entry.overloads, binaryOperator);
 			if (binaryOperator)
 			{
 				wrap.operatorType = entry.wrapType;
