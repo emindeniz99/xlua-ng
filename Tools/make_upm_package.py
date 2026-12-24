@@ -551,7 +551,20 @@ def main():
     root = a.output.resolve()
     if root.exists() and any(root.iterdir()):
         p.error("--output must be empty")
+    existed = root.exists()
     root.mkdir(parents=True, exist_ok=True)
+    try:
+        assemble(a, root, plugin_files)
+    except BaseException:
+        # The folder was empty, so all of it is this run's; the next run needs it empty again.
+        for path in root.iterdir():
+            shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+        if not existed:
+            root.rmdir()
+        raise
+
+
+def assemble(a, root, plugin_files):
     pkg = Package(root)
 
     src = ASSETS / "XLua/Src"
