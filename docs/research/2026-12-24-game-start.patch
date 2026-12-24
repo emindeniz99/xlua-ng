@@ -1,0 +1,167 @@
+diff --git a/Assets/XLua/Src/Binding.cs b/Assets/XLua/Src/Binding.cs
+index 1d5879b2..640f9e1a 100644
+--- a/Assets/XLua/Src/Binding.cs
++++ b/Assets/XLua/Src/Binding.cs
+@@ -1484,7 +1484,7 @@ namespace XLua.Binding
+                 {
+                     foreach (var method in bridgeClass.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                     {
+-                        if (method.IsGenericMethodDefinition || !method.Name.StartsWith("__Gen_Delegate_Imp")) continue;
++                        if (method.IsGenericMethodDefinition || !method.Name.StartsWith("__Gen_Delegate_Imp", StringComparison.Ordinal)) continue;
+                         var parameters = method.GetParameters();
+                         if (parameters.Length > 0 && parameters[0].ParameterType == typeof(DelegateBridge))
+                         {
+diff --git a/Assets/XLua/Src/MethodWarpsCache.cs b/Assets/XLua/Src/MethodWarpsCache.cs
+index 1d431aba..d7b5dc58 100644
+--- a/Assets/XLua/Src/MethodWarpsCache.cs
++++ b/Assets/XLua/Src/MethodWarpsCache.cs
+@@ -188,6 +188,19 @@ namespace XLua
+         // 2021.3.45f2 to 6000.6 kept even for a method no C# code calls; where
+         // a player has no code for an instance, Invoke throws a catchable
+         // ExecutionEngineException (docs/research/il2cpp-suite.md).
++        static readonly OverloadSignature[] some = new OverloadSignature[1], none = new OverloadSignature[0];
++        internal static OverloadSignature[] Any(MemberInfo[] members)
++        {
++            foreach (var member in members)
++            {
++                var mb = member as MethodBase;
++                if (mb == null) continue;
++                if (mb.IsGenericMethodDefinition && (Utils.HasUnsupportedType(mb) || !MethodWrapsCache.tryMakeGenericMethod(ref mb))) continue;
++                return some;
++            }
++            return none;
++        }
++
+         internal static OverloadSignature[] Prepare(Type type, IEnumerable<MemberInfo> methodBases)
+         {
+             List<OverloadSignature> overloads = new List<OverloadSignature>();
+diff --git a/Assets/XLua/Src/ObjectTranslator.cs b/Assets/XLua/Src/ObjectTranslator.cs
+index 0b90a4ed..cba3bd4c 100644
+--- a/Assets/XLua/Src/ObjectTranslator.cs
++++ b/Assets/XLua/Src/ObjectTranslator.cs
+@@ -294,7 +294,7 @@ namespace XLua
+         {
+             foreach(var assemblie in assemblies_usorted)
+             {
+-                if (assemblie.FullName.StartsWith(name) && !assemblies.Contains(assemblie))
++                if (assemblie.FullName.StartsWith(name, StringComparison.Ordinal) && !assemblies.Contains(assemblie))
+                 {
+                     assemblies.Add(assemblie);
+                     break;
+@@ -773,7 +773,7 @@ namespace XLua
+                     : bridge.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+                 for (int i = 0; i < methods.Length; i++)
+                 {
+-                    if (methods[i].IsGenericMethodDefinition || !(methods[i].Name.StartsWith("__Gen_Delegate_Imp") || methods[i].Name == "Action"))
++                    if (methods[i].IsGenericMethodDefinition || !(methods[i].Name.StartsWith("__Gen_Delegate_Imp", StringComparison.Ordinal) || methods[i].Name == "Action"))
+                     {
+                         continue;
+                     }
+diff --git a/Assets/XLua/Src/Utils.cs b/Assets/XLua/Src/Utils.cs
+index bdad3378..ad855ffa 100644
+--- a/Assets/XLua/Src/Utils.cs
++++ b/Assets/XLua/Src/Utils.cs
+@@ -860,7 +860,7 @@ namespace XLua
+ 				OverloadSignature[] overloads;
+ 				try
+ 				{
+-					overloads = OverloadSignature.Prepare(wrapType, members);
++					overloads = kind == Kind.Operator ? OverloadSignature.Prepare(wrapType, members) : OverloadSignature.Any(members);
+ 				}
+ 				catch (Exception)
+ 				{
+@@ -884,7 +884,7 @@ namespace XLua
+ 					FieldInfo field = fields[i];
+ 					string fieldName = field.Name;
+ 					// skip hotfix inject field
+-					if (field.IsStatic && (field.Name.StartsWith("__Hotfix") || field.Name.StartsWith("_c__Hotfix")) && typeof(Delegate).IsAssignableFrom(field.FieldType))
++					if (field.IsStatic && (field.Name.StartsWith("__Hotfix", StringComparison.Ordinal) || field.Name.StartsWith("_c__Hotfix", StringComparison.Ordinal)) && typeof(Delegate).IsAssignableFrom(field.FieldType))
+ 					{
+ 						continue;
+ 					}
+@@ -1010,12 +1010,12 @@ namespace XLua
+ 						}
+ 					}
+ 
+-					if ((method_name.StartsWith("add_") || method_name.StartsWith("remove_")) && method.IsSpecialName)
++					if ((method_name.StartsWith("add_", StringComparison.Ordinal) || method_name.StartsWith("remove_", StringComparison.Ordinal)) && method.IsSpecialName)
+ 					{
+ 						continue;
+ 					}
+ 
+-					if (method_name.StartsWith("op_") && method.IsSpecialName) // Operators
++					if (method_name.StartsWith("op_", StringComparison.Ordinal) && method.IsSpecialName) // Operators
+ 					{
+ 						if (InternalGlobals.supportOp.ContainsKey(method_name))
+ 						{
+@@ -1024,12 +1024,12 @@ namespace XLua
+ 						}
+ 						continue;
+ 					}
+-					else if (method_name.StartsWith("get_") && method.IsSpecialName && method.GetParameters().Length != 1) // getter of property
++					else if (method_name.StartsWith("get_", StringComparison.Ordinal) && method.IsSpecialName && method.GetParameters().Length != 1) // getter of property
+ 					{
+ 						string prop_name = method.Name.Substring(4);
+ 						entries.Add(methodEntry(Kind.Getter, prop_name, method.IsStatic, method.DeclaringType, prop_name, new MemberInfo[] { method }));
+ 					}
+-					else if (method_name.StartsWith("set_") && method.IsSpecialName && method.GetParameters().Length != 2) // setter of property
++					else if (method_name.StartsWith("set_", StringComparison.Ordinal) && method.IsSpecialName && method.GetParameters().Length != 2) // setter of property
+ 					{
+ 						string prop_name = method.Name.Substring(4);
+ 						entries.Add(methodEntry(Kind.Setter, prop_name, method.IsStatic, method.DeclaringType, prop_name, new MemberInfo[] { method }));
+@@ -1093,7 +1093,7 @@ namespace XLua
+ 					MethodKey method_key = pending_order[i];
+ 					MemberInfo[] group = pending_methods[method_key].ToArray();
+ 					Entry entry;
+-					if (method_key.Name.StartsWith("op_")) // Operators
++					if (method_key.Name.StartsWith("op_", StringComparison.Ordinal)) // Operators
+ 					{
+ 						entry = methodEntry(Kind.Operator, InternalGlobals.supportOp[method_key.Name], false, type, method_key.Name, group);
+ 					}
+@@ -1112,6 +1112,22 @@ namespace XLua
+ 			}
+ 		}
+ 
++		class LateWrap
++		{
++			internal ObjectTranslator translator;
++			internal ReflectionMembers.Entry entry;
++			MethodWrap wrap;
++			internal int Call(RealStatePtr L)
++			{
++				if (wrap == null)
++				{
++					entry.overloads = OverloadSignature.Prepare(entry.wrapType, entry.members);
++					wrap = methodWrapOf(translator, ref entry);
++				}
++				return wrap.Call(L);
++			}
++		}
++
+ 		static MethodWrap methodWrapOf(ObjectTranslator translator, ref ReflectionMembers.Entry entry)
+ 		{
+ 			// A binary operator checks its operands as generated code does, also
+@@ -1172,12 +1188,12 @@ namespace XLua
+ 						break;
+ 					case ReflectionMembers.Kind.Getter:
+ 						LuaAPI.xlua_pushasciistring(L, entries[i].name);
+-						translator.PushFixCSFunction(L, methodWrapOf(translator, ref entries[i]).Call);
++						translator.PushFixCSFunction(L, new LateWrap { translator = translator, entry = entries[i] }.Call);
+ 						LuaAPI.lua_rawset(L, entries[i].isStatic ? cls_getter : obj_getter);
+ 						break;
+ 					case ReflectionMembers.Kind.Setter:
+ 						LuaAPI.xlua_pushasciistring(L, entries[i].name);
+-						translator.PushFixCSFunction(L, methodWrapOf(translator, ref entries[i]).Call);
++						translator.PushFixCSFunction(L, new LateWrap { translator = translator, entry = entries[i] }.Call);
+ 						LuaAPI.lua_rawset(L, entries[i].isStatic ? cls_setter : obj_setter);
+ 						break;
+ 					case ReflectionMembers.Kind.Operator:
+@@ -1187,7 +1203,7 @@ namespace XLua
+ 						break;
+ 					default:
+ 						LuaAPI.xlua_pushasciistring(L, entries[i].name);
+-						translator.PushFixCSFunction(L, new LuaCSFunction(methodWrapOf(translator, ref entries[i]).Call));
++						translator.PushFixCSFunction(L, new LateWrap { translator = translator, entry = entries[i] }.Call);
+ 						LuaAPI.lua_rawset(L, entries[i].isStatic ? cls_field : obj_field);
+ 						break;
+ 				}

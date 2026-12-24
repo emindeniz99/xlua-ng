@@ -1318,6 +1318,16 @@ The tests do not run in the Linux container: its Mono declares
 `ReadOnlySpan<T>`'s `ref readonly` members without the `modreq` that the
 macOS build has, which Roslyn refuses.
 
+## Bytecode with 32 and 64 bits
+
+```sh
+python3 Test/Native/bytecode_sizes.py --output DIR Test/UnitTest/StreamingAssets/*.lua
+```
+
+It builds the vendored Lua 5.5.1 with `-m32` and `-m64` (`gcc-multilib` on Ubuntu), compiles the files with both, compares
+the bytes and loads each one's bytecode with the other: the guide on [bytecode](../Assets/XLua/Doc/Bytecode.md) promises that
+one file serves both. 2026-12-24, Linux x64: 13 files, the same bytes.
+
 ## Code samples in the guides
 
 `Test/Native/doc_samples.py` compiles every C# and Lua block of the README, the
@@ -1336,6 +1346,11 @@ It needs the .NET SDK and no Mono. xLua is compiled as in a Unity player (no
 source generator, as a project's `Assembly-CSharp`. So the run also covers the
 code that `XLUA_GENERAL` leaves out, on CoreCLR. A shell block's scripts must exist and must know the
 options the block gives them.
+
+The samples of the package (`Assets/XLua/Examples` and `Tutorial`) are played too, on the stubs, by
+`DocSamples/PackageSamples.cs`: the objects of their scene, `Start`, some frames of `Update`, and what they
+must print. Not the hotfix samples (08, 14), which need an injected assembly. Everything runs with
+`XLUA_STRICT_ARGUMENTS`, as the quick start sets it, so a wrong or missing argument in a sample fails the run.
 
 A fragment, a block that runs and a Lua block that only compiles each have an
 entry in the script's tables; a new block without one, or an entry without its
@@ -2866,12 +2881,16 @@ folders. `--stripping` takes the four levels of the Player Settings:
 python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.0.85f1 \
     --plugin build/libxlua.so --output O --stripping High
 python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityMatrix/Il2cppLinux/Stripped.cs
+python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --define XLUA_PRESET_MINIMAL   # with a minimal plugin
 ```
 
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
 nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
 The program contains Unity's libil2cpp, so keep it on your machine.
+
+[Test/GameStart](GameStart/README.md) uses the same script to measure what a game pays when
+it starts: the first `LuaEnv`, the first types, the first Lua. It is a measurement, not a test.
 
 ## Unity editor tests
 

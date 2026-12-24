@@ -322,6 +322,7 @@ class PhoneTests(unittest.TestCase):
                          "XLua/Src/Analyzers/XLua.SourceGenerator.dll", "XLua/Core/LuaScript.cs"]:
                 self.assertTrue((assets / name).is_file(), name)
             self.assertIn("XLUA_SMOKE_PHONE", (assets / "csc.rsp").read_text())
+            self.assertIn("-define:XLUA_STRICT_ARGUMENTS\n", (assets / "csc.rsp").read_text())
             self.assertFalse((assets / "XluaSmoke.cs").exists())
             self.assertFalse(json.loads((self.work / p / "phone.json").read_text())["luascript"])
             self.assertIn("com.unity.modules.imgui", (self.work / p / "Packages/manifest.json").read_text())

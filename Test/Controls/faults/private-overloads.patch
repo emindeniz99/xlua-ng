@@ -1,0 +1,16 @@
+Fault: xlua.private_accessible lists a method once per private method of its name, so a single one is checked and refuses a number for a string
+Test: managed CMyTestCaseLuaCallCSUpstream.CasePrivateSingleOverloadUnchecked
+Test: managed CMyTestCaseLuaCallCSUpstream.CasePrivateOverloadsListedOnce
+
+diff --git a/Assets/XLua/Src/Utils.cs b/Assets/XLua/Src/Utils.cs
+--- a/Assets/XLua/Src/Utils.cs
++++ b/Assets/XLua/Src/Utils.cs
+@@ -951,7 +951,7 @@
+ 					{
+ 						if (nonPublicNames.Contains(all[i].Name))
+ 						{
+-							joined.Add(all[i]);
++							foreach (var method in methods) if (method.Name == all[i].Name) joined.Add(all[i]);
+ 						}
+ 					}
+ 					methods = joined.ToArray();

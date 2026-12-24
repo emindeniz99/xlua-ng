@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/emindeniz99/xlua-ng/security/advisories/new
+    about: Report it privately, please.
+  - name: A problem of Tencent's xLua
+    url: https://github.com/Tencent/xLua/issues
+    about: This is a fork. Report here only what happens with xLua-NG.

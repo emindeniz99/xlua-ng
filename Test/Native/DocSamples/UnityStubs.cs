@@ -17,6 +17,8 @@ namespace UnityEngine
         public override int GetHashCode() { return base.GetHashCode(); }
         public override string ToString() { return name + " (" + GetType() + ")"; }
         public static void Destroy(Object obj) { }
+        public static void DontDestroyOnLoad(Object target) { }
+        public static Object Instantiate(Object original) { return ((Prefab)original).make(); }
     }
 
     public class Component : Object
@@ -30,7 +32,19 @@ namespace UnityEngine
 
     public class Transform : Component
     {
+        readonly List<Transform> children = new List<Transform>();
         public Vector3 position { get; set; }
+        public Vector3 localPosition { get; set; }
+        public Vector3 eulerAngles { get; private set; }
+        public void Rotate(Vector3 eulers) { eulerAngles += eulers; }
+        public void SetParent(Transform p) { p.children.Add(this); }
+        public Transform Find(string n) { return children.Find(c => c.gameObject.name == n); }
+    }
+
+    // What Resources.Load gives for a prefab here: the host says how to make it (Resources.prefabs).
+    public class Prefab : Object
+    {
+        public Func<GameObject> make;
     }
 
     public class Behaviour : Component
@@ -45,18 +59,51 @@ namespace UnityEngine
     {
     }
 
+    // Runs to its first yield at once, as in Unity, and on with MonoBehaviour.Advance, which only a host here calls.
     public class Coroutine
     {
+        internal IEnumerator routine;
+        internal float until;
+        internal bool done;
+
+        internal void Step()
+        {
+            var inner = routine.Current as Coroutine;
+            if (done || Time.time < until || inner != null && !inner.done) return;
+            done = !routine.MoveNext();
+            var wait = done ? null : routine.Current as WaitForSeconds;
+            if (wait != null) until = Time.time + wait.seconds;
+        }
     }
 
     public class WaitForSeconds
     {
-        public WaitForSeconds(float seconds) { }
+        internal readonly float seconds;
+        public WaitForSeconds(float seconds) { this.seconds = seconds; }
     }
 
     public class MonoBehaviour : Behaviour
     {
-        public Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
+        static readonly List<Coroutine> running = new List<Coroutine>();
+
+        public Coroutine StartCoroutine(IEnumerator routine)
+        {
+            var coroutine = new Coroutine { routine = routine };
+            running.Add(coroutine);
+            coroutine.Step();
+            return coroutine;
+        }
+
+        public void StopCoroutine(Coroutine routine) { routine.done = true; }
+
+        public static void Advance()
+        {
+            Time.time += Time.deltaTime;
+            foreach (var coroutine in running.ToArray()) coroutine.Step();
+            running.RemoveAll(c => c.done);
+        }
+
+        public static void StopAll() { running.Clear(); }
     }
 
     public sealed class GameObject : Object
@@ -84,6 +131,8 @@ namespace UnityEngine
             return component;
         }
 
+        public bool activeSelf { get; private set; }
+        public void SetActive(bool value) { activeSelf = value; }
         public T AddComponent<T>() where T : Component { return (T)AddComponent(typeof(T)); }
         public T GetComponent<T>() { return (T)(object)GetComponent(typeof(T)); }
         public Component GetComponent(Type type) { return components.Find(c => type.IsInstanceOfType(c)); }
@@ -97,8 +146,12 @@ namespace UnityEngine
 
     public class TextAsset : Object
     {
-        public byte[] bytes { get { return new byte[0]; } }
-        public string text { get { return ""; } }
+        readonly byte[] content;
+        public TextAsset() : this(new byte[0]) { }
+        internal TextAsset(byte[] content) { this.content = content; }
+        public TextAsset(string text) : this(System.Text.Encoding.UTF8.GetBytes(text)) { }
+        public byte[] bytes { get { return content; } }
+        public string text { get { return System.Text.Encoding.UTF8.GetString(content); } }
     }
 
     public class AssetBundle : Object
@@ -108,15 +161,29 @@ namespace UnityEngine
 
     public static class Resources
     {
-        public static Object Load(string path) { return null; }
+        public static readonly Dictionary<string, Prefab> prefabs = new Dictionary<string, Prefab>();
+
+        // Text assets from the folder Resources next to the program.
+        public static Object Load(string path)
+        {
+            if (prefabs.ContainsKey(path)) return prefabs[path];
+            foreach (string extension in new[] { ".txt", ".bytes" })
+            {
+                string file = Application.dataPath + "/Resources/" + path + extension;
+                if (System.IO.File.Exists(file)) return new TextAsset(System.IO.File.ReadAllBytes(file)) { name = System.IO.Path.GetFileName(path) };
+            }
+            return null;
+        }
+
         public static void UnloadAsset(Object asset) { }
-        public static T Load<T>(string path) where T : Object { return null; }
+        public static T Load<T>(string path) where T : Object { return Load(path) as T; }
     }
 
     public static class Debug
     {
         public static bool isDebugBuild { get { return true; } }
         public static void Log(object message) { Console.WriteLine(message ?? "Null"); }
+        public static void Log(object message, Object context) { Log(message); }
         public static void LogWarning(object message) { Console.WriteLine("warning: " + message); }
         public static void LogError(object message) { Console.WriteLine("error: " + message); }
         public static void LogException(Exception exception) { Console.WriteLine("exception: " + exception); }
@@ -125,7 +192,7 @@ namespace UnityEngine
     public static class Time
     {
         public static float deltaTime { get { return 0.02f; } }
-        public static float time { get { return 0f; } }
+        public static float time { get; internal set; }
         public static float timeScale { get; set; }
     }
 
@@ -159,6 +226,10 @@ namespace UnityEngine
         public float x, y, z;
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public static Vector3 one { get { return new Vector3(1, 1, 1); } }
+        public static Vector3 up { get { return new Vector3(0, 1, 0); } }
+        public void Set(float newX, float newY, float newZ) { x = newX; y = newY; z = newZ; }
+        public static Vector3 Normalize(Vector3 value) { return value * (1 / Distance(value, new Vector3())); }
+        public static Vector3 operator *(Vector3 a, float d) { return new Vector3(a.x * d, a.y * d, a.z * d); }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
         public static Vector3 operator -(Vector3 a, Vector3 b) { return new Vector3(a.x - b.x, a.y - b.y, a.z - b.z); }
         public static float Distance(Vector3 a, Vector3 b)
@@ -219,7 +290,13 @@ namespace UnityEngine
     public class Light : Behaviour
     {
         public float shadowAngle { get; set; }
+        public Color color { get; set; }
     }
+}
+
+namespace UnityEngine.Events
+{
+    public delegate void UnityAction();
 }
 
 namespace UnityEngine.Scripting
@@ -258,14 +335,24 @@ namespace UnityEngine.UI
     {
         public class ButtonClickedEvent
         {
-            Action listeners;
-            public void AddListener(Action call) { listeners += call; }
+            Events.UnityAction listeners;
+            public void AddListener(Events.UnityAction call) { listeners += call; }
             public void RemoveAllListeners() { listeners = null; }
             public void Invoke() { if (listeners != null) listeners(); }
         }
 
         readonly ButtonClickedEvent clicked = new ButtonClickedEvent();
         public ButtonClickedEvent onClick { get { return clicked; } }
+    }
+
+    public class Text : Behaviour
+    {
+        public string text { get; set; }
+    }
+
+    public class InputField : Behaviour
+    {
+        public string text { get; set; }
     }
 }
 

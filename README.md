@@ -58,7 +58,18 @@ python3 xlua-ng/Tools/make_upm_package.py --output MyGame/Packages/com.xlua-ng.x
     --plugins xlua-libraries --source-gen xlua-sourcegen
 ```
 
-This takes the native libraries of the last green CI run and the C# of the same commit, which must match. GitHub keeps
+Then once, for a new project (coming from Tencent/xLua, [leave it out](#migrating-from-tencentxlua) for now):
+
+```sh
+echo "-define:XLUA_STRICT_ARGUMENTS" >> MyGame/Assets/csc.rsp
+```
+
+With it a wrong or forgotten argument is an error: `p:Hit('x')` for a C# `Hit(int damage)` raises
+`bad argument #1 to 'Hit' (number expected, got string)`, where it would otherwise call `Hit(0)` without a word
+([details](Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments)). Unity reads `Assets/csc.rsp` for the Editor and every
+platform; the Player Settings would need the define once per platform. Commit the file with your game.
+
+The first block takes the native libraries of the last green CI run and the C# of the same commit, which must match. GitHub keeps
 the libraries for 90 days; "no artifact" means that they are gone, and you
 [build them yourself](#build-the-native-library-yourself).
 
@@ -132,12 +143,6 @@ Press Play. The Console shows `LUA: gold: 5` and `bonus: 30`.
   slower in a player, and the player can lose members that only Lua uses.
 - **"This type must add to CSharpCallLua"** in a player: the delegate or interface lacks `[CSharpCallLua]`.
 - **Code in an assembly definition of its own** lists `XLua` and `XLua.Core` in its references.
-
-In a new project, also add the scripting define `XLUA_STRICT_ARGUMENTS`
-(Project Settings > Player), at least for the Editor and development builds: a
-forgotten or wrong argument, such as `player:Hit()`, then raises an error
-instead of passing 0
-([details](Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments)).
 
 Each `LuaEnv` owns a Lua state. Keep one for the game's lifetime rather than
 creating one per call. A `LuaEnv` is not a sandbox: its scripts can reach C#
@@ -419,6 +424,10 @@ upstream and what to do once: install the source generator, convert the
 configuration lists, delete the output of Generate Code, and check the asmdef
 references. [UPSTREAM.md](UPSTREAM.md) tracks the upstream issues and their
 status here.
+
+Your scripts keep upstream's silent conversions: `p:Hit('x')` still passes 0. New
+projects get an error there from the quick start's `XLUA_STRICT_ARGUMENTS`; [switch it on when you are
+ready](docs/MIGRATING.md#switching-on-xlua_strict_arguments).
 
 ## Documentation
 

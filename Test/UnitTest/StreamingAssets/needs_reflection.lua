@@ -257,6 +257,7 @@ return {
     ["CMyTestCaseLuaCallCSUpstream.CaseInDefaultTypeLoads"] = true,
     ["CMyTestCaseLuaCallCSUpstream.CaseInDefaultValue"] = true,
     ["CMyTestCaseLuaCallCSUpstream.CaseLengthMetamethodError"] = true,
+    ["CMyTestCaseLuaCallCSUpstream.CaseNamesInTurkish"] = true,
     ["CMyTestCaseLuaCallCSUpstream.CaseNullableDefaultNull"] = true,
     ["CMyTestCaseLuaCallCSUpstream.CaseNullableDefaultTypeLoads"] = true,
     ["CMyTestCaseLuaCallCSUpstream.CaseNullableDefaultValue"] = true,

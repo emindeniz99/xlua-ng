@@ -1,5 +1,7 @@
 # Compatible Bytecode Format
 
+For the default Lua 5.5.1 you need none of this: see [Shipping Lua as bytecode](Bytecode.md).
+
 This page translates the historical upstream guide, with its build instructions scoped to the currently retained Lua 5.3.6 implementation.
 
 Some projects compile Lua source with `luac` before loading it. Standard Lua bytecode depends on the word size: a 32-bit Lua runtime can run bytecode compiled by a 32-bit `luac`, while a 64-bit runtime needs bytecode compiled by a 64-bit `luac`.

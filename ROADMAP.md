@@ -327,48 +327,63 @@ The P1 items from the [UPSTREAM.md](UPSTREAM.md) sweep are fixed. Left over:
 
 ## Before the first release
 
-The repository is public since 2026-10-19: the CI triggers are back (except
-those of `unity-matrix.yml`, "Unity CI" above), CodeQL
-uploads to code scanning, `main` and `v*` tags are protected by rulesets, and
-secret scanning, push protection and private vulnerability reporting are on
-(`.github/CI.md`). Left before a first release, which the owner decides:
+State of 2026-12-24, from `batch/2026-12-24-f` (d38bc5b0). Nothing is released or tagged. **What is missing is the owner's:** a
+phone run and one afternoon with the [release steps](docs/design/release.md#steps-the-owner-runs). The version (`0.1.0`, a
+prerelease), the package name (`com.xlua-ng.xlua`) and Unity 2021.3 are decided. Times are estimates for a person, not measured.
 
-- Decided (owner, 2026-12-23): version `0.1.0` as a prerelease, package name
-  `com.xlua-ng.xlua`, and Unity 2021.3 stays supported although the source
-  generator does not load there on Windows and Linux (release.md, "Owner's
-  decisions"). Left: `unity-matrix.yml`'s 2021.3 legs that use the generator.
-- Release: prepared on 2026-10-19, dry run passed on 2026-12-22 (run
-  51135058714, nothing published), steps and package checked again on
-  2026-12-23. `publish.yml` builds every
-  native plugin, the UPM package (`make_upm_package.py --release`: the source
-  generator, the Lua 5.5.1 plugins of every platform with the `minimal`,
-  `core` and simulator variants, samples, licences) and the hotfix tools,
-  checks them, and creates the release `v<VERSION>` only with the input
-  `release`, the `upm` branch for git URL installs only with `upm_branch`.
-  The steps, the inputs and what to check afterwards are in
-  [release.md](docs/design/release.md). The package from a local tarball
-  passed the editor suite on 2021.3.45f2 and 6000.3.21f1 and an IL2CPP
-  Android player on the emulator (`Test/README.md`, "UPM package layout").
-  Left: another dry run (pull requests #13 to #28 came after the first), its
-  package opened in Unity (release.md, step 5), then the owner's version bump
-  and release run. The release notes are the first section of
-  [CHANGELOG.md](CHANGELOG.md).
-- Open (owner): Unity 6.7 blocks tarballs without a signature by default
-  ([first-phone-build.md](docs/research/2026-12-24-first-phone-build.md)).
-  Either publish the `upm` branch with the first release (`upm_branch`), so
-  that users have a git URL, which is not in Unity's list of what it checks,
-  or sign the package, which needs a Unity organization. Until then the README
-  puts the package into `Packages` as a folder.
-- Left out of the first package, each written up in release.md: UWP (its
-  scripts need Visual Studio 2019), the hotfix tools inside the package (a
-  separate release file for now), `LuaScript` in the Editor from the package
-  (the default plugins lack `XLUA_LUASCRIPT`; core-luascript.md question 16),
-  and stripping the macOS plugins (7% smaller, needs re-signing).
-- Decided (owner, Q42, 2026-10-28): Windows LuaJIT stays out of the first
-  release. `publish.yml` builds the DLLs and leaves them out of
-  `luajit_<tag>.tgz`.
-- Unity CI: add the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD`
-  secrets (the matrix skips without them), and `RENOVATE_TOKEN` for Renovate.
+### Only the owner
+
+| # | What | Time | Without it |
+|---|---|---|---|
+| 1 | **The phone run**, [PHONE.md](Test/MobileSmoke/PHONE.md), on a Mac with an iPhone and an Android phone. `phone.py doctor` first: it says what is missing and builds nothing. Send the result files | Half a day with installing Unity, else 1 to 2 hours | The owner's own condition for a release |
+| 2 | **A new dry run** of `publish.yml` (release.md, step 1): Actions, Publish, Run workflow on `main`, inputs as they are. The last one was on 2026-12-22, and most of the native and C# code has changed since | 5 minutes, then 20 of waiting | Nobody knows that a release builds |
+| 3 | **Its package in a Unity editor** (release.md, step 5), on macOS with the script and once by hand on Windows, where no Unity process has loaded the library yet | 1 to 2 hours | The first user on Windows tests it |
+| 4 | **Version and texts** (release.md, step 2): we prepare the commit, the owner reads the changelog and merges | 20 minutes | |
+| 5 | **The release** (steps 3 and 4): a draft, a look at it, Publish | 30 minutes, 20 of waiting | |
+| 6 | **The git URL** (step 6), right after | 5 minutes, then 20 of waiting | Users of Unity 6.7 have only the extracted folder |
+
+Can wait until after the release:
+
+- OpenUPM: the [form](https://openupm.com/packages/add/), with `gitTagPrefix: upm/`, 15 minutes, once the tag `upm/v0.1.0` exists.
+  Unity 6.7 blocks it by default like every registry but its own.
+- The secrets for the Unity CI (`UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`; the matrix skips without them) and
+  `RENOVATE_TOKEN`. With them, step 3 would run by itself.
+
+**Not needed: a signature for Unity.** From 6.7 on, Unity's default level takes only packages from Unity, the Asset Store and
+the user's own organizations: a package signed by us is blocked like one without
+([Unity 6000.7](https://docs.unity.com/en-us/engine/6000.7/manual/packages-list/upm-signature-lp/upm-pkg-sec-settings)). A folder in
+`Packages` and a git URL are not in Unity's list of what it checks; nobody has tried either in 6.7.
+
+### Done, with the proof
+
+| What a user needs | Proof |
+|---|---|
+| A release that builds itself | `publish.yml`, dry run 51135058714 on 2026-12-22: 15 of 15 build and check jobs, checksums compared. **Out of date**, see 2 above |
+| No half release | The first job stops for a `-dev` version, a missing changelog section, another branch than `main` or a tag that exists |
+| The licence and the notices of others' code | `LICENSE.md` and `Third Party Notices.md` in the package (Lua, LuaSocket, lua-snapshot), `xLua-NG-LICENSE.txt` in the archives, [DEPENDENCIES.md](DEPENDENCIES.md) and an SBOM |
+| One version number | `VERSION`; the package, the tag and the changelog follow it |
+| Links that lead to the release | `make_upm_package.py` puts the tag into the 75 lines of the package that link to the repository; a `-dev` package keeps `main` |
+| A changelog that a user can read | [CHANGELOG.md](CHANGELOG.md): what is new, ten things to check when one comes from Tencent, install, update, what is not tested |
+| An install that works in Unity 6.7 | The changelog said "Add package from tarball", which 6.7 blocks. Now it is a folder in `Packages`; the commands were run with a package made here |
+| An update | Old folder away, new one in. A `LuaEnv` refuses a native library whose interface is another (`xlua_get_lib_version`); meta GUIDs are kept (`check_meta.py`) |
+| A place for bugs | The form in `.github/ISSUE_TEMPLATE`; Issues are on |
+| A place for security problems | [SECURITY.md](SECURITY.md); private reporting is on (checked 2026-12-24) |
+| Tags that nobody can move | The rulesets `main` and `release tags`, both active (checked 2026-12-24) |
+| CI | Green on `main` on 2026-12-24 (run 51561624326) |
+
+**Not proven by anybody:** an iPhone, Unity on Windows and Linux, Unity 6.7. The changelog says so under "Not tested yet".
+
+### What we can do
+
+| What | Size | Waits for |
+|---|---|---|
+| The commit of step 4: version, date and the texts listed in release.md | 30 minutes | The date |
+| "Not tested yet" in the changelog, after the phone run and the Windows editor | 15 minutes | 1 and 3 |
+| The 2021.3 legs of `unity-matrix.yml` that use the generator, which does not load there on Linux | 2 hours | Nothing; needed only when the Unity CI is turned on |
+| The hotfix tools inside the package, so that hotfix needs no second download | 1 day | Nothing; can come after 0.1.0 |
+
+Left out of the first package, each written up in [release.md](docs/design/release.md#not-in-the-release-and-why): UWP, the hotfix
+tools (a file of their own), `LuaScript` in the Editor, Windows LuaJIT (owner, Q42), stripped macOS plugins.
 
 ## Design work
 

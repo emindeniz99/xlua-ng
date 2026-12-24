@@ -36,8 +36,10 @@ static class Host
                 foreach (var method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                     if (method.IsDefined(typeof(RuntimeInitializeOnLoadMethodAttribute), false))
                     {
-                        Console.WriteLine("XLUA_HOST_INITIALIZE " + type.FullName + "." + method.Name);
+                        long start = System.Diagnostics.Stopwatch.GetTimestamp();
                         method.Invoke(null, null);
+                        Console.WriteLine("XLUA_HOST_INITIALIZE " + type.FullName + "." + method.Name + " "
+                            + (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000000 / System.Diagnostics.Stopwatch.Frequency + " us");
                     }
         }
         try

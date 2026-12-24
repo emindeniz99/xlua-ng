@@ -629,7 +629,7 @@ Without `HOTFIX_ENABLE`, `xlua.access`, `xlua.private_accessible` and `xlua.hotf
 
 #### XLUA_STRICT_ARGUMENTS
 
-Off by default, in every preset; recommended for new projects and for development builds of existing ones. Without it, a C# method with one overload reads a missing argument, or one of the wrong type, as 0, `false`, `true` or null without an error, as upstream does. With it, such a call raises `bad argument #1 to 'Hit' (number expected, got no value)` in generated, emitted and reflection bindings alike:
+Off unless you define it, in every preset. The [quick start](../../../README.md#1-put-the-package-into-your-project) switches it on for new projects, with the line `-define:XLUA_STRICT_ARGUMENTS` in `Assets/csc.rsp`, and the samples run with it. A project that comes from Tencent/xLua stays as it is until you [switch it on](../../../docs/MIGRATING.md#switching-on-xlua_strict_arguments). Without it, a C# method with one overload reads a missing argument, or one of the wrong type, as 0, `false`, `true` or null without an error, as upstream does. With it, such a call raises `bad argument #1 to 'Hit' (number expected, got no value)` in generated, emitted and reflection bindings alike:
 
 - every parameter without a default value must be given (`nil` counts for a class, string, delegate or `Nullable<T>` parameter), so write `obj:Find(name, nil)`, not `obj:Find(name)`;
 - a number parameter takes a number or a string that converts to one, as Lua's own functions do; `nil`, a boolean, a table and `"x"` raise;

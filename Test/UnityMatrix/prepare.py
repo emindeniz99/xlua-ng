@@ -305,7 +305,7 @@ if args.fast_enter_play_mode:
     shutil.copy2(repo / "Test/UnityMatrix/XluaPlayModeHost.cs", output / "Assets/XluaPlayModeHost.cs")
     shutil.copy2(repo / "Test/UnityMatrix/XluaPlayModeTests.cs",
                  output / "Assets/Tests/Editor/XluaPlayModeTests.cs")
-csc = "-unsafe\n-define:XLUA_SMOKE_LUA55\n"
+csc = "-unsafe\n-define:XLUA_STRICT_ARGUMENTS\n-define:XLUA_SMOKE_LUA55\n"   # strict as the quick start
 if args.samples:
     # XluaSmoke.cs: the samples' generated int(int) bridge serves Func<int, int> by signature.
     csc += "-define:XLUA_SMOKE_SAMPLES\n"

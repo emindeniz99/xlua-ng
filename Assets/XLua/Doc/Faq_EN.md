@@ -27,7 +27,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | No error, but `map['a']` is nil for a C# `Dictionary<string, V>` that has `a` | On a C# object a string key names a member. Use `map:get_Item('a')`, which raises for a missing key, or `local found, value = map:TryGetValue('a')`; write with `map:set_Item('a', v)`. A dictionary with number keys takes `map[5]`. |
 | No error, but `Get<SomeDelegate>("missing")` returns null, and calling it throws `NullReferenceException` in C# | There is no Lua function of that name: check the spelling, that the script ran, and that the function is not `local`. `Get` returns null for every class, delegate and interface type when the value is nil; test for null when the function is optional. |
 
-Some mistakes give no error. A C# method with one overload converts its arguments: `obj:Hit()` and `obj:Hit('x')` pass 0 to an `int` parameter, and a value of another kind becomes null for a class or delegate. **In a new project, add the scripting define `XLUA_STRICT_ARGUMENTS`** (at least for the Editor and development builds): a missing argument, and a wrong value for a number or `bool`, then raise `bad argument #1 to 'Hit' (number expected, got no value)` ([details](XLua_API_EN.md#xlua_strict_arguments)).
+Some mistakes give no error. A C# method with one overload converts its arguments: `obj:Hit()` and `obj:Hit('x')` pass 0 to an `int` parameter, and a value of another kind becomes null for a class or delegate. **With the define `XLUA_STRICT_ARGUMENTS`, which the quick start puts into `Assets/csc.rsp`**, a missing argument, and a wrong value for a number or `bool`, raise `bad argument #1 to 'Hit' (number expected, got no value)` ([details](XLua_API_EN.md#xlua_strict_arguments)).
 
 An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
 
@@ -555,7 +555,9 @@ Lua may be faster. The comparison behind this advice is in
 
 ## How do I load Lua bytecode?
 
-Compile with the matching runtime's `luac` and load the result as you would source bytes. Upstream Lua 5.3 bytecode distinguishes 32-bit and 64-bit runtimes; see [Compatible Bytecode](compatible_bytecode.md) for that runtime's compatibility option.
+[Shipping Lua as bytecode](Bytecode.md) has a build step for the default Lua 5.5.1, and what to watch for.
+
+In general: compile with the matching runtime's `luac` or `string.dump` and load the result as you would source bytes. Upstream Lua 5.3 bytecode distinguishes 32-bit and 64-bit runtimes; see [Compatible Bytecode](compatible_bytecode.md) for that runtime's compatibility option.
 
 This fork's compatibility-format extension is Lua 5.3-only. Lua 5.4, Lua 5.5, and LuaJIT bytecode must match the selected runtime and its format requirements; do not assume the Lua 5.3 option makes other bytecode portable. See [build instructions](../../../build/README.md).
 

@@ -51,7 +51,9 @@ import build_source_generator  # noqa: E402
 import source_gen_build  # noqa: E402
 FILES = ["README.md", "General/README.md", "build/README.md", "docs/*.md", "Assets/XLua/Doc/*.md"]
 DEFINES = ["UNITY_5_3_OR_NEWER", "UNITY_2019_1_OR_NEWER", "UNITY_2021_3_OR_NEWER", "UNITY_STANDALONE",
-           "UNITY_STANDALONE_LINUX", "HOTFIX_ENABLE", "XLUA_LUASCRIPT", "XLUA_MEMORY_DIAGNOSTICS"]
+           "UNITY_STANDALONE_LINUX", "HOTFIX_ENABLE", "XLUA_LUASCRIPT", "XLUA_MEMORY_DIAGNOSTICS",
+           # The quick start switches it on, so every sample must run with it.
+           "XLUA_STRICT_ARGUMENTS"]
 USINGS = ["System", "System.Collections", "System.Collections.Generic", "System.IO", "System.Reflection",
           "System.Runtime.InteropServices", "System.Threading", "System.Threading.Tasks", "UnityEngine",
           "UnityEngine.AddressableAssets", "UnityEngine.UI", "XLua", "XLuaTest"]
@@ -84,6 +86,17 @@ FRAGMENTS = {
         ("coroutine", ENV + "string[] moduleNames = { \"main\" }; ", None),
     "var root = Path.Combine(Application.persistentDataPath, \"lua\");": ("statements", ENV, []),
     "luaenv.AddLoader((ref string filepath) =>": ("statements", ENV, None),
+    # The build step of the guide first, from a folder Lua as a project has it, and then what it made: a module, and an
+    # error with the line of the source.
+    "luaenv.AddLoader((ref string module) =>": ("statements", ENV + (
+        "Directory.CreateDirectory(\"Lua/ui\"); "
+        "File.WriteAllText(\"Lua/ui/shop.lua\", \"print('gold', 1 << 40)\\nlocal t\\nreturn t.price\"); "
+        "new CompileLua().OnPreprocessBuild(null); "
+        "byte[] made = File.ReadAllBytes(\"Assets/LuaBytecode/Resources/ui/shop.lua.bytes\"); Console.WriteLine(made[0]); "
+        "try { luaenv.DoString(made); } catch (LuaException e) { Console.WriteLine(e.Message); } "
+        "File.WriteAllText(\"Lua/ui/shop.lua\", \"local = 1\"); "
+        "try { new CompileLua().OnPreprocessBuild(null); } catch (LuaException e) { Console.WriteLine(e.Message); } "),
+        ["27", "gold\t1099511627776", "ui/shop.lua:3: attempt to index", "ui/shop.lua:1: <name> expected"]),
     "var before = luaEnv.TakeMemorySnapshot();   // runs a full Lua collection first":
         ("statements", "LuaEnv luaEnv = new LuaEnv(); ", None),
     "LuaTable sandbox = luaenv.NewTable();":
@@ -118,6 +131,29 @@ RUN_CS = {
     "docs/EXAMPLES.md": [("Level", "Play", ["10 shots, 15 coins"], "local wave, coins = {}, 0")],
     "General/README.md": [("XLuaTest", "Main", ["hello world"])],
     "Assets/XLua/Doc/LuaScript.md": [("RewardRules", "Start,OnDestroy", ["reward 120"])],
+}
+# The samples of the package (Assets/XLua/Examples and Tutorial), played by DocSamples/PackageSamples.cs: what they
+# must print.
+PACKAGE_SAMPLES = {
+    "Helloworld": ["hello world"],
+    "U3DScripting": ["lua start...", "injected object\tlight", "lua destroy", "turned True, red True"],
+    "UIEvent": ["clicked, you input is 'typed'"],
+    "InvokeLua": ["sum(*10) =30", "sum(*100)=300", "list[1]=eeee"],
+    "NoGc": ["g_int:123", "123:456"],
+    "Coroutine": ["coroutine a started", "i am coroutine b", "i am coroutine a", "coroutine a stoped"],
+    "Async": ["Your balance is too low", "Top up 10 yuan?", "recharge result:\ttrue\t10", "Top-up successful!",
+              "recharge finished"],
+    "GenericMethod": ["PlainExtension", "Extension1<", "Test1<", "Test2<"],
+    "SignatureLoader": ["signatured1: this source was signatured!"],
+    "RawObject": ["type:System.Int64, value:1234", "type:System.Int32, value:1234"],
+    "ReImplementInLua": ["before change metatable", "after change metatable", "vector3 { 100.0", "struct { 5, 4}"],
+    "LuaLoaders": ["read from persistentDataPath", "read from Resources/XLuaLoadersExample"],
+    "CSharpCallLua": ["_G.a = 1", "_G.d:add(1, 2)=3", "ret.d = {f1=1024", "i am e"],
+    "LuaCallCSharp": ["ComplexFunc ret:", "lua_event_callback2", "cast to interface ICalc", "-----",
+                      "cast to interface ICalc"],
+    "ByString": ["hello world"],
+    "ByFile": ["hello world"],
+    "Loader": ["InMemory.ccc=\t9999"],
 }
 TESTOBJ = "testobj = CS.Tutorial.DerivedClass() testobj.DMF = 7 "
 DIC = ("dic = CS.System.Collections.Generic.Dictionary(CS.System.String, CS.System.Int32)() ")
@@ -352,6 +388,10 @@ for file, runs in RUN_CS.items():
         plan.append("cs\t%s\t%s\t%s%s" % (label, type_names[(file, type_name)], methods, text))
         expected[label] = prints
 
+for name, prints in PACKAGE_SAMPLES.items():
+    plan.append("cs\tsample:%s\tPackageSamples\t%s" % (name, name))
+    expected["sample:" + name] = prints
+
 # ---- Lua ----
 used = set()
 for n, b in enumerate(lua):
@@ -445,7 +485,7 @@ def runtime_sources(folder):
     return [f for f in sorted(folder.rglob("*.cs")) if "Editor" not in f.relative_to(folder).parts]
 
 
-def compile_all(folder, engine, base):
+def compile_all(folder, engine, base, plays=True):
     core, bridge = folder / "XLua.Core.dll", folder / "XLua.dll"
     compile_cs(core, runtime_sources("Assets/XLua/Core"), base + engine)
     compile_cs(bridge, runtime_sources("Assets/XLua/Src"), base + engine + [core])
@@ -457,7 +497,8 @@ def compile_all(folder, engine, base):
                defines=DEFINES + ["XLUA_GENERAL"])
     app = folder / "Assembly-CSharp.dll"
     compile_cs(app, sources + runtime_sources("Assets/XLua/Tutorial")
-               + [REPO / "Assets/XLua/Examples/15_LuaLoaders/LuaLoaders.cs", here / "Fixtures.cs", here / "Runner.cs"],
+               + [f for f in runtime_sources("Assets/XLua/Examples") if not plays or f.parent.name not in ("08_Hotfix", "14_HotfixAsyncAwait")]
+               + [here / "Fixtures.cs", here / "Runner.cs"] + ([here / "PackageSamples.cs"] if plays else []),
                base + engine + [core, bridge, settings], library=False)
     return app
 
@@ -465,7 +506,8 @@ def compile_all(folder, engine, base):
 work = out / "run"
 stubs = work / "UnityEngine.dll"
 net = sorted(framework.glob("*.dll"))
-compile_cs(stubs, [REPO / "Test/Native/DocSamples/UnityStubs.cs"], net)
+editor = REPO / "Test/Native/DocSamples/UnityEditorStubs.cs"
+compile_cs(stubs, [REPO / "Test/Native/DocSamples" / f for f in ["UnityStubs.cs", "SampleStubs.cs"]] + [editor], net)
 app = compile_all(work, [stubs], net)
 if a.unity_engine:
     engine = sorted(a.unity_engine.glob("UnityEngine*.dll"))
@@ -478,11 +520,18 @@ if a.unity_engine:
                         encoding="utf-8")
     standard = sorted(a.netstandard.glob("*.dll"))
     extra = out / "unity" / "UnityPackages.dll"
-    compile_cs(extra, [packages], standard + engine)
-    compile_all(out / "unity", engine + [extra], standard)
+    compile_cs(extra, [packages, editor], standard + engine)
+    compile_all(out / "unity", engine + [extra], standard, plays=False)
     print("XLUA_DOC_SAMPLES_UNITY_PASS: %d C# samples compile against %s" % (len(csharp), engine[0].parent.name))
 
 shutil.copy2(a.plugin, work / a.plugin.name)
+# What the package's samples load: their Resources folders in one, as in a player, and the scripts that their scenes name.
+for file in sorted((REPO / "Assets/XLua").glob("*/**/*")):
+    parts = file.relative_to(REPO / "Assets/XLua").parts
+    if parts[0] in ("Examples", "Tutorial") and file.suffix in (".txt", ".bytes"):
+        target = work / "Resources" / Path(*(parts[parts.index("Resources") + 1:] if "Resources" in parts else parts[-1:]))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, target)
 # The script that the quick start of README.md requires; outside Unity Lua finds it as a file.
 (work / "main.lua").write_text(re.search(r"```lua\n(player\.Gold.*?)```", (REPO / "README.md").read_text(encoding="utf-8"),
                                          re.S).group(1), encoding="utf-8")

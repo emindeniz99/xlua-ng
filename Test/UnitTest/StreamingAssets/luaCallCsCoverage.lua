@@ -842,6 +842,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseLifetimeLengthErrorInCoroutine(self)
 end
 
 function CMyTestCaseLuaCallCSCoverage.CaseLifetimeInterruptedRegistration(self)
+    if not debug.sethook then return end -- a player of the minimal preset: debug.traceback only
     CS.Coverage.Lifetime.InterruptedRegistration()
 end
 

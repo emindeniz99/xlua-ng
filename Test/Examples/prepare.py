@@ -46,7 +46,7 @@ for relative, source in [("arm64/libxlua.dylib", args.macos_plugin),
     "com.unity.ugui": "2.0.0", "com.unity.modules.unitywebrequestwww": "1.0.0",
     "com.unity.modules.androidjni": "1.0.0"}}) + "\n")
 (output / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: " + args.unity_version + "\n")
-(output / "Assets/csc.rsp").write_text("-unsafe\n")
+(output / "Assets/csc.rsp").write_text("-unsafe\n-define:XLUA_STRICT_ARGUMENTS\n")
 for name, dest in [("ExampleBuild.cs", "Assets/Editor/ExampleBuild.cs"),
                    ("ExampleConfig.cs", "Assets/ExampleConfig.cs"),
                    ("ExampleRunner.cs", "Assets/ExampleRunner.cs")]:
