@@ -1,0 +1,14 @@
+Fault: the __close of a failed coroutine.wrap runs without limits
+Test: sandbox a failed coroutine.wrap runs a __close under the limit
+
+diff --git a/build/xlua_core_limits.c b/build/xlua_core_limits.c
+--- a/build/xlua_core_limits.c
++++ b/build/xlua_core_limits.c
+@@ -455,7 +455,6 @@ static int core_auxwrap(lua_State *L) {
+ 		int stat = lua_status(co);
+ 		if (stat != LUA_OK && stat != LUA_YIELD) {  /* error in the coroutine? */
+ 			xlua_core_t *xc = xlua_core_of(L);
+-			xlua_core_switch(xc, L, co);
+ 			stat = lua_closethread(co, L);  /* close its tbc variables */
+ 			xlua_core_switch(xc, co, L);
+ 			lua_xmove(co, L, 1);  /* move error message to the caller */

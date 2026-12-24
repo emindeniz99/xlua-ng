@@ -34,6 +34,28 @@
 #define XLUA_NOINLINE
 #endif
 
+#if !defined(USING_LUAJIT)
+/* Of the running C function: its stack slot, its closure, the end of its stack
+ * and the free slot there, and its argument n, NULL when there is none. An
+ * object of type t behind a value goes through void *, not through Lua's own
+ * macros: those cast GCObject * to a type with a stricter alignment, which
+ * Lua's allocator provides and which Clang reports here (-Wcast-align). */
+#define object_of(t, o) ((t *)(void *)gcvalue(o))
+#if LUA_VERSION_NUM >= 504
+#define running_function(L) ((L)->ci->func.p)
+#define running_closure(L) object_of(CClosure, s2v(running_function(L)))
+#define running_top(L) ((L)->top.p)
+#define running_free(L) s2v(running_top(L))
+#define running_value(L, n) (running_top(L) > running_function(L) + (n) ? s2v(running_function(L) + (n)) : NULL)
+#else
+#define running_function(L) ((L)->ci->func)
+#define running_closure(L) object_of(CClosure, running_function(L))
+#define running_top(L) ((L)->top)
+#define running_free(L) running_top(L)
+#define running_value(L, n) (running_top(L) > running_function(L) + (n) ? running_function(L) + (n) : NULL)
+#endif
+#endif
+
 /* Pushes one of the static helpers of a protected call (xlua_pgettable and
  * the other protected exports). Lua 5.2+ pushes a light C function, which
  * allocates nothing. Lua 5.1 (LuaJIT) creates a new C closure on every

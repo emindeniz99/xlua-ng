@@ -133,6 +133,10 @@ end
 -- Players read only the attribute forms of [BlackList]; the lists and filters of
 -- static classes reach generated code only (XLUA_TEST_PLAYER_BLACKLIST runs the
 -- players' rules outside Unity).
+local function strictArguments()
+    return CS.BridgeHardening.Defines.StrictArguments()
+end
+
 local function listsRead()
     return not CS.LuaTestCommon.PlayerBlackList()
 end
@@ -164,7 +168,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseBlackList(self)
     ASSERT_EQ(o.HiddenMethod, nil)
     ASSERT_EQ(o:Overload(1), "int")
     -- Only Overload(int) is left, and a string that is not a number reads as 0.
-    ASSERT_EQ(o:Overload("s"), "int")
+    if strictArguments() then
+        ASSERT_TRUE(string.find(select(2, pcall(o.Overload, o, "s")), "(number expected, got string)", 1, true) ~= nil)
+    else
+        ASSERT_EQ(o:Overload("s"), "int")
+    end
 end
 
 -- A [BlackList] Func<MemberInfo, bool> filter hides the same members in
@@ -701,18 +709,22 @@ function CMyTestCaseLuaCallCSCoverage.CaseScalarCalls(self)
     local T = CS.Coverage.ScalarTarget
     local o = T()
     ASSERT_EQ(o:Mix(1, 2.5, true), "1|2.5|True")
-    ASSERT_EQ(o:Mix(3.0, "0.5", nil), "3|0.5|False")
-    ASSERT_EQ(o:Mix(), "0|0|False")
-    ASSERT_EQ(o:Mix("7", {}, 0), "7|0|True")
+    if not strictArguments() then
+        ASSERT_EQ(o:Mix(3.0, "0.5", nil), "3|0.5|False")
+        ASSERT_EQ(o:Mix(), "0|0|False")
+        ASSERT_EQ(o:Mix("7", {}, 0), "7|0|True")
+    end
     ASSERT_EQ(o:One(7), "7")
     ASSERT_EQ(o:Four(1, 2, 3, 4), "1|2|3|4")
     ASSERT_EQ(T.Sum(2^40, 0.5, 65), "1099511627776|0.5|65")
     o.Rate = 0.25
     ASSERT_EQ(o.Rate, 0.25)
-    o.Rate = nil
-    ASSERT_EQ(o.Rate, 0.0)
-    o.On = 1
-    ASSERT_EQ(o.On, true)
+    if not strictArguments() then
+        o.Rate = nil
+        ASSERT_EQ(o.Rate, 0.0)
+        o.On = 1
+        ASSERT_EQ(o.On, true)
+    end
     o.Tiny = -5
     ASSERT_EQ(o.Tiny, -5)
     o.Big = 12
@@ -1294,9 +1306,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseParitySameResults(self)
     end
     -- A missing argument for a Nullable<T> parameter is null, as nil is (it read as 0 in
     -- generated and emitted wrappers).
-    ASSERT_EQ(CS.Coverage.Parity(1):Nul(), "null")
+    if not strictArguments() then
+        ASSERT_EQ(CS.Coverage.Parity(1):Nul(), "null")
+        ASSERT_EQ(CS.Coverage.ParityReflected(1):Nul(), "null")
+    end
     local configured = run("Parity")
-    ASSERT_EQ(CS.Coverage.ParityReflected(1):Nul(), "null")
     local reflected = run("ParityReflected")
     ASSERT_EQ(#configured, #reflected)
     for i = 1, #configured do
@@ -1312,7 +1326,11 @@ function CMyTestCaseLuaCallCSCoverage.CaseLazyBlackListed(self)
     for _ = 1, 2 do
         ASSERT_EQ(o.Both, nil)
         ASSERT_EQ(o:Mixed(1), "int")
-        ASSERT_EQ(o:Mixed("s"), "int")
+        if strictArguments() then
+            expectErrorText("(number expected, got string)", function() o:Mixed("s") end)
+        else
+            ASSERT_EQ(o:Mixed("s"), "int")
+        end
         ASSERT_EQ(o.BothField, nil)
         expectErrorText("cannot set BothField, no such field", function() o.BothField = 1 end)
         ASSERT_EQ(o.BothProperty, nil)
@@ -1400,7 +1418,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityStructArgs(self)
         ASSERT_EQ(errorOf(o.Opt, o, 1, nil), "invalid arguments to Coverage." .. name .. ".Opt! got (number, nil)")
         -- Nullable<T> takes nil and nothing.
         ASSERT_EQ(o:NulStruct(nil), "null")
-        ASSERT_EQ(o:NulStruct(), "null")
+        if not strictArguments() then ASSERT_EQ(o:NulStruct(), "null") end
         ASSERT_EQ(o:NulStruct(S(2)), "has 2")
         -- A number for a Nullable<T> argument raises (Q62, CaseParityNullableStructArgs).
         ASSERT_EQ(firstLine(errorOf(o.NulStruct, o, 5)), expected .. "number")
@@ -1446,7 +1464,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityEnumArgs(self)
         ASSERT_EQ(o:OptKind(1), "1:B")
         ASSERT_EQ(o:OptKind(1, K.A), "1:A")
         ASSERT_EQ(o:NulKind(nil), "null")
-        ASSERT_EQ(o:NulKind(), "null")
+        if not strictArguments() then ASSERT_EQ(o:NulKind(), "null") end
         ASSERT_EQ(o:NulKind(K.B), "has B")
         o.KindField = K.B
         ASSERT_EQ(o:Kind(o.KindField), "B")
@@ -1751,7 +1769,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityNullableStructArgs(self)
         local o = T(4)
         local text = "System.InvalidCastException: Coverage." .. name .. "Struct expected, got "
         ASSERT_EQ(o:NulStruct(nil), "null")
-        ASSERT_EQ(o:NulStruct(), "null")
+        if not strictArguments() then ASSERT_EQ(o:NulStruct(), "null") end
         ASSERT_EQ(o:NulStruct(S(2)), "has 2")
         ASSERT_EQ(o:NulStruct({X = 3}), "has 3")
         ASSERT_EQ(firstLine(errorOf(o.NulStruct, o, 5)), "c# exception:" .. text .. "number")
@@ -1767,13 +1785,16 @@ function CMyTestCaseLuaCallCSCoverage.CaseParityNullableStructArgs(self)
         o.NulInner = S(5)
         expectErrorText(text .. "number", function() o.NulInner = 7 end)
         expectErrorText(text .. "Coverage." .. name, function() o.NulInner = o end)
+        if xlua.access then  -- by reflection in every mode
+            expectErrorText(text .. "Coverage." .. name, function() xlua.access(o, "NulInner", o) end)
+        end
         ASSERT_EQ(o:NulInnerText(), "has 5")
     end
     -- GCOptimize structs: a packed one and one read field by field.
     local B = CS.Coverage.MultiListedB
     local a = CS.Coverage.MultiListedA(1)
     ASSERT_EQ(B.NulVec(nil), "null")
-    ASSERT_EQ(B.NulVec(), "null")
+    if not strictArguments() then ASSERT_EQ(B.NulVec(), "null") end
     ASSERT_EQ(B.NulVec({ x = 1, y = 2 }), "3")
     ASSERT_EQ(B.NulVec(B.MakeVec(2, 3)), "5")
     ASSERT_EQ(firstLine(errorOf(B.NulVec, 5)), "c# exception:System.InvalidCastException: Coverage.MultiListedVec expected, got number")

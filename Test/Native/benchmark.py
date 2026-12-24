@@ -209,6 +209,13 @@ def csc(a, out, bin_dir, exe, defines, files, analyzer):
         raise SystemExit("the source generator wrote no wrappers for " + str(exe))
 
 
+def suspend_mode():
+    """How Mono stops threads for its garbage collector. Mono 6.8 on Linux starts in hybrid mode, where
+    each call between C# and native code costs several times what it costs in preemptive mode (a static
+    method called from Lua: 204 ns against 58), so the bridge cases measured little else."""
+    return os.environ.get("MONO_THREADS_SUSPEND", "preemptive")
+
+
 def run_bench(a, out, exe, mode, label, plugin, groups):
     run_dir = out / "run" / label
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -216,6 +223,7 @@ def run_bench(a, out, exe, mode, label, plugin, groups):
     env = dict(os.environ)
     for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:
         env[key] = str(run_dir) + os.pathsep + env.get(key, "")
+    env["MONO_THREADS_SUSPEND"] = suspend_mode()
     cmd = [a.mono, str(exe), "--mode", mode, "--runs", str(a.runs), "--warmup", str(a.warmup),
            "--scale", str(a.scale), "--groups", ",".join(groups)]
     if a.filter:
@@ -311,6 +319,9 @@ def pct(old, new):
 def compare(old_path, new_path):
     old, new = (json.loads(Path(p).read_text()) for p in (old_path, new_path))
     print("old: %s %s\nnew: %s %s" % (old_path, old.get("commit"), new_path, new.get("commit")))
+    suspend = [d["settings"].get("mono_threads_suspend", "Mono's default") for d in (old, new)]
+    if suspend[0] != suspend[1]:
+        print("not comparable for lua_cs and cs_lua: MONO_THREADS_SUSPEND was %s, then %s" % tuple(suspend))
     print("time change: + is slower. B/op: managed / Lua bytes per op, old -> new.\n")
     olds = {key(r): r for r in old["results"]}
     print("%-8s %-11s %-34s %10s %10s %8s  %s" % ("runtime", "mode", "benchmark", "old ns", "new ns", "change", "B/op"))
@@ -374,9 +385,11 @@ def main():
     plugins = [(label, path.resolve()) for label, path in a.plugin]
     data = {"schema": 1, "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "commit": commit(), "host": host_info(a),
-            "settings": {"modes": modes, "runs": a.runs, "warmup": a.warmup, "scale": a.scale, "filter": a.filter},
+            "settings": {"modes": modes, "runs": a.runs, "warmup": a.warmup, "scale": a.scale, "filter": a.filter,
+                         "mono_threads_suspend": suspend_mode()},
             "runtimes": {}, "results": [], "errors": [], "sizes": [], "players": []}
     if plugins:
+        print("MONO_THREADS_SUSPEND=" + suspend_mode(), flush=True)
         exes = build(a, out, modes)
         for label, plugin in plugins:
             rt = None

@@ -1,5 +1,6 @@
 // The calls that run.py profiles: C# from Lua and Lua from C#, each in a loop of
-// its own, with the time of the empty loop taken off.
+// its own, with the time of the empty loop taken off. TIMES_ONLY leaves the
+// profiler (sampler.c) out, for the times alone or for another platform.
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -8,6 +9,7 @@ using XLua;
 [GCOptimize, LuaCallCSharp]
 public struct Vec { public float x, y, z; public Vec(float x, float y, float z) { this.x = x; this.y = y; this.z = z; } }
 
+[CSharpCallLua] public interface IPlain { int Hp { get; } int Plain(); }
 [CSharpCallLua] public delegate int IntFunc(int a);
 [CSharpCallLua] public delegate void StringFunc(string s);
 
@@ -26,8 +28,13 @@ public class Target
 
 public static class Calls
 {
+#if TIMES_ONLY
+    static void sampler_start() { }
+    static void sampler_stop(string label) { }
+#else
     [DllImport("sampler")] static extern void sampler_start();
     [DllImport("sampler")] static extern void sampler_stop(string label);
+#endif
 
     static void Run(string label, int n, int per, Action<int> loop)
     {
@@ -56,12 +63,16 @@ public static class Calls
                 ['Lua: o:Move(v)'] = function(n) for i = 1, n do o:Move(v) end end,
                 ['Lua: v = o:Where()'] = function(n) for i = 1, n do local x = o:Where() end end,
                 ['Lua: o:Say(text)'] = function(n) for i = 1, n do o:Say('a name of 20 letters') end end,
+                ['Lua: o:Add(1), coroutine'] = function(n) coroutine.wrap(function() for i = 1, n do o:Add(1) end end)() end,
                 ['Lua: text = o:Name()'] = function(n) for i = 1, n do local x = o:Name() end end,
             }
             function f(a) return a end
-            function g(s) end");
+            function g(s) end
+            function nothing() end
+            t = {Hp = 5}
+            function t:Plain() return 1 end");
         var loops = env.Global.Get<LuaTable>("loops");
-        foreach (var name in new[] { "Lua: empty loop", "Lua: o:Add(1)", "Lua: x = o.Hp", "Lua: o.Hp = 1", "Lua: o:Move(v)", "Lua: v = o:Where()", "Lua: o:Say(text)", "Lua: text = o:Name()" })
+        foreach (var name in new[] { "Lua: empty loop", "Lua: o:Add(1)", "Lua: x = o.Hp", "Lua: o.Hp = 1", "Lua: o:Move(v)", "Lua: v = o:Where()", "Lua: o:Say(text)", "Lua: text = o:Name()", "Lua: o:Add(1), coroutine" })
         {
             var loop = loops.Get<LuaFunction>(name);
             Run(name, n, 1, k => loop.Call(k));
@@ -69,6 +80,11 @@ public static class Calls
         var f = env.Global.Get<IntFunc>("f");
         var g = env.Global.Get<StringFunc>("g");
         var call = env.Global.Get<LuaFunction>("f");
+        var act = env.Global.Get<Action>("nothing");
+        var plain = env.Global.Get<IPlain>("t");
+        Run("C#: Action", n, 1, k => { for (int i = 0; i < k; i++) act(); });
+        Run("C#: interface method", n, 1, k => { for (int i = 0; i < k; i++) plain.Plain(); });
+        Run("C#: interface property", n, 1, k => { for (int i = 0; i < k; i++) { int x = plain.Hp; } });
         Run("C#: f(1), delegate", n, 1, k => { for (int i = 0; i < k; i++) f(1); });
         Run("C#: g(text), delegate", n, 1, k => { for (int i = 0; i < k; i++) g("a name of 20 letters"); });
         Run("C#: f.Call(1)", n, 1, k => { for (int i = 0; i < k; i++) call.Call(1); });

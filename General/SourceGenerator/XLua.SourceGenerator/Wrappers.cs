@@ -1108,11 +1108,26 @@ namespace XLua.SourceGenerator
             return cs + " gen_to_be_invoked = (" + cs + ")global::XLua.Binding.BindingApi.FastGetCSObj(translator, L, 1)";
         }
 
-        // Self, or nothing for a static function, and the arguments in one native
-        // call (BindingApi.GetSelfAndValues) when they are one to three numbers or
-        // booleans (a static function: two or three). Returns the C# that reads
-        // each argument, or null with nothing written: any other argument needs
-        // calls of its own, which take the value from the Lua stack.
+        // The translator and self of an instance member. A class's object comes with
+        // the state the translator is found by, in one native call; the GCM entry
+        // passes the translator, and a struct is read from the Lua stack.
+        static void FindTranslatorAndSelf(Writer w, INamedTypeSymbol type, Compilation c)
+        {
+            if (w.Gcm || IsStruct(type, c))
+            {
+                FindTranslatorLine(w);
+                w.Line(Self(type, c) + ";");
+                return;
+            }
+            w.Line("global::XLua.ObjectTranslator translator;");
+            w.Line(Self(type, c).Replace("FastGetCSObj(translator, L, 1)", "GetSelf(L, out translator)") + ";");
+        }
+
+        // The same with the arguments in that native call, when they are one to
+        // three numbers or booleans; for a static function two or three arguments
+        // alone. Returns the C# that reads each argument, or null with nothing
+        // written: any other argument needs calls of its own, which take the value
+        // from the Lua stack.
         static List<string> SelfAndValues(Writer w, INamedTypeSymbol type, bool isStatic, List<ITypeSymbol> args, Compilation c)
         {
             if (args.Count > 3 || args.Count < (isStatic ? 2 : 1) || (!isStatic && IsStruct(type, c))) return null;
@@ -1130,9 +1145,10 @@ namespace XLua.SourceGenerator
             }
             w.Line("long gen_value0, gen_value1, gen_value2;");
             w.Line("int gen_valid;");
-            string outs = "L, 0x" + convs.ToString("x") + ", out gen_value0, out gen_value1, out gen_value2, out gen_valid)";
-            if (isStatic) w.Line(Api + ".GetValues(" + outs + ";");
-            else w.Line(Self(type, c).Replace("FastGetCSObj(translator, L, 1)", "GetSelfAndValues(translator, " + outs) + ";");
+            if (!isStatic && !w.Gcm) w.Line("global::XLua.ObjectTranslator translator;");
+            string outs = "0x" + convs.ToString("x") + ", out gen_value0, out gen_value1, out gen_value2, out gen_valid)";
+            if (isStatic) w.Line(Api + ".GetValues(L, " + outs + ";");
+            else w.Line(Self(type, c).Replace("FastGetCSObj(translator, L, 1)", "GetSelfAndValues(L, out translator, " + outs) + ";");
             return reads;
         }
 
@@ -2172,12 +2188,13 @@ namespace XLua.SourceGenerator
             }
             Function(w, "_m_" + group.Key);
             Try(w);
-            if (!group.IsStatic || group.Overloads.Any(o => CallNeedsTranslator(o.Method, c)) || (many && ScoresNeedTranslator(candidates, c))) FindTranslatorLine(w);
+            if (group.IsStatic && (group.Overloads.Any(o => CallNeedsTranslator(o.Method, c)) || (many && ScoresNeedTranslator(candidates, c)))) FindTranslatorLine(w);
             var first = group.Overloads[0];
             bool plain = !many && first.DefaultCount == 0 && first.Method.MethodKind != MethodKind.PropertyGet && first.Method.MethodKind != MethodKind.PropertySet
                 && first.Parameters.All(p => p.RefKind == RefKind.None && !p.IsParamsArray());
+            if (!many) CheckArguments(w, first.Parameters.Where(p => p.RefKind != RefKind.Out).ToList(), 1 + offset, c);
             var values = plain ? SelfAndValues(w, type, group.IsStatic, first.Parameters.Select(p => p.Type).ToList(), c) : null;
-            if (values == null && !group.IsStatic) w.Line(Self(type, c) + ";");
+            if (values == null && !group.IsStatic) FindTranslatorAndSelf(w, type, c);
             if (many)
             {
                 ParamCount(w);
@@ -2198,6 +2215,32 @@ namespace XLua.SourceGenerator
                     + Names.Literal("invalid arguments to " + Display(type) + "." + group.Overloads[0].Method.Name + "!") + ", " + offset + ");");
             }
             w.Close();
+        }
+
+        // XLUA_STRICT_ARGUMENTS: BindingApi.CheckArguments for a method with one
+        // overload, which checks nothing by itself. Only when xLua was compiled
+        // with the define, which alone gives it that method, so that this
+        // assembly cannot disagree; otherwise the wrappers are what they were.
+        static void CheckArguments(Writer w, List<IParameterSymbol> ps, int first, Compilation c)
+        {
+            if (ps.Count == 0) return;
+            bool hasParams = ps[ps.Count - 1].IsParamsArray();
+            var kinds = ps.Select((p, i) => ArgumentKind(hasParams && i == ps.Count - 1 ? ((IArrayTypeSymbol)Effective(p.Type, c)).ElementType : p.Type, c));
+            CheckArguments(w, string.Concat(kinds) + (hasParams ? "*" : ""), first, c);
+        }
+
+        static void CheckArguments(Writer w, string kinds, int first, Compilation c)
+        {
+            if (c.GetTypeByMetadataName("XLua.Binding.BindingApi").GetMembers("CheckArguments").IsEmpty) return;
+            w.Line(Api + ".CheckArguments(L, " + first + ", \"" + kinds + "\");");
+        }
+
+        // BindingApi.ArgumentKind.
+        static char ArgumentKind(ITypeSymbol t, Compilation c)
+        {
+            string name = Full(t, c);
+            return IntegerArgCaster.ContainsKey(name) ? 'i' : name == "System.Single" || name == "System.Double" ? 'n'
+                : name == "System.Boolean" ? 'b' : IsStrictArg(Effective(t, c)) ? '-' : 'o';
         }
 
         // The call of one overload whose arguments matched, and its results.
@@ -2257,10 +2300,10 @@ namespace XLua.SourceGenerator
             var type = info.Type;
             Function(w, "_g_get_" + g.Name);
             Try(w);
-            if (!g.IsStatic || !JustLuaType(g.Type, c)) FindTranslatorLine(w);
+            if (g.IsStatic && !JustLuaType(g.Type, c)) FindTranslatorLine(w);
             if (!g.IsStatic)
             {
-                w.Line(Self(type, c) + ";");
+                FindTranslatorAndSelf(w, type, c);
                 w.Line(Push(g.Type, "gen_to_be_invoked." + Escape(g.Name), c) + ";");
             }
             else
@@ -2278,7 +2321,8 @@ namespace XLua.SourceGenerator
             bool isStruct = IsStruct(s.Type, c);
             Function(w, "_s_set_" + s.Name);
             Try(w);
-            if (!s.IsStatic || !JustLuaType(s.Type, c)) FindTranslatorLine(w);
+            if (s.IsStatic && !JustLuaType(s.Type, c)) FindTranslatorLine(w);
+            if ("inb".IndexOf(ArgumentKind(s.Type, c)) >= 0) CheckArguments(w, ArgumentKind(s.Type, c).ToString(), s.IsStatic ? 1 : 2, c);
             var values = s.IsStatic ? null : SelfAndValues(w, type, false, new List<ITypeSymbol> { s.Type }, c);
             if (values != null)
             {
@@ -2286,7 +2330,7 @@ namespace XLua.SourceGenerator
             }
             else if (!s.IsStatic)
             {
-                w.Line(Self(type, c) + ";");
+                FindTranslatorAndSelf(w, type, c);
                 if (isStruct)
                 {
                     w.Line(Cast(s.Type, 2, "gen_value", true, false, c) + ";");
@@ -2318,10 +2362,10 @@ namespace XLua.SourceGenerator
             string target = e.IsStatic ? Names.Cs(type) : "gen_to_be_invoked";
             Function(w, "_e_" + e.Name);
             Try(w);
-            FindTranslatorLine(w);
+            if (e.IsStatic) FindTranslatorLine(w);
+            else FindTranslatorAndSelf(w, type, c);
             ParamCount(w);
             int argument = e.IsStatic ? 2 : 3;
-            if (!e.IsStatic) w.Line(Self(type, c) + ";");
             w.Line(Cast(e.Type, argument, "gen_delegate", true, false, c) + ";");
             w.Open("if (gen_delegate == null)");
             w.Line("return global::XLua.Binding.BindingApi.HandlerExpected(L, " + Names.Literal("#" + argument + " need " + Display(e.Type) + "!")

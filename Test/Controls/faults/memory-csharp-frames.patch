@@ -1,0 +1,14 @@
+Fault: a refused allocation raises a Lua error over C# frames
+Test: core TestRegisterMemory
+
+diff --git a/build/xlua_core.c b/build/xlua_core.c
+--- a/build/xlua_core.c
++++ b/build/xlua_core.c
+@@ -307,7 +307,6 @@ int xlua_core_trampoline(lua_State *L) {
+ 	f.id = (int32_t)(++xc->frames & 0x7fffffffu);
+ 	outer = xc->callback_L;
+ 	xc->callback_L = L;
+-	xc->unprotected++;  /* C# runs: no refusal now (xlua_core_alloc) */
+ 	g_dispatch(xc->host, id, &f);
+ 	xc->unprotected--;
+ 	xc->callback_L = outer;

@@ -580,7 +580,15 @@ expect("---@field Name " not in shape and "---@field ['Şehir'] " in shape, "var
 dictionary = variant / "System.Collections.Generic.Dictionary_System_String_System_Int32.lua"
 expect(dictionary.is_file() and "function M:ContainsKey(key) end" in dictionary.read_text(),
        "variant: the [ReflectionUse] Dictionary<string, int> is not declared in full")
-print("LUACATS_MANIFEST_VARIANT_PASS: BlackList on a wrapped type and on a base class, DoNotGen, generic ReflectionUse")
+for name in ["Hoist", "Crane"]:
+    text = (variant / ("LuaCATSVariant.%s.lua" % name)).read_text()
+    # height is the class's own overload, floor alone Lift's; Lift.Move(bool) is on the BlackList.
+    cls = "CS.LuaCATSVariant." + name
+    expect("---@param height number\n---@overload fun(self: %s, floor: string)\n---@overload fun(self: %s, floor: string, load: string)\n"
+           "function %s:Move(height) end\n" % (cls, cls, cls) in text, name + " does not declare the overloads that are bound:\n" + text)
+    expect("Stop(" not in text, name + " declares Stop, which its base class has")
+    expect("Check(id)" not in text, name + " declares the static Check, whose table it does not have")
+print("LUACATS_MANIFEST_VARIANT_PASS: BlackList on a wrapped type and on a base class, DoNotGen, generic ReflectionUse, inherited overloads")
 
 # Validate Setup on the source generator path.
 run([a.compiler, "-target:library", "-r:" + str(tools / "XLua.Mini.dll"),

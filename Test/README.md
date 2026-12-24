@@ -181,7 +181,11 @@ nullable integers and enums; `CaseIntegerResultRule` runs
 `IntegerSlotResults`, which reads delegate, interface, `LuaFunction` and
 `LuaTable` results and checks the Lua stack top after every failed
 conversion. `CaseIntegerRangeFollowsTheDefine` checks
-`--define XLUA_STRICT_INT_RANGE` in both states. `--define XLUA_TEST_PLAYER_BLACKLIST`
+`--define XLUA_STRICT_INT_RANGE` in both states.
+`CaseArgumentsFollowTheDefine` (fixture `StrictArgs`, generated or emitted) and
+`CaseArgumentsFollowTheDefineByReflection` (`StrictArgsReflect`) do the same for
+`--define XLUA_STRICT_ARGUMENTS`; the other
+cases skip the silent conversions that the define refuses. `--define XLUA_TEST_PLAYER_BLACKLIST`
 (a test define) gives `BlackListRules` the players' rules outside Unity: only the
 attribute forms of `[BlackList]`, no lists or filters of static classes.
 `CaseBlackListAttributes` (`luaCallCsCoverage.lua`, fixture `Coverage.AttributeListed`)
@@ -661,7 +665,7 @@ slots (36 with `XLUA_EXPORTS=managed`). `native_regression.py`'s
 `_getfieldvalue` against those reads followed by `xlua_tointeger64`,
 `lua_tonumber` or `lua_toboolean` and `lua_settop`: every value kind, raw and
 through `__index`, a failing `__index`, and the 64-bit integers.
-`call_values` (2026-12-24) checks `xlua_to_values`, `xlua_method_prepare`,
+`call_values` (2026-12-24) checks `xlua_toself`, `xlua_to_values`, `xlua_method_prepare`,
 `xlua_pcall_value` and `xlua_call_values` in the same way against the single
 calls they stand for.
 `native_regression.py` also calls exports that `LuaDLL.cs` does not import
@@ -833,6 +837,32 @@ default library is the pair the package ships on desktop. `CaseStdLibrariesFollo
 `CaseLibraryPartsFollowTheBuild` and `CaseNativeModulesFollowTheBuild` then
 hold `XLUA_REDUCED_LIBS` to what a minimal library contains; before 2026-12-24
 these three failed there.
+
+### Vendored Lua against its releases
+
+```sh
+python3 Tools/check_lua_patches.py                    # downloads four archives, 2 MB
+python3 Tools/check_lua_patches.py --upstream DIR     # keeps them in DIR for the next run
+```
+
+It checks the SHA-256 of the Lua 5.3.6, 5.4.9 and 5.5.1 archives of lua.org and
+of LuaJIT's commit, compares `build/lua-*` and `build/luajit-2.1` with them, and
+fails on a change that no row of [LUA_PATCHES.md](../build/LUA_PATCHES.md)
+explains or on a row whose patch is not there. `build/lua_patches.json` holds
+the hash of every change for its row. Run it after every change to a vendored
+tree. With the archives there it takes a few seconds.
+
+### Planted faults
+
+```sh
+python3 Test/Controls/check.py            # every fault, about five minutes
+python3 Test/Controls/check.py limit      # those with a word in their file name
+```
+
+It plants the faults of `Test/Controls/faults` one at a time in a scratch copy and
+fails when the test that each one names does not notice. Run it after rewriting a
+test of the limits, the sandbox, the memory limit or host functions, or after moving
+one of their checks ([Test/Controls](Controls/README.md)).
 
 ### Beginner mistakes
 
@@ -1353,7 +1383,8 @@ failed and is left out. The plugin needs LuaScript (`-DXLUA_LUASCRIPT=ON`).
 real `UnityEngine*.dll` with the defines of iOS and Android players; both need
 `--netstandard DIR`. Then `Test/MobileSmoke/test_phone.py` runs `phone.py`
 against stand-ins for Unity, Xcode, `devicectl` and `adb`: both builds, a crash,
-and the message for each thing that can be missing. IL2CPP, stripping and the
+the message for each thing that can be missing, and `phone.py doctor` on a Mac
+that gets one thing after the other. IL2CPP, stripping and the
 real programs run only on the Mac with the phones.
 
 ## Lua's official test suites
@@ -1570,8 +1601,9 @@ Known failures (`KNOWN_FAILURES`), neither caused by our build:
   integer 0 and prints `+0`, not `-0`. It passes on x86_64.
 
 `build/luajit-2.1` carried no source patch until 2026-10-28; since then it
-has one, the stack level clamp in `lj_debug.c` (see build/LUA_PATCHES.md),
-so the run tests upstream LuaJIT with that patch and our build options.
+has the stack level clamp in `lj_debug.c`, and since 2026-12-24 the check of
+the C stack (see build/LUA_PATCHES.md), so the run tests upstream LuaJIT with
+the patches of its day and our build options.
 
 Results (2026-10-18), runner tests passed / standalone files passed, plus
 known failures:
@@ -3843,13 +3875,13 @@ reflection since 2026-10-19; `editor-osx-minimal-reflection` compiles the
 preset with its `XLUA_REFLECTION` opt-in):
 
 - **Editor** (both assemblies): the macOS, Windows and Linux editor defines;
-  with `HOTFIX_ENABLE`, with the thirteen feature defines (`XLUA_NO_SIGNATURE_LOADER`,
+  with `HOTFIX_ENABLE`, with the fourteen feature defines (`XLUA_NO_SIGNATURE_LOADER`,
   `XLUA_NO_TEMPLATE`, `XLUA_NO_UTIL`, `XLUA_NO_PROFILER`,
   `XLUA_NO_STREAMING_ASSETS_LOADER`, `XLUA_LOCK_METATABLES`, the bridge
   checks' `XLUA_BRIDGE_CHECKS` and `XLUA_NO_BRIDGE_CHECKS`, the bridge
   hardening defines `XLUA_RESTRICT_GETMETATABLE`, `XLUA_LOCK_XLUA_TABLE`,
-  `XLUA_RESTRICT_PRIVATE_ACCESS` and `XLUA_NO_LOAD_ASSEMBLY`, and
-  `XLUA_STRICT_INT_RANGE`), `THREAD_SAFE`,
+  `XLUA_RESTRICT_PRIVATE_ACCESS` and `XLUA_NO_LOAD_ASSEMBLY`,
+  `XLUA_STRICT_INT_RANGE` and `XLUA_STRICT_ARGUMENTS`), `THREAD_SAFE`,
   `GEN_CODE_MINIMIZE`, the old options (`FORCE_REFLECTION`, `GENERIC_SHARING`,
   `DISABLE_OBSOLETE_WARNING`, `NOT_GEN_WARNING`), and Android, iOS and WebGL as
   the active build target.
@@ -4217,6 +4249,14 @@ Test/Native/benchmark.sh /absolute/path/bench-out
 python3 Test/Native/benchmark.py --plugin 5.5.1=/absolute/path/libxlua.so --output /absolute/path/bench-out
 python3 Test/Native/benchmark.py --compare old/benchmark.json new/benchmark.json
 ```
+
+Since 2026-12-24 the script sets `MONO_THREADS_SUSPEND=preemptive` unless the
+variable is set, prints the mode and records it. Mono 6.8 on Linux starts in
+hybrid mode, where each call between C# and native code costs several times as
+much (`static_call`: 204 ns against 58). `lua_cs` and `cs_lua` numbers recorded
+on Linux before that date, also those in `docs/research` and `docs/design`,
+overstate these calls; compare them only with each other. Which mode Mono starts
+in on macOS and Windows, and which Unity's Mono uses, was not checked.
 
 `Test/Native/Benchmark.cs` holds the cases. Each case runs a fixed number of
 iterations: one warm-up run, five timed runs (`--runs`, `--warmup`; `--scale`

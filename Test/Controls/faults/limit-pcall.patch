@@ -1,0 +1,15 @@
+Fault: a stop that pcall caught is not armed again, so the script goes on after its limit
+Test: sandbox nothing ran after the stop that pcall caught
+
+diff --git a/build/xlua_core_limits.c b/build/xlua_core_limits.c
+--- a/build/xlua_core_limits.c
++++ b/build/xlua_core_limits.c
+@@ -316,7 +316,7 @@ static void core_hook(lua_State *L, lua_Debug *ar) {
+ 			reason = XLUA_LIMIT_TIME;
+ 		}
+ 		if (reason != 0) {
+-			stop_call(xc, reason);
++			xc->stop = reason;
+ 		}
+ 		else {
+ 			arm(xc, L);

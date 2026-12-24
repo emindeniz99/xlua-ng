@@ -7,7 +7,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | Message | Fix |
 | --- | --- |
 | `cannot load the native library xlua: it is missing, built for another platform or CPU` | Build or download the plugin for this platform and check its import settings ([native plugins](#where-is-the-native-plugin-source-and-how-do-i-build-it)). |
-| `wrong lib version expect:114 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
+| `wrong lib version expect:115 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
 | `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-delegateinterface-must-add-to-csharpcalllua-xxx)). |
 | `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
 | `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. |
@@ -24,8 +24,12 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `try to dispose a LuaEnv with C# callback!` | Release the delegates first ([details](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)). |
 | `this lua env had disposed!` | Something used the env, or a table, function or delegate from it, after `Dispose`: dispose the env last. |
 | `this LuaEnv belongs to thread 1 but is used from thread 7` | Call Lua from one thread ([details](#how-do-i-diagnose-crashes-when-multiple-threads-use-xlua)). Release players do not check this. |
+| No error, but `map['a']` is nil for a C# `Dictionary<string, V>` that has `a` | On a C# object a string key names a member. Use `map:get_Item('a')`, which raises for a missing key, or `local found, value = map:TryGetValue('a')`; write with `map:set_Item('a', v)`. A dictionary with number keys takes `map[5]`. |
+| No error, but `Get<SomeDelegate>("missing")` returns null, and calling it throws `NullReferenceException` in C# | There is no Lua function of that name: check the spelling, that the script ran, and that the function is not `local`. `Get` returns null for every class, delegate and interface type when the value is nil; test for null when the function is optional. |
 
-Some mistakes give no error. A C# method with one overload converts its arguments: a string that is no number, or nil, becomes 0 for an `int`, and a value of another kind becomes null for a class or delegate. An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
+Some mistakes give no error. A C# method with one overload converts its arguments: `obj:Hit()` and `obj:Hit('x')` pass 0 to an `int` parameter, and a value of another kind becomes null for a class or delegate. **In a new project, add the scripting define `XLUA_STRICT_ARGUMENTS`** (at least for the Editor and development builds): a missing argument, and a wrong value for a number or `bool`, then raise `bad argument #1 to 'Hit' (number expected, got no value)` ([details](XLua_API_EN.md#xlua_strict_arguments)).
+
+An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
 
 ## How do I use an xLua distribution package?
 

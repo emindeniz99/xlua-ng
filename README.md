@@ -64,6 +64,9 @@ use, a sandbox for untrusted scripts, and regression tests for its changes.
   sanitizers, fuzzing, Lua's and LuaJIT's own test suites, a Unity editor
   suite and player smoke tests ([Test/README.md](Test/README.md)).
 
+To choose between xLua-NG and an interpreter in pure C#, see
+[MoonSharp or xLua-NG](https://github.com/emindeniz99/moonsharp/blob/master/docs/choosing.md).
+
 Kept from upstream: calling C# from Lua and Lua from C# (delegates,
 interfaces, `LuaTable`, `LuaFunction`), hotfix of instrumented C# methods
 ([Hotfix guide](Assets/XLua/Doc/Hotfix_EN.md)), passing configured structs
@@ -255,6 +258,12 @@ public class HelloLua : MonoBehaviour
     }
 }
 ```
+
+In a new project, also add the scripting define `XLUA_STRICT_ARGUMENTS`
+(Project Settings > Player), at least for the Editor and development builds: a
+forgotten or wrong argument, such as `player:Hit()`, then raises an error
+instead of passing 0
+([details](Assets/XLua/Doc/XLua_API_EN.md#xlua_strict_arguments)).
 
 Each `LuaEnv` owns a Lua state. Keep one for the game's lifetime rather than
 creating one per call. A `LuaEnv` is not a sandbox: its scripts can reach C#

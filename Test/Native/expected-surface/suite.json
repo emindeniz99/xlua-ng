@@ -86,6 +86,13 @@
      ]
     },
     {
+     "name": "StrictArguments",
+     "static": true,
+     "overloads": [
+      "BridgeHardening.Defines::StrictArguments()"
+     ]
+    },
+    {
      "name": "StrictIntRange",
      "static": true,
      "overloads": [
@@ -1100,6 +1107,13 @@
      "static": true,
      "overloads": [
       "Coverage.LuaOptionsHelper::BigString(System.Int32)"
+     ]
+    },
+    {
+     "name": "CollectThenBigString",
+     "static": true,
+     "overloads": [
+      "Coverage.LuaOptionsHelper::CollectThenBigString(System.Int32)"
      ]
     },
     {
@@ -4803,6 +4817,14 @@
      ]
     },
     {
+     "name": "InterfaceStruct",
+     "static": true,
+     "overloads": [
+      "OverloadPick::InterfaceStruct(IOverloadThing)",
+      "OverloadPick::InterfaceStruct(OverloadStruct)"
+     ]
+    },
+    {
      "name": "LongInt",
      "static": true,
      "overloads": [
@@ -4917,6 +4939,14 @@
      ]
     },
     {
+     "name": "TableObject",
+     "static": true,
+     "overloads": [
+      "OverloadPick::TableObject(XLua.LuaTable)",
+      "OverloadPick::TableObject(System.Object)"
+     ]
+    },
+    {
      "name": "Two",
      "static": true,
      "overloads": [
@@ -4956,6 +4986,24 @@
     "OverloadPick::set_Item(System.Double,System.String)",
     "OverloadPick::set_Item(System.Int32,System.String)"
    ],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
+   "type": "OverloadStruct",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [
+    "X"
+   ],
+   "setters": [
+    "X"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
    "events": [],
    "lazy": [],
    "fallback": []
@@ -5266,6 +5314,146 @@
     "ptrVar",
     "uptrVar"
    ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "StrictArgs",
+   "kind": "class",
+   "constructors": [
+    "StrictArgs::.ctor()"
+   ],
+   "methods": [
+    {
+     "name": "Add",
+     "static": true,
+     "overloads": [
+      "StrictArgs::Add(System.Int32,System.Int32)"
+     ]
+    },
+    {
+     "name": "Four",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Four(System.Int32,System.Double,System.Boolean,System.String)"
+     ]
+    },
+    {
+     "name": "Hit",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Hit(System.Int32)"
+     ]
+    },
+    {
+     "name": "Join",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Join(System.String,System.Int32[])"
+     ]
+    },
+    {
+     "name": "Maybe",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Maybe(System.Nullable`1[System.Int32])"
+     ]
+    },
+    {
+     "name": "Opt",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Opt(System.Int32,System.Int32)",
+      "StrictArgs::Opt(System.Int32,System.Int32) -1"
+     ]
+    },
+    {
+     "name": "Out",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Out(System.Int32&)"
+     ]
+    },
+    {
+     "name": "Ref",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Ref(System.Int32&)"
+     ]
+    },
+    {
+     "name": "Say",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Say(System.String)"
+     ]
+    },
+    {
+     "name": "Scale",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Scale(System.Single)"
+     ]
+    },
+    {
+     "name": "Show",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Show(System.Boolean)"
+     ]
+    },
+    {
+     "name": "Sum",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Sum(System.Int32[])"
+     ]
+    },
+    {
+     "name": "Take",
+     "static": false,
+     "overloads": [
+      "StrictArgs::Take(StrictArgs)"
+     ]
+    },
+    {
+     "name": "Twice",
+     "static": false,
+     "overloads": [
+      "StrictArgsExtensions::Twice(StrictArgs,System.Int32)"
+     ]
+    }
+   ],
+   "getters": [
+    "Field",
+    "Flag",
+    "Name",
+    "StaticField static",
+    "StaticProp static"
+   ],
+   "setters": [
+    "Field",
+    "Flag",
+    "Name",
+    "StaticField static",
+    "StaticProp static"
+   ],
+   "operators": [],
+   "indexers": [],
+   "newindexers": [],
+   "events": [],
+   "lazy": []
+  },
+  {
+   "type": "StrictArgsExtensions",
+   "kind": "class",
+   "constructors": [],
+   "methods": [],
+   "getters": [],
+   "setters": [],
    "operators": [],
    "indexers": [],
    "newindexers": [],
@@ -7148,7 +7336,8 @@
   "Coverage.LazyExtended <- Coverage.MemberExtensions::ExtensionOnly(Coverage.LazyExtended)",
   "Coverage.FilteredReflected <- Coverage.MemberExtensions::HiddenExtension(Coverage.FilteredReflected)",
   "Coverage.PrivateExtended <- Coverage.MemberExtensions::Method(Coverage.PrivateExtended,System.String)",
-  "Coverage.AssemblyConfiguredTarget <- Coverage.AssemblyConfiguredExtensions::Plus(Coverage.AssemblyConfiguredTarget,System.Int32)"
+  "Coverage.AssemblyConfiguredTarget <- Coverage.AssemblyConfiguredExtensions::Plus(Coverage.AssemblyConfiguredTarget,System.Int32)",
+  "StrictArgsReflect <- StrictArgsReflectExtensions::Twice(StrictArgsReflect,System.Int32)"
  ],
  "structs": [
   {
@@ -7369,6 +7558,17 @@
    "groups": []
   },
   {
+   "type": "OverloadStruct",
+   "kind": "value",
+   "pushed": true,
+   "flag": 0,
+   "size": 4,
+   "fields": [
+    "X System.Int32"
+   ],
+   "groups": []
+  },
+  {
    "type": "PackAsTableStruct",
    "kind": "value",
    "pushed": true,
@@ -7542,6 +7742,7 @@
   "Gen5FloatStruct root",
   "Gen6FloatStruct root",
   "NoReflection.ConvertedStruct root",
+  "OverloadStruct root",
   "PackAsTableStruct root",
   "Pedding",
   "StaticPusherStructA root",

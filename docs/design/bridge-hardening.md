@@ -42,7 +42,9 @@ Each item of the 2026-10-18 family falls in one of three classes:
 Not in this family and not changed here: `XLUA_REDUCED_DEBUG` already
 follows the build type (B below); `XLUA_STRICT_INT_RANGE` refuses values a
 script may pass on purpose (300 for a `byte`), so it is a preset question
-of its own ([backlog.md](backlog.md)); the struct table rule of
+of its own ([backlog.md](backlog.md)); `XLUA_STRICT_ARGUMENTS` refuses calls
+that correct old scripts make (a missing last argument), so it is opt-in and in no
+preset; the struct table rule of
 [xLua#751](https://github.com/Tencent/xLua/issues/751) became a fix in
 every preset on 2026-10-19.
 

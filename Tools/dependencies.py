@@ -337,7 +337,7 @@ def build():
     assert relver == "1795877850"  # = commit time 2026-11-28T14:57:30Z
     add(row("runtime", "LuaJIT", f"2.1.{relver}", "`build/luajit-2.1`", "MIT", "https://luajit.org/",
             "v2.1 branch head b82d612f (2026-11-28; LuaJIT checked 2026-12-23)", "current",
-            "Rolling v2.1 branch at upstream commit b82d612fe6d4d9901e63cb9fb9d7ddd201b03180; the version suffix is .relver (commit time). Upstream publishes no release tags for 2.1. One xLua patch, the stack level clamp in lj_debug.c (build/LUA_PATCHES.md). The iOS LuaJIT script is legacy (see native tooling); the Android script follows LuaJIT's NDK clang cross-compile instructions.",
+            "Rolling v2.1 branch at upstream commit b82d612fe6d4d9901e63cb9fb9d7ddd201b03180; the version suffix is .relver (commit time). Upstream publishes no release tags for 2.1. Two xLua patches, the stack level clamp in lj_debug.c and the check of the C stack, and a build script for the static C runtime (build/LUA_PATCHES.md). The iOS LuaJIT script is legacy (see native tooling); the Android script follows LuaJIT's NDK clang cross-compile instructions.",
             purl="pkg:github/LuaJIT/LuaJIT@b82d612fe6d4d9901e63cb9fb9d7ddd201b03180",
             vdisp=f"2.1.{relver} (b82d612f)", vcs="https://github.com/LuaJIT/LuaJIT"))
     sock = re.search(r'LUASOCKET_VERSION\s+"LuaSocket ([^"]+)"', read("build/luasocket/luasocket.h")).group(1)

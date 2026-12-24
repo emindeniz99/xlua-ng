@@ -31,7 +31,9 @@
 #include <string.h>
 #include <time.h>
 
-#if !defined(USING_LUAJIT) && !defined(XLUA_AMALGAMATION)
+#if defined(USING_LUAJIT)
+#include "lj_obj.h"
+#elif !defined(XLUA_AMALGAMATION)
 #include "lstate.h"
 #include "ldo.h"
 #include "lstring.h"
@@ -793,6 +795,29 @@ static int raise_recorded_error(lua_State *L) {
 	return lua_error(L);
 }
 
+/* The first two upvalues of the running trampoline: the C# function, NULL when
+ * debug.setupvalue put another value there, and whether C# recorded an error.
+ * Every call of a C# function reads them. PUC Lua reads its closure, which the
+ * API would look up for each (about 60 instructions of 900 to 1,700); the
+ * closure stays while its function runs. The C# function has no upvalues.
+ * lua_tocfunction also answers for a C closure, which would run with the
+ * trampoline's upvalues, and the trampoline itself until the C stack ends. */
+#if defined(USING_LUAJIT)
+static lua_CFunction trampoline_function(lua_State *L) {
+	cTValue *fn = &curr_func(L)->c.upvalue[0];
+	return tvisfunc(fn) && funcV(fn)->c.nupvalues == 0 ? lua_tocfunction(L, lua_upvalueindex(1)) : NULL;
+}
+
+#define trampoline_error(L) lua_toboolean(L, lua_upvalueindex(2))
+#else
+static lua_CFunction trampoline_function(lua_State *L) {
+	const TValue *fn = &running_closure(L)->upvalue[0];
+	return ttislcf(fn) ? fvalue(fn) : NULL;
+}
+
+#define trampoline_error(L) (!l_isfalse(&running_closure(L)->upvalue[1]))
+#endif
+
 /* C# functions (lua_CSFunction) are called through a trampoline closure. C#
  * cannot raise a Lua error: a longjmp through managed frames is undefined
  * behaviour. It records the error instead (xlua_csharp_str_error,
@@ -801,7 +826,7 @@ static int raise_recorded_error(lua_State *L) {
  * error from an overdraft (xlua_core_alloc) wins over the recorded error;
  * the flag is reset first either way. */
 static int csharp_function_wrap(lua_State *L) {
-	lua_CFunction fn = (lua_CFunction)lua_tocfunction(L, lua_upvalueindex(1));
+	lua_CFunction fn = trampoline_function(L);
 	xlua_core_t *xc;
 	c_calls outer;
 	int ret;
@@ -812,7 +837,7 @@ static int csharp_function_wrap(lua_State *L) {
 	xc = managed_enter(L, &outer);
     ret = fn(L);
 
-    if (lua_toboolean(L, lua_upvalueindex(2)))
+    if (trampoline_error(L))
     {
         lua_pushboolean(L, 0);
         lua_replace(L, lua_upvalueindex(2));
@@ -866,7 +891,7 @@ static int csharp_function_wrapper_wrapper(lua_State *L) {
 	xc = managed_enter(L, &outer);
 	ret = g_csharp_wrapper_caller(L, (int)lua_tointeger(L, lua_upvalueindex(1)), lua_gettop(L));
 
-    if (lua_toboolean(L, lua_upvalueindex(2)))
+    if (trampoline_error(L))
     {
         lua_pushboolean(L, 0);
         lua_replace(L, lua_upvalueindex(2));

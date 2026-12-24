@@ -1,0 +1,35 @@
+diff --git a/build/xlua.c b/build/xlua.c
+index eec3eb7..a4809d7 100644
+--- a/build/xlua.c
++++ b/build/xlua.c
+@@ -1094,7 +1094,7 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
+  * for nil, or when there is no table. PUC Lua finds a name, a short string, in
+  * the table itself: the API takes six calls, about 150 instructions, for it. */
+ static int push_member(lua_State *L, int n) {
+-#if !defined(USING_LUAJIT)
++#if 0
+ 	const TValue *members = &running_closure(L)->upvalue[n - 1];
+ 	const TValue *name = running_value(L, 2);
+ 	if (name != NULL && ttisshrstring(name) && ttistable(members)) {
+@@ -1138,7 +1138,7 @@ static int push_member(lua_State *L, int n) {
+ #define XLUA_COLLECTED (-2)
+ 
+ static void check_collected(lua_State *L) {
+-#if defined(USING_LUAJIT)
++#if 1
+ 	int *udata = (int *)lua_touserdata(L, 1);
+ 	if (udata != NULL && userdata_size(L, 1) >= sizeof(int) && *udata == XLUA_COLLECTED) {
+ #else
+diff --git a/build/xlua_core.c b/build/xlua_core.c
+index 7bc3db7..53dc121 100644
+--- a/build/xlua_core.c
++++ b/build/xlua_core.c
+@@ -798,7 +798,7 @@ static int raise_recorded_error(lua_State *L) {
+  * Every call of a C# function reads them. PUC Lua reads its closure, which the
+  * API would look up for each (about 60 instructions of 900 to 1,700); the
+  * closure stays while its function runs. */
+-#if defined(USING_LUAJIT)
++#if 1
+ #define trampoline_function(L) lua_tocfunction(L, lua_upvalueindex(1))
+ #define trampoline_error(L) lua_toboolean(L, lua_upvalueindex(2))
+ #else

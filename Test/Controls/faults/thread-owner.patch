@@ -1,0 +1,15 @@
+Fault: two threads use one script at the same time
+Test: core TestCoroutineThreadCheck
+
+diff --git a/Assets/XLua/Core/LuaScript.cs b/Assets/XLua/Core/LuaScript.cs
+--- a/Assets/XLua/Core/LuaScript.cs
++++ b/Assets/XLua/Core/LuaScript.cs
+@@ -253,7 +253,7 @@ namespace XLua
+             if (checkThread)
+             {
+                 int thread = Environment.CurrentManagedThreadId;
+-                if (thread != ownerThread)
++                if (thread != ownerThread && ownerThread == Unclaimed)
+                 {
+                     ClaimOrRefuse(thread);
+                 }

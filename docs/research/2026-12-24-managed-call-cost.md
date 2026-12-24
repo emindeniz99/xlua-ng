@@ -1,6 +1,8 @@
 # Where a Lua call into C# spends its instructions (generated bindings)
 
 Date: 2026-12-24. Measurement only; no code was changed.
+What changed afterwards, with the same counts repeated, is in
+[2026-12-24-call-cost.md](2026-12-24-call-cost.md).
 
 Marks: [C] confirmed by a run here, [S] secondary, [U] unconfirmed.
 

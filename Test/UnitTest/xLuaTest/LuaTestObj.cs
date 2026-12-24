@@ -2155,6 +2155,66 @@ public class IntegerSlots
 	public static string PickByte(float v) { return "float"; }
 }
 
+// Methods with one overload, fields and properties for XLUA_STRICT_ARGUMENTS
+// (CaseArgumentsFollowTheDefine in luaCallCs.lua): bound by generated or
+// emitted wrappers, and the same members by reflection.
+[LuaCallCSharp]
+public class StrictArgs
+{
+	public int Field;
+	public string Name;
+	public static int StaticField;
+	public bool Flag { get; set; }
+	public static float StaticProp { get; set; }
+	public string Hit(int damage) { return damage.ToString(); }
+	public string Scale(float f) { return f.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+	public string Show(bool on) { return on.ToString(); }
+	public string Say(string text) { return text ?? "null"; }
+	public string Take(StrictArgs other) { return other == null ? "null" : "object"; }
+	public string Maybe(int? n) { return n == null ? "null" : n.ToString(); }
+	public string Opt(int a, int b = 5) { return a + "," + b; }
+	public string Four(int a, double b, bool c, string d) { return a + "," + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + c + "," + (d ?? "null"); }
+	public static int Add(int a, int b) { return a + b; }
+	public string Ref(ref int a) { a++; return "ref"; }
+	public string Out(out int a) { a = 9; return "9"; }
+	public string Sum(params int[] ns) { int sum = 0; foreach (int n in ns) sum += n; return sum.ToString(); }
+	public string Join(string first, params int[] ns) { return (first ?? "null") + ":" + ns.Length; }
+}
+
+[LuaCallCSharp]
+public static class StrictArgsExtensions
+{
+	public static string Twice(this StrictArgs o, int n) { return (2 * n).ToString(); }
+}
+
+internal class StrictArgsReflect
+{
+	public int Field;
+	public string Name;
+	public static int StaticField;
+	public bool Flag { get; set; }
+	public static float StaticProp { get; set; }
+	public string Hit(int damage) { return damage.ToString(); }
+	public string Scale(float f) { return f.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+	public string Show(bool on) { return on.ToString(); }
+	public string Say(string text) { return text ?? "null"; }
+	public string Take(StrictArgsReflect other) { return other == null ? "null" : "object"; }
+	public string Maybe(int? n) { return n == null ? "null" : n.ToString(); }
+	public string Opt(int a, int b = 5) { return a + "," + b; }
+	public string Four(int a, double b, bool c, string d) { return a + "," + b.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + c + "," + (d ?? "null"); }
+	public static int Add(int a, int b) { return a + b; }
+	public string Ref(ref int a) { a++; return "ref"; }
+	public string Out(out int a) { a = 9; return "9"; }
+	public string Sum(params int[] ns) { int sum = 0; foreach (int n in ns) sum += n; return sum.ToString(); }
+	public string Join(string first, params int[] ns) { return (first ?? "null") + ":" + ns.Length; }
+}
+
+[ReflectionUse]
+internal static class StrictArgsReflectExtensions
+{
+	public static string Twice(this StrictArgsReflect o, int n) { return (2 * n).ToString(); }
+}
+
 // Not public, so the bridge wraps it with reflection in every run.
 internal class IntegerSlotsReflect
 {
@@ -2232,6 +2292,9 @@ public class OverloadBase : IOverloadThing { }
 public class OverloadDerived : OverloadBase { }
 // Implements IOverloadThing without deriving from OverloadBase (CaseOverloadTypeCache).
 public class OverloadOther : IOverloadThing { }
+[LuaCallCSharp]
+[GCOptimize]
+public struct OverloadStruct : IOverloadThing { public int X; }
 
 [LuaCallCSharp]
 public class OverloadPick
@@ -2278,6 +2341,10 @@ public class OverloadPick
 	public static string InterfaceBase(OverloadBase v) { return "base"; }
 	public static string ObjectTable(object v) { return "object"; }
 	public static string ObjectTable(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(object v) { return "object"; }
+	public static string InterfaceStruct(IOverloadThing v) { return "interface"; }
+	public static string InterfaceStruct(OverloadStruct v) { return "struct"; }
 	public static string Two(double a, double b) { return "double,double"; }
 	public static string Two(int a, int b) { return "int,int"; }
 	public static string Mixed(double a, string b) { return "double,string"; }
@@ -2349,6 +2416,10 @@ internal class OverloadPickReflect
 	public static string InterfaceBase(OverloadBase v) { return "base"; }
 	public static string ObjectTable(object v) { return "object"; }
 	public static string ObjectTable(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(XLua.LuaTable v) { return "table"; }
+	public static string TableObject(object v) { return "object"; }
+	public static string InterfaceStruct(IOverloadThing v) { return "interface"; }
+	public static string InterfaceStruct(OverloadStruct v) { return "struct"; }
 	public static string Two(double a, double b) { return "double,double"; }
 	public static string Two(int a, int b) { return "int,int"; }
 	public static string Mixed(double a, string b) { return "double,string"; }

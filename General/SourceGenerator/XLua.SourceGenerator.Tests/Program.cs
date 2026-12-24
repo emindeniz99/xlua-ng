@@ -1036,11 +1036,12 @@ namespace Game {
         Assert.Compiles(run);
         Func<string, string> source = name => run.Result.GeneratedSources.Select(s => s.SourceText.ToString()).Single(s => s.Contains("// Game." + name + "\n") && s.Contains("__Register"));
         string together = source("Together");
-        Assert.True(together.Contains("GetSelfAndValues(translator, L, 0x3120,"), "a float, a byte and a bool");
-        Assert.True(together.Contains("GetSelfAndValues(translator, L, 0x10,"), "an int property");
+        Assert.True(together.Contains("GetSelfAndValues(L, out translator, 0x3120,"), "a float, a byte and a bool");
+        Assert.True(together.Contains("GetSelfAndValues(L, out translator, 0x10,"), "an int property");
         Assert.True(together.Contains("GetValues(L, 0x210,"), "a long and a double of a static method");
         Assert.True(together.Contains("byte _y = (gen_valid & 2) != 0 ? unchecked((byte)gen_value1) : global::XLua.LuaDLL.Bridge.xlua_checkbyte(L, 3);"),
             "an integer that is refused goes to its check, which raises the error");
+        Assert.True(source("Apart").Contains("global::Game.Apart gen_to_be_invoked = (global::Game.Apart)global::XLua.Binding.BindingApi.GetSelf(L, out translator);"), "GetSelf");
         foreach (string name in new[] { "Apart", "Value" }) Assert.True(!source(name).Contains("GetSelfAndValues") && !source(name).Contains(".GetValues("), name);
     }
 
@@ -2290,6 +2291,35 @@ namespace Game
         // TranslateToEnumToTop, as LuaEnumWrapGCM.tpl.txt does.
         var big = gcm.Result.GeneratedSources.Single(s => s.HintName.StartsWith("W_Game_Big_")).SourceText.ToString();
         Assert.True(big.Contains("\"__CastFrom\", translator.__CastFrom);") && big.Contains("catch (global::System.Exception e)"), big);
+    }
+
+    // XLUA_STRICT_ARGUMENTS adds lines with BindingApi.CheckArguments to the
+    // wrappers when XLua was compiled with it, and changes nothing else.
+    public static void StrictArgumentsAddOnlyChecks()
+    {
+        const string source = Usings + "[LuaCallCSharp] public class Tank { public int Hp; public bool On { get; set; } public string Name; public DayOfWeek Day;"
+            + " public Tank(int hp) { } public void Hit(int damage, float f, DayOfWeek d, out int left, string by) { left = 0; } public void None() { }"
+            + " public static int Sum(string s, params int[] n) { return 0; } public void Two(int a) { } public void Two(string a) { } public void Opt(int a = 1) { } }";
+        var parse = Harness.ParseWith("XLUA_STRICT_ARGUMENTS");
+        foreach (var wrapperSource in new[] { source, WrapperSource })
+        {
+            var plain = Harness.Generate("Game", wrapperSource);
+            // The define of the assembly alone changes nothing: XLua decides.
+            var alone = Harness.Generate(Harness.Compile("Game", new[] { wrapperSource }, null, parse));
+            var strict = Harness.Generate(Harness.Compile("Game", new[] { wrapperSource }, new[] { Harness.RuntimeWith("XLUA_STRICT_ARGUMENTS") }, parse));
+            Assert.Compiles(strict);
+            foreach (var file in plain.Result.GeneratedSources)
+            {
+                string text = file.SourceText.ToString();
+                Assert.True(!text.Contains("CheckArguments"), "a check without the define:\n" + text);
+                Assert.Equal(text, alone.Source(file.HintName), file.HintName);
+                Assert.Equal(text, string.Join("\n", strict.Source(file.HintName).Split('\n').Where(l => !l.Contains(".CheckArguments("))), file.HintName);
+            }
+            if (wrapperSource != source) continue;
+            var checks = WrapperFiles(strict).SelectMany(s => s.Split('\n')).Where(l => l.Contains(".CheckArguments("))
+                .Select(l => l.Trim().Replace("global::XLua.Binding.BindingApi.CheckArguments", "")).OrderBy(l => l, StringComparer.Ordinal);
+            Assert.Equal("(L, 1, \"oi*\"); (L, 2, \"b\"); (L, 2, \"i\"); (L, 2, \"in-o\");", string.Join(" ", checks), "the checks");
+        }
     }
 
     // Delegate, interface and hotfix bridges and the GCOptimize code do not

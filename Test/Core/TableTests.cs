@@ -273,6 +273,8 @@ function rawlength(t) return rawlen(t) end
                     }
                 }
                 Check(!stale.IsValid, "a borrowed table ends with its step");
+                Equal("(stale pair)", old.ToString(), "ToString of a pair whose step is over");
+                Equal("(stale pair)", default(LuaPair).ToString(), "ToString of no pair");
                 Throws<ObjectDisposedException>(() => stale.GetTable("inner"), "a stale borrowed handle");
                 Throws<InvalidOperationException>(() => { var k = old.Key; }, "a pair of an earlier step");
                 Equal(more ? 3 : 2, lua.LiveHandles, "an unfinished iteration counts, a finished one not");
@@ -544,6 +546,7 @@ function rawlength(t) return rawlen(t) end
             LuaKey k = lua.Key("count");
             Check(k.IsValid && k.Name == "count" && k.Script == lua, "a key");
             Check(lua.Key("count").Equals(k), "the same name gives the same key");
+            Check(!lua.Key("other").Equals(k), "another name gives another key");
             Equal(7L, cfg.GetLong(k), "GetLong(LuaKey)");
             Equal(7L, cfg.Get(k, 0L), "Get(LuaKey, fallback)");
             Equal(5L, cfg.Get(lua.Key("missing"), 5L), "a missing key");
@@ -553,6 +556,12 @@ function rawlength(t) return rawlen(t) end
             Equal("x", cfg.GetString("名前"), "a UTF-8 key");
             Equal(1, lua.LiveHandles, "keys are not handles");
             Throws<ArgumentException>(() => cfg.GetLong(default(LuaKey)), "default(LuaKey)");
+            Check(!default(LuaKey).IsValid && default(LuaKey).ToString() == "(no key)", "default(LuaKey) is no key");
+            var other = new LuaScript(new LuaOptions());
+            LuaKey late = other.Key("count");
+            Check(late.IsValid, "a key of another script");
+            other.Dispose();
+            Check(!late.IsValid, "a key after its script");
             // Many lookups of the same name make no new native key.
             long before = lua.MemoryUsed;
             for (int i = 0; i < 1000; i++) lua.Key("count");
