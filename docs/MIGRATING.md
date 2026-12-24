@@ -1,7 +1,8 @@
 # Migrating from Tencent/xLua
 
 Behaviour that differs from upstream [Tencent/xLua](https://github.com/Tencent/xLua),
-for projects moving to xlua-ng. Fixes of upstream bugs, with issue links,
+for projects moving to xlua-ng. Start with [UPGRADING.md](UPGRADING.md), one page
+with what most projects meet. Fixes of upstream bugs, with issue links,
 are listed in [UPSTREAM.md](../UPSTREAM.md); this page covers what can change
 how existing code behaves. Every behaviour change is added here when it lands.
 
