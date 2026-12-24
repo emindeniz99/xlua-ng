@@ -197,6 +197,62 @@ namespace HotfixFixture.SecondSG
         public virtual int InVirtual(in int x) { return x; }
         public virtual int RefReadonlyVirtual(ref readonly int x) { return x; }
     }
+
+    // A constructor hotfix goes in before every `ret`, and the branches to an old
+    // `ret` move to the hotfix. With -optimize+, as players are compiled, the
+    // empty case 2 and the default of this switch jump straight to the `ret`:
+    // a switch has an array of targets, which the injector did not redirect, so
+    // those two cases returned without the patch.
+    [Hotfix]
+    public class RemoteCtorSwitch
+    {
+        public int V;
+        public RemoteCtorSwitch(int k)
+        {
+            switch (k)
+            {
+                case 0: V = 10; break;
+                case 1: V = 11; break;
+                case 2: break;
+                case 3: V = 13; break;
+                case 4: V = 14; break;
+            }
+        }
+    }
+
+    [Hotfix(HotfixFlag.Inline)]
+    public class RemoteCtorSwitchInline
+    {
+        public int V;
+        public RemoteCtorSwitchInline(int k)
+        {
+            switch (k)
+            {
+                case 0: V = 10; break;
+                case 1: V = 11; break;
+                case 2: break;
+                case 3: V = 13; break;
+                case 4: V = 14; break;
+            }
+        }
+    }
+
+    public static class RemoteCtorProbe
+    {
+        public static string Switch()
+        {
+            var text = "";
+            for (int k = 0; k < 6; k++) text += (k == 0 ? "" : ",") + new RemoteCtorSwitch(k).V;
+            return text;
+        }
+
+        public static string SwitchInline()
+        {
+            var text = "";
+            for (int k = 0; k < 6; k++) text += (k == 0 ? "" : ",") + new RemoteCtorSwitchInline(k).V;
+            return text;
+        }
+    }
 }
 
 namespace System.Runtime.CompilerServices

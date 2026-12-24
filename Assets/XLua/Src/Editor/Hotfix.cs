@@ -1358,6 +1358,20 @@ namespace XLua
                         instruction.Operand = originToNewTarget[target];
                     }
                 }
+                // A switch has one target per case. An optimizing compiler sends a
+                // case with an empty body straight to the ret; left alone, that
+                // case returned without the constructor's hotfix.
+                Instruction[] targets = instruction.Operand as Instruction[];
+                if (targets != null)
+                {
+                    for (int i = 0; i < targets.Length; i++)
+                    {
+                        if (originToNewTarget.ContainsKey(targets[i]))
+                        {
+                            targets[i] = originToNewTarget[targets[i]];
+                        }
+                    }
+                }
             }
 
             // A try block or handler that ended at an old ret (a try/finally or

@@ -1074,6 +1074,9 @@ namespace HotfixFixture
             Func<string, string> odd = name =>
                 (string)second.GetType("HotfixFixture.SecondSG.RemoteOddProbe", true).GetMethod(name).Invoke(null, null);
             var odds = new[] { "Plain", "Inline", "Generic" };
+            // RemoteCtorSwitch*: V after each of new T(0) to new T(5).
+            Func<string, string> ctorProbe = name =>
+                (string)second.GetType("HotfixFixture.SecondSG.RemoteCtorProbe", true).GetMethod(name).Invoke(null, null);
             // Overrides under a generic base class chain, and what base(self):Who() must reach.
             var genericBases = new[]
             {
@@ -1086,6 +1089,8 @@ namespace HotfixFixture
                 foreach (var rt in refArgs) Check(phase + " " + rt + ".Ref", byRef(rt, "Ref"), "5,5");
                 foreach (var g in genericBases) Check(phase + " " + g[0] + ".Who", (string)call(g[0], "Who", null), g[0]);
                 foreach (var o in odds) Check(phase + " RemoteOdd " + o, odd(o), "3,8,4,2");
+                Check(phase + " RemoteCtorSwitch", ctorProbe("Switch"), "10,11,0,13,14,0");
+                Check(phase + " RemoteCtorSwitchInline", ctorProbe("SwitchInline"), "10,11,0,13,14,0");
                 Check(phase + " RemoteKeyed.Neg", (int)call("RemoteKeyed", "Neg", new object[] { 5 }), 5);
                 Check(phase + " RemoteKeyed.Name", (string)call("RemoteKeyed", "Name", new object[] { "x" }), "x");
                 Check(phase + " RemoteInline.Twice", (int)call("RemoteInline", "Twice", new object[] { 4 }), 4);
@@ -1134,6 +1139,9 @@ namespace HotfixFixture
                     for _, leaf in ipairs({S.GenLeaf, S.GenLeaf2, S.GenLeaf3, S.GenLeaf4}) do
                         xlua.hotfix(leaf, 'Who', function(self) return 'lua+' .. base(self):Who() end)
                     end
+                    for _, t in ipairs({S.RemoteCtorSwitch, S.RemoteCtorSwitchInline}) do
+                        xlua.hotfix(t, '.ctor', function(self, k) self.V = self.V + 1000 end)
+                    end
                     -- The methods the injector skipped stay as they are; the init accessor and Good are patched.
                     for _, t in ipairs({S.RemoteOdd, S.RemoteOddInline, S.RemoteOddGeneric(CS.System.String)}) do
                         xlua.hotfix(t, {Good = function(self, a) return a * 10 end; set_Init = function(self, v) end})
@@ -1163,6 +1171,9 @@ namespace HotfixFixture
             foreach (var rt in refArgs) Check("patched " + rt + ".Ref (the extra result written back)", byRef(rt, "Ref"), "50,99");
             foreach (var g in genericBases) Check("patched " + g[0] + ".Who (base(self) under a generic base)", (string)call(g[0], "Who", null), "lua+" + g[1]);
             foreach (var o in odds) Check("patched RemoteOdd " + o + " (init accessor and Good; the skipped methods run as written)", odd(o), "3,8,0,20");
+            Check("patched RemoteCtorSwitch..ctor (every case of the switch, also those that jump to the ret)", ctorProbe("Switch"),
+                "1010,1011,1000,1013,1014,1000");
+            Check("patched RemoteCtorSwitchInline..ctor", ctorProbe("SwitchInline"), "1010,1011,1000,1013,1014,1000");
             env.DoString(@"
                 local S = CS.HotfixFixture.SecondSG
                 xlua.hotfix(CS.HotfixFixture.Keyed, 'Neg', nil)
@@ -1186,6 +1197,7 @@ namespace HotfixFixture
                 for _, t in ipairs({S.RemoteOdd, S.RemoteOddInline, S.RemoteOddGeneric(CS.System.String)}) do
                     xlua.hotfix(t, {Good = false, set_Init = false})
                 end
+                for _, t in ipairs({S.RemoteCtorSwitch, S.RemoteCtorSwitchInline}) do xlua.hotfix(t, '.ctor', nil) end
             ");
             checkOriginal("restored");
         }
