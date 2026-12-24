@@ -1444,6 +1444,19 @@ PHONE_SCRIPTS=$PWD/Test python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DA
 
 The app itself, the real programs and ARM run only on the Mac with the phones.
 
+## Vector maths against Unity's
+
+`check_struct_maths` in `native_regression.py` tests `xlua_struct_maths` without
+C#: also what a wrong or failing C# function does. `Test/Native/StructMaths/Maths.cs`
+compares it bit by bit with Unity's own types as IL2CPP code. Run it when that code
+or the version of Unity changes:
+
+```sh
+python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.0.85f1 \
+    --plugin BUILD/libxlua.so --output DIR --stripping High --define XLUA_STRICT_ARGUMENTS \
+    --main Test/Native/StructMaths/Maths.cs
+```
+
 ## Lua's official test suites
 
 `Test/Native/lua_tests.py` runs the test suites from <https://www.lua.org/tests/>
@@ -2914,7 +2927,8 @@ library that has `LuaScript`). Results for 2021.3 and 2022.3:
 and `Il2cppLinux/GcCheck.cpp`, which searches the heap for references that were
 stored without a write barrier; exit code 97 and `GC_CHECK FAIL` mean that there
 is one, or, with `0 searches`, that it never looked. `GC_DROP=1000000` in the
-environment leaves out one of a million, as a control. Results:
+environment leaves out one of a million, as a control. `gc_check.sh` runs three
+programs so, and `test_gc_check.py` checks its verdict without Unity. Results:
 [2026-12-24-incremental-collector.md](../docs/research/2026-12-24-incremental-collector.md).
 
 The first command keeps the suite's own types, as a game does with

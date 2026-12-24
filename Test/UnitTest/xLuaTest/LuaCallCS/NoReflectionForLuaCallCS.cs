@@ -228,6 +228,8 @@ namespace NoReflection
                 case "object": return new ArrayList { null, 1, "b" };
                 case "mixed": return new ArrayList { new KeyValuePair<string, int>("x", 1), 7, "b", new KeyValuePair<int, string>(9, "y"), null, 0.5 };
                 case "objects": return new List<object> { 3, new KeyValuePair<string, int>("x", 1), 4 };
+                case "nullkey": return new ArrayList { new KeyValuePair<string, int>("x", 1), new KeyValuePair<string, int>(null, 2), 7 };
+                case "nullkeys": return new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>(null, 2), new KeyValuePair<string, int>("y", 3) };
                 case "empty": return new List<int>();
                 case "pairs": return new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>("x", 1), new KeyValuePair<string, int>("y", 2) };
                 case "map": return new SortedDictionary<int, string> { { 1, "one" }, { 2, null } };

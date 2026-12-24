@@ -13,6 +13,7 @@ The parts calls, move, near, events, text, coroutines, timers and bullets are th
 | `idioms.lua` | One line of a script at a time |
 | `World.cs` | The C# side of the game; the phone test runs it, too |
 | `Program.cs` | The measurements; its head lists the modes |
+| `Calls.cs` | What each kind of call of a frame costs, beside plain C#; a program of its own, built with `World.cs` ([results](../../docs/research/2026-12-24-frame-calls.md)) |
 | `run.py` | Runs them for one or more builds and libraries in turn |
 
 It needs the tools of a Unity editor, but no licence: see [il2cpp_linux.py](../UnityMatrix/il2cpp_linux.py). `U` is the editor's

@@ -2351,6 +2351,32 @@ function CMyTestCaseLuaCallCSCoverage.CaseDelegateCalls(self)
     end
 end
 
+-- An indexer by an integer takes integers only: any other key is the name of a member or an error.
+function CMyTestCaseLuaCallCSCoverage.CaseIndexerByInteger(self)
+    local C = CS.Coverage
+    for _, o in ipairs({ C.ByInt(), C.ByIntChild() }) do
+        ASSERT_EQ(o[0], "at 0")
+        ASSERT_EQ(o[-5], "at -5")
+        ASSERT_EQ(o[7.0], "at 7")
+        ASSERT_EQ(o[2147483647], "at 2147483647")
+        ASSERT_EQ(o.Name, "member")
+        ASSERT_EQ(o.Missing, nil)
+        ASSERT_EQ(o["1"], nil)
+        ASSERT_EQ(o[true], nil)
+        ASSERT_EQ(pcall(function() return o[1.5] end) and o[1.5], nil)
+        local ok, text = pcall(function() return o[13] end)
+        ASSERT_EQ(ok, false)
+        ASSERT_EQ(text:find("no 13", 1, true) ~= nil, true)
+        o[3] = "x"
+        ASSERT_EQ(o.Name, "3x")
+    end
+    ASSERT_EQ(C.ByIntChild().Own, 1)
+    ASSERT_EQ(C.ByByte()[200], 200)
+    local index = debug.getmetatable(C.ByInt()).__index
+    ASSERT_EQ(pcall(index, C.ByByte(), 1) and index(C.ByByte(), 1) or nil, nil)
+    ASSERT_EQ(pcall(index, {}, 1) and index({}, 1) or nil, nil)
+end
+
 -- The fields of a packed struct, which xlua.c reads and writes, are those of a
 -- class with the same fields, which C# does: values, conversions and errors.
 function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)

@@ -143,6 +143,7 @@ xlua_running
 xlua_set_csharp_wrapper_caller
 xlua_setglobal
 xlua_struct_fields
+xlua_struct_maths
 xlua_struct_probe
 xlua_tag
 xlua_to_values

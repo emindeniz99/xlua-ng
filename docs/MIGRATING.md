@@ -51,7 +51,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `[GCOptimize]` structs with a non-public instance field: a property, a `record struct`, `DateTime`, `int?` (also as a field of another struct) | The public fields and `[AdditionalProperties]` were copied, the rest was lost without a word: `new Point { X = 42 }` with `public int X { get; set; }` came back from Lua with `X == 0` | Pushed boxed, so the value is whole, with warning `XLSG010`, which names the field or property. The struct is packed as before when an `[AdditionalProperties]` property has the name and type of each hidden field (`origin` for `m_Origin`, `_origin` or `origin`; `Ray`, `Bounds`) or public fields overlap it (`Color32`). A `PackAsTable` struct with such a field is an object for Lua, no table | `fix(generator): box GCOptimize structs with hidden state` |
 | `[GCOptimize]` structs that cannot be packed field by field and have no reference inside: `RaycastHit`, `DateTime`, `int?` in a field, a `record struct` of numbers, a private or readonly field | Boxed, with warning `XLSG010` (the row above) | Copied as bytes: no garbage in C#, and no object that Lua's collector has to find. No warning. Values and errors are the same | `perf(generator): copy structs without references as bytes` |
 | An assembly with generated bindings that is loaded while the game runs, such as a hot-update assembly | Its bindings were registered only if nothing else had registered any before the first `LuaEnv`. Otherwise its wrappers were ignored without a word: calls went through reflection, `CS.` did not find its types in an env made before, extension methods were nil, and its delegates and interfaces raised `InvalidCastException` | Registered at the next `LuaEnv`, or when an env first uses a type, delegate or interface that is new to it. On a runtime that does not raise `AppDomain.AssemblyLoad`, call `LuaEnv.RegisterAssembly(assembly)` after loading it. What an env has already looked up stays: a struct that Lua holds from before cannot be passed to the new code (`unpack fail`), a type it has used does not get extension methods from the new assembly, and a `CS.` path that was not found stays a namespace. A new `LuaEnv` has both | `fix(runtime): register assemblies loaded after the first LuaEnv` |
-| `pairs` over a C# collection (Lua 5.3 to 5.5) | Ran in Lua and reached the enumerator by reflection: about 2,700 bytes of C# garbage for a `List` of ten numbers | Runs in C# through `IEnumerable`: no garbage for each number, one box for each element of another value type. The keys and values are the same. An exception inside the loop now starts with `c# exception in pairs:`, and the second value that `pairs` returns is xLua's own object, not the enumerator | `perf(runtime): walk collections without reflection` |
+| `pairs` over a C# collection (Lua 5.3 to 5.5) | Ran in Lua and reached the enumerator by reflection: about 2,700 bytes of C# garbage for a `List` of ten numbers | Runs in C# through `IEnumerable`: no garbage for each number, one box for each element of another value type. The keys and values are the same; in an `ArrayList` or a `List<object>`, each element that is a `KeyValuePair` gives its key and value, the others their index and themselves. A pair whose key is null no longer ends the loop: it comes whole, with its index as the key. An exception inside the loop now starts with `c# exception in pairs:`, and the second value that `pairs` returns is xLua's own object, not the enumerator | `perf(runtime): walk collections without reflection` |
 | `Rect`, `Vector2Int`, `Vector3Int` and `Color32`, with generated code | A boxed C# object in Lua: garbage in C#, and work for Lua's collector | On xLua's own `[GCOptimize]` list, as `Vector3`: Lua holds a copy. A script reads and sets it as before, and a table such as `{x = 1, y = 2}` now makes one. Another Unity struct joins with `[GCOptimize]` in your own list, for 12 to 17 KB of code each | `feat(runtime): copy more of Unity's value types` |
 | `xlua.hotfix` on an accessor of a property with `[AdditionalProperties]`, in a struct with `[GCOptimize]` | The patch was called again to pass the struct to the patch, without end: the game crashed | Works. With `HOTFIX_ENABLE` such a struct of the game goes to Lua as bytes, which calls no accessor. Values are the same. Not for `PackAsTable` | `fix(generator): pass a struct to a patch of its own property` |
 | A `[GCOptimize]` struct with `Pack = 1`, 2 or 4 or an explicit layout, on ARMv7 (32-bit Android) | Reading it from Lua wrote a `double` or `long` field through an address that is not aligned: a bus error | Works. x64 and ARM64 allowed it | `fix(generator): read fields that are not aligned into locals` |
@@ -588,6 +588,26 @@ alike:
   still goes through C#. A script that reads the getter tables of a type with the
   `debug` library finds a userdata there in place of a function. Rebuild the
   plugins with the C# update.
+- **Native bridge version 117 (2026-12-24):** the plugin adds
+  `xlua_struct_maths`. With source-generated code, the operators of
+  `UnityEngine.Vector2`, `Vector3`, `Vector4` and `Quaternion`, their
+  constructors with all numbers, `Dot`, `Cross`, `Distance`, `magnitude` and
+  `sqrMagnitude` are calculated in the plugin instead of in C#
+  ([research/2026-12-24-frame-calls.md](research/2026-12-24-frame-calls.md)).
+  What a script can notice:
+  - Results are the same to the last bit, also with infinities, and a result that
+    is NaN in C# is NaN here. At the first use of each operation in a `LuaEnv`, C#
+    calculates a few samples as well; if one differs, the operation stays in C#.
+  - An operand of another type (a table, a number, another vector, `nil`) goes to
+    C#, with the conversions and errors as before.
+  - Only Unity's own four types are meant. A struct of the game with operators of
+    its own always runs them.
+  - A project that injects hotfix code into Unity's own assembly: a patch of, say,
+    `op_Subtraction` is not called for a plain `a - b` in Lua once `xlua.c` has
+    taken the operation over. xLua's injector does not touch that assembly.
+
+  If you build `xlua.c` with a build system of your own, pass `-ffp-contract=off`
+  for it. Rebuild the plugins with the C# update.
 - **Windows ARM64:** `build/make_win_arm64_*.bat` build `Plugins/arm64/xlua.dll`
   for Unity 2023.1+ Windows ARM64 players; upstream has no Windows ARM64
   plugin. See [build/README.md](../build/README.md#windows-libraries).

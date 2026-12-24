@@ -30,13 +30,14 @@ change to how the runtime stores references, and before a release:
 Test/UnityMatrix/gc_check.sh <Editor/Data> 6000.0.85f1 build/libxlua.so /tmp/gc
 ```
 
-**It proves** that no reference that these programs stored lacked its barrier,
-and that the collector lost nothing that they still used. **It cannot show** code
-that they do not run, and what is under "Not covered".
+**It proves** that no reference that it inspected lacked its barrier, and that the
+collector lost nothing that the programs still used. **It cannot show** a store
+that is overwritten before the next search, code that the programs do not run,
+and what is under "Not covered".
 
 ## Result
 
-No missing barrier [C]. Low stripping, except where it says High:
+No missing barrier among the references it inspected [C]. Low stripping, except where it says High:
 
 | Program | Unity | Passed | Collections, of them split | Barriers, of them while marking | References searched |
 |---|---|---|---|---|---|
