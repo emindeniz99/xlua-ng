@@ -46,6 +46,7 @@ Three presets. `legacy` is the default for now; switching the default to
 | `xlua.load_assembly` (`XLUA_NO_LOAD_ASSEMBLY` removes it, done) | ✓ | ✗ | – | |
 | Type allowlist for `CS.*` and reflection ([bridge-hardening.md](bridge-hardening.md); postponed by the owner on 2026-10-18, full access in every preset for now, [backlog.md](backlog.md)) | ✗ | later | – | |
 | Reduced `debug` library (`traceback`, `getinfo`; `XLUA_REDUCED_DEBUG` through `LuaOptions.Libraries`, done; [bridge-hardening.md](bridge-hardening.md)) | ✗ | release builds | ✗ | full |
+| Libraries of a default native library that `minimal`'s lacks taken away when a `LuaEnv` starts (`XLUA_REDUCED_LIBS`, done 2026-12-24) | ✗ | ✓ | – | off |
 | SignatureLoader (`XLUA_NO_SIGNATURE_LOADER`, done) | ✓ | ✗ | opt-in | |
 | `template` library at run time, Editor always has it (`XLUA_NO_TEMPLATE`, done) | ✓ | ✗ | ✗ | |
 | `xlua.util`, embedded in C# instead of Resources (`XLUA_NO_UTIL`, done) | ✓ | opt-in (`XLUA_UTIL`) | ✗ | |
@@ -446,6 +447,9 @@ C#: `XLUA_PRESET_MINIMAL` defines `XLUA_NO_STREAMING_ASSETS_LOADER`,
 `XLUA_LOCK_XLUA_TABLE`, `XLUA_RESTRICT_PRIVATE_ACCESS`, `XLUA_REDUCED_DEBUG` (a release player's
 `LuaLibs.Default` reduces `debug` to `traceback` and `getinfo`; the Editor,
 Development Builds and the `XLUA_GENERAL` tools keep it whole),
+`XLUA_REDUCED_LIBS` (`LuaEnv` takes away `io`, `dofile`, `loadfile`, most of `os`,
+C module loading and LuaSocket, unless `xlua_build_info()` says that the native
+library is a minimal one, whose build then decides alone; 2026-12-24),
 `XLUA_NO_REFLECTION` (unless `XLUA_REFLECTION`: no reflection fallback and no
 CodeEmit, 2026-10-19, [below](#reflection-fallback-and-codeemit-as-implemented))
 and `GEN_CODE_MINIMIZE` (unless `XLUA_NO_GCM`, the opt-out; owner, 2026-10-19,

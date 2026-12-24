@@ -25,6 +25,7 @@ namespace XLua.SourceGenerator
         public string Source;        // the wrapper file without its namespace header
         public string Manifest;      // the type's manifest entry (JSON)
         public string Dropped;       // "member: reason" lines, for XLSG004
+        public string NoOps = "";       // "method|symbols" lines of [Conditional] methods that do nothing, for XLSG004
         public string Fallbacks = "";   // "member: reason" lines of members left to reflection, for XLSG004
         public string LinkXml = "";     // "assembly|type|element|name" lines: members reached by reflection (LinkXml.cs)
         public string ObfuzLines = "";  // the same lines for the obfuz rules (ObfuzRules.cs), and enums read by name
@@ -39,7 +40,7 @@ namespace XLua.SourceGenerator
         public bool Equals(TypeModel o)
         {
             return o != null && LuaName == o.LuaName && TypeofExpr == o.TypeofExpr && ClassName == o.ClassName && Source == o.Source
-                && Manifest == o.Manifest && Dropped == o.Dropped && Fallbacks == o.Fallbacks && LinkXml == o.LinkXml
+                && Manifest == o.Manifest && Dropped == o.Dropped && NoOps == o.NoOps && Fallbacks == o.Fallbacks && LinkXml == o.LinkXml
                 && ObfuzLines == o.ObfuzLines && Pragmas == o.Pragmas && StructUses == o.StructUses;
         }
 
@@ -192,6 +193,11 @@ namespace XLua.SourceGenerator
                     notWrapped.Add(e.LuaName + "|a ref struct, which cannot cross the bridge; Lua does not see its members");
                     continue;
                 }
+                if (MemberContext.IsUIntPtr(named))
+                {
+                    notWrapped.Add(e.LuaName + "|xLua does not convert nuint; use nint or ulong");
+                    continue;
+                }
                 luaCallCSharp.Add(named);
             }
             foreach (var t in luaCallCSharp)
@@ -205,6 +211,8 @@ namespace XLua.SourceGenerator
             foreach (var r in ctx.BlackList) fingerprint.Append('|').Append(r.Type).Append(':').Append(r.Member).Append(':').Append(r.Parameters == null ? "-" : string.Join(",", r.Parameters));
             foreach (var kv in ctx.DoNotGen.OrderBy(kv => kv.Key, StringComparer.Ordinal))
                 fingerprint.Append('|').Append(kv.Key).Append('=').Append(string.Join(",", kv.Value.OrderBy(x => x, StringComparer.Ordinal)));
+            fingerprint.Append('|').Append((int)((CSharpCompilation)compilation).LanguageVersion).Append('|')
+                .Append(string.Join(",", ((compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions)?.PreprocessorSymbolNames ?? new string[0]).OrderBy(x => x, StringComparer.Ordinal)));
             // The GCOptimize types decide how wrappers push and read values (M4).
             var built = BuildStructs(compilation, entries, typed, luaCallCSharp, ctx);
             var structs = structSets.GetValue(compilation, _ => built); // the same for the same compilation
@@ -243,14 +251,14 @@ namespace XLua.SourceGenerator
                 GcmMismatch = gcmDefined != ctx.Gcm ? (gcmDefined ? "on" : "off") + "|" + (ctx.Gcm ? "with" : "without") : "",
             };
             ctx.Experimental = new Experimental();
-            ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx);
+            ExtensionMap(set2, compilation, entries, typed, luaCallCSharp, ctx, elsewhere);
             var callLuaUses = new List<string>();
             CallLuaBridges(set2, compilation, entries, typed, ctx, notWrapped, callLuaUses, ct);
             // XLSG014: before the struct set is trimmed to what the wrappers
             // use (a Nullable<T> or an array element is pushed boxed).
             var unbound = strictMinimal ? UnboundStructs(structs, ctx, elsewhere, callLuaUses) : new List<string>();
             var exposed = strictMinimal ? ExposedStructs(structs, ctx, elsewhere, models, callLuaUses) : new List<string>();
-            HotfixBridges(set2, compilation, entries, ctx);
+            HotfixBridges(set2, compilation, entries, ctx, notWrapped);
             set2.NotWrapped = string.Join("\n", notWrapped.OrderBy(x => x, StringComparer.Ordinal));
             var trimmed = structs.Copy();
             TrimStructs(trimmed, string.Concat(set2.Types.Select(t => t.Source)) + string.Concat(set2.Interfaces.Select(t => t.Source))
@@ -630,10 +638,10 @@ namespace XLua.SourceGenerator
         // Generator.cs GenLuaRegister: the extension methods Lua finds through
         // the map (InternalGlobals.extensionMethodMap): those of ReflectionUse
         // classes, and those of [LuaCallCSharp] classes for types without a
-        // wrapper, or named in DoNotGen (the lazy member of the wrapper finds
+        // wrapper of this assembly, or named in DoNotGen (the lazy member of the wrapper finds
         // them there).
         static void ExtensionMap(WrapperSet set, Compilation compilation, EquatableArray<ConfigEntry> entries, Dictionary<string, ITypeSymbol> typed,
-            List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx)
+            List<INamedTypeSymbol> luaCallCSharp, MemberContext ctx, Dictionary<string, string> elsewhere)
         {
             var reflectionUse = new List<INamedTypeSymbol>();
             var seen = new HashSet<string>();
@@ -656,7 +664,9 @@ namespace XLua.SourceGenerator
                 foreach (var m in Closed(MemberContext.PublicStaticMethods(t).Where(m => m.IsExtensionMethod && !ctx.IsObsolete(m) && MemberContext.CanCrossBridge(m)), ctx))
                 {
                     var extended = m.Parameters[0].Type;
-                    if (!ctx.Wrapped.Contains(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
+                    // A wrapper from a referenced assembly does not have this
+                    // assembly's extension methods.
+                    if (!ctx.Wrapped.Contains(Names.Clr(extended)) || elsewhere.ContainsKey(Names.Clr(extended)) || (ctx.IsDoNotGen(extended, m.Name) && !ctx.IsMethodBlackListed(m.OriginalDefinition)))
                     {
                         methods.Add(m);
                     }
@@ -1229,6 +1239,7 @@ namespace XLua.SourceGenerator
                 Source = w.ToString(),
                 Manifest = ClassManifest(info, luaName),
                 Dropped = string.Join("\n", info.Dropped),
+                NoOps = string.Join("\n", info.NoOps.Distinct()),
                 Fallbacks = string.Join("\n", info.Lazy.Where(l => l.Reason != null).Select(l => l.Name + ": " + l.Reason)),
                 LinkXml = LazyLinkLines(type, info),
                 ObfuzLines = LazyLinkLines(type, info),
@@ -1491,7 +1502,14 @@ namespace XLua.SourceGenerator
         {
             string cs = Names.Cs(type);
             return NeedsReflection(type, ((INamedTypeSymbol)type).InstanceConstructors.First(c => c.Parameters.Length == 0))
-                ? "(" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[0], null)" : "new " + cs + "()";
+                ? "(" + cs + ")" + Api + ".Construct(typeof(" + cs + "), new global::System.Type[0], null)" : "new " + Constructed(type) + "()";
+        }
+
+        // The type after `new`: C# does not take tuple syntax there (CS8181).
+        static string Constructed(ITypeSymbol type)
+        {
+            if (!type.IsTupleType) return Names.Cs(type);
+            return "global::System.ValueTuple<" + string.Join(", ", ((INamedTypeSymbol)type).TypeArguments.Select(Names.Cs)) + ">";
         }
 
         // var gen_ret = new T(arguments);
@@ -1501,7 +1519,7 @@ namespace XLua.SourceGenerator
             var ps = overload.Parameters;
             if (!NeedsReflection(type, overload.Method))
             {
-                w.Line("var gen_ret = new " + cs + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
+                w.Line("var gen_ret = new " + Constructed(type) + "(" + Arguments(ps, real) + ExplicitDefaults(overload, real) + ");");
                 return;
             }
             w.Line("var __args = new object[] { " + string.Join(", ", ps.Select((p, i) => i >= real ? DefaultLiteral(p) ?? "default(" + Names.Cs(p.Type) + ")"

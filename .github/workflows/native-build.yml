@@ -214,6 +214,10 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # The pair the package ships on desktop: scripts must not reach what a minimal library lacks.
+      - name: Run managed suite with the minimal preset on the default library (XLUA_REDUCED_LIBS)
+        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
+        run: python3 Test/Native/run_managed.py --define XLUA_PRESET_MINIMAL --native-modules "" --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/managed-tests/minimal-default-library"
       - name: Measure C# coverage of the runtime and the tools (Mono coverage profiler)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Test/Native/coverage_cs.py --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/cs-coverage"
@@ -567,6 +571,14 @@ jobs:
           plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
           if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
           python3 Test/Native/unity_path_check.py --plugin "$plugin" --output "$RUNNER_TEMP/unity-path"
+      - name: Compile and run members at the edge of the source generator (source_gen_edges.py)
+        if: matrix.lua == '5.5.1'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/core-ci/luascript/libxlua"
+          if [[ "$PLATFORM" == macos ]]; then plugin+=.dylib; else plugin+=.so; fi
+          python3 Test/Native/source_gen_edges.py --plugin "$plugin" --output "$RUNNER_TEMP/source-gen-edges"
       - name: Check the errors for a missing, damaged or wrong library (beginner_errors.py)
         if: matrix.lua == '5.5.1'
         timeout-minutes: 10

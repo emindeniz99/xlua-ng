@@ -94,6 +94,15 @@ namespace XLua.SourceGenerator
             }
             foreach (var t in wrappers.Types)
             {
+                if (string.IsNullOrEmpty(t.NoOps)) continue;
+                foreach (var line in t.NoOps.Split('\n'))
+                {
+                    var parts = line.Split('|');
+                    spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.MethodDoesNothing, Location.None, t.LuaName, parts[0], parts[1]));
+                }
+            }
+            foreach (var t in wrappers.Types)
+            {
                 if (string.IsNullOrEmpty(t.Fallbacks)) continue;
                 foreach (var line in t.Fallbacks.Split('\n'))
                 {

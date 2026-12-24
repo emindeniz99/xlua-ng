@@ -2,7 +2,7 @@
 // option B, owner decision 8, milestone M7). An assembly with [Hotfix] types
 // gets an internal static class HotfixBridges with:
 //
-// - one __Gen_Delegate_Imp<k>(this DelegateBridge, ...) per signature of its
+// - one __Gen_Delegate_ImpHotfix<k>(this DelegateBridge, ...) per signature of its
 //   injectable methods, grouped by SignatureKey (KeyPurpose.Hotfix), with the
 //   method selection of Generator.cs GenDelegateBridge (the flags
 //   IgnoreProperty, IgnoreNotPublic, IgnoreCompilerGenerated, Inline, and
@@ -33,7 +33,7 @@ namespace XLua.SourceGenerator
             return flags != 0 && (flags & flag) == flag;
         }
 
-        static void HotfixBridges(WrapperSet set, Compilation compilation, EquatableArray<ConfigEntry> entries, MemberContext ctx)
+        static void HotfixBridges(WrapperSet set, Compilation compilation, EquatableArray<ConfigEntry> entries, MemberContext ctx, List<string> notWrapped)
         {
             var types = new List<KeyValuePair<INamedTypeSymbol, int>>();
             var seen = new HashSet<string>();
@@ -56,8 +56,11 @@ namespace XLua.SourceGenerator
                 if (type.MetadataName.Contains("<") || HasHotfixFlag(flags, Inline)) continue;
                 bool ignoreCompilerGenerated = HasHotfixFlag(flags, IgnoreCompilerGenerated);
                 if (ignoreCompilerGenerated && HasCompilerGeneratedAttribute(type)) continue;
+                if (type.IsRefLikeType && HotfixMethods(type, flags).Any(m => !m.IsStatic))
+                    notWrapped.Add(Names.Clr(type) + "|a ref struct, which cannot be passed to Lua: no hotfix bridge for its instance methods and constructors");
                 foreach (var m in HotfixMethods(type, flags))
                 {
+                    if (type.IsRefLikeType && !m.IsStatic) continue;
                     if (InjectByGeneric(m, flags)) continue;
                     ctx.Experimental.Add(m);
                     string key = SignatureKey.Of(m, KeyPurpose.Hotfix, flags);
@@ -92,7 +95,9 @@ namespace XLua.SourceGenerator
             var manifest = new Json().BeginArray();
             foreach (var kv in keys)
             {
-                DelegateBridge(w, "__Gen_Delegate_Imp" + k++, kv.Value, compilation);
+                // Not the names of the delegate bridges: an equal signature would
+                // make the extension method call in the registration ambiguous (CS0121).
+                DelegateBridge(w, "__Gen_Delegate_ImpHotfix" + k++, kv.Value, compilation);
                 manifest.Value(kv.Key);
             }
             set.HotfixBridges = w.ToString();
@@ -116,6 +121,7 @@ namespace XLua.SourceGenerator
                     case MethodKind.DelegateInvoke:
                         continue;
                 }
+                if (m.IsVararg) continue;
                 if (m.IsAbstract || m.IsExtern || (m.IsPartialDefinition && m.PartialImplementationPart == null)) continue; // no body
                 if (m.MetadataName.Contains("<")) continue;
                 if (ignoreCompilerGenerated && IsCompilerGenerated(m)) continue;
@@ -128,7 +134,8 @@ namespace XLua.SourceGenerator
             foreach (var c in type.InstanceConstructors)
             {
                 if (c.IsImplicitlyDeclared && type.IsValueType) continue; // not in metadata
-                if (!MemberContext.CanCrossBridge(c)) continue;
+                // Not CanCrossBridge: the injector's list (Hotfix.cs whyNotInjectable) has no nuint.
+                if (c.IsVararg || c.Parameters.Any(p => MemberContext.IsUnsupported(p.Type))) continue;
                 yield return c;
             }
         }

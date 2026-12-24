@@ -22,6 +22,7 @@
 #define XLUA_LOCK_XLUA_TABLE
 #define XLUA_RESTRICT_PRIVATE_ACCESS
 #define XLUA_REDUCED_DEBUG
+#define XLUA_REDUCED_LIBS
 #if !XLUA_REFLECTION
 #define XLUA_NO_REFLECTION
 #endif
@@ -2089,6 +2090,8 @@ namespace XLua
 			int getter_idx = abs_idx(top, GETTER_IDX);
 			int setter_idx = abs_idx(top, SETTER_IDX);
 
+			if (type != null) registerExtensionMethods(L, type, method_idx);
+
 			//begin index gen
 			LuaAPI.xlua_pushasciistring(L, "__index");
 			LuaAPI.lua_pushvalue(L, method_idx);
@@ -2222,6 +2225,31 @@ namespace XLua
 			LuaAPI.lua_pushboolean(L, isStatic);
 			LuaAPI.lua_pushstdcallcfunction(L, InternalGlobals.LazyReflectionWrap, 4);
 			LuaAPI.lua_rawset(L, idx);
+		}
+
+		// The extension methods of a type whose wrapper is in another assembly
+		// than they are: the wrapper has only those of its own assembly, and the
+		// others are in the map (AssemblyBindings.ExtensionMethods). A member of
+		// the wrapper keeps its name, as in C#.
+		static void registerExtensionMethods(RealStatePtr L, Type type, int method_idx)
+		{
+			var map = InternalGlobals.extensionMethodMap; // no scan: only what is registered
+			IEnumerable<MethodInfo> methods;
+			if (map == null || !map.TryGetValue(type, out methods)) return;
+			foreach (var m in methods)
+			{
+				if (isLeftOutOverload(m)) continue;
+				if (LuaAPI.lua_isnil(L, method_idx)) // BeginObjectRegister of a type without methods
+				{
+					LuaAPI.lua_newtable(L);
+					LuaAPI.lua_replace(L, method_idx);
+				}
+				LuaAPI.xlua_pushasciistring(L, m.Name);
+				LuaAPI.lua_rawget(L, method_idx);
+				bool free = LuaAPI.lua_isnil(L, -1);
+				LuaAPI.lua_pop(L, 1);
+				if (free) RegisterLazyFunc(L, method_idx, m.Name, type, LazyMemberTypes.Method, false);
+			}
 		}
 
 		public static void RegisterObject(RealStatePtr L, ObjectTranslator translator, int idx, string name, object obj)
@@ -2604,12 +2632,17 @@ namespace XLua
 		// emitted and reflection wrappers leave out members that use them: the
 		// rule of isUnsupportedType in Editor/Generator.cs (Tencent/xLua#1114,
 		// #1167). Type.IsByRefLike is missing from Unity's .NET Framework
-		// profile, so the attribute is checked by name.
+		// profile, so the attribute is checked by name. nuint (UIntPtr) has no
+		// Lua value (ObjectTranslator.PushAny): a constant of the type made
+		// its whole class fail to load.
 		internal static bool IsUnsupportedType(Type type)
 		{
 			if (type.IsByRef) type = type.GetElementType();
 			if (type.IsPointer) return true;
-			if (!type.IsValueType() || type.IsPrimitive) return false;
+			// A function pointer (Type.IsFunctionPointer, .NET 8) has no name.
+			if (!type.IsValueType()) return type.FullName == null && !type.ContainsGenericParameters;
+			if (type == typeof(UIntPtr) || type == typeof(UIntPtr?)) return true;
+			if (type.IsPrimitive) return false;
 			var attributes = type.GetCustomAttributes(false);
 			for (int i = 0; i < attributes.Length; i++)
 			{

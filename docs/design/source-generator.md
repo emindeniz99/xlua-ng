@@ -1643,7 +1643,13 @@ How it follows section 2 rows 6 to 8 and the M0 API:
 - **XLSG010** is a warning for a GCOptimize struct of this assembly that cannot
   be packed, as section 5.8 says; GCOptimize classes (table-read by design) get
   none. Since 2026-12-23 it also names the types, classes included, that
-  generated C# cannot fill (`Structs.Unassignable`), with the reason.
+  generated C# cannot fill (`Structs.Unassignable`), with the reason. Since
+  2026-12-24 also a struct with state that packing does not carry
+  (`Structs.HiddenState`): a field that is not public, unless
+  `[AdditionalProperties]` hold it or public fields overlap it. The offsets of
+  the fields of a type from a DLL come from its field layout table
+  (`System.Reflection.Metadata`, which Roslyn itself uses), since Roslyn's
+  symbols do not show them.
 - **Differences from legacy,** all outside the suite's configuration: keyword
   field names are escaped in C# (legacy wrote `val.class`, and its table
   reader looked up the escaped name `@class` in Lua); and the property

@@ -13,9 +13,10 @@ runtime's exception as InnerException, and say what is wrong and what to do.
     cpu       --plugin with another CPU in its ELF header (Linux only)
     other     a library without xLua's functions
     old       a library with another version (xlua_get_lib_version and xlua_core_version)
+    core      a library of the core preset (xlua_build_info), which has no LuaEnv
     right     --plugin itself: no error (LuaScript works or says that the library has no sandbox)
 
-`cc` (--cc) compiles the small libraries of other and old. Every process has a
+`cc` (--cc) compiles the small libraries of other, old and core. Every process has a
 timeout (--timeout); its process group is killed when it expires.
 
     python3 Test/Native/beginner_errors.py --plugin BUILD/libxlua.so --output DIR [--runtime mono|dotnet|both]
@@ -38,9 +39,11 @@ import build_source_generator  # noqa: E402
 FAKES = {
     "other": "int xlua_beginner_errors(void) { return 0; }\n",
     "old": "int xlua_get_lib_version(void) { return 1; }\nint xlua_core_version(void) { return 1; }\n",
+    "core": "const char *xlua_build_info(void) { return \"Lua 5.5.1,preset=core,libs=table\"; }\nint xlua_core_version(void) { return 1; }\n",
 }
 LOAD = r"cannot load the native library xlua: it is missing, built for another platform or CPU \(this process is \d\d-bit\), damaged, " \
        r"or a library it needs is missing\. Build or download it .*\(build/README\.md\)\. In Unity .*; outside Unity, next to the program"
+INFO = r"The library is Lua 5\.5\.1,preset=core,libs=table\. The core preset has LuaScript only: LuaEnv needs a library built with XLUA_PRESET=legacy or minimal\. "
 MATCH = r"Use the library built from the build folder of the same xLua version \(build/README\.md\)"
 VERSION = r"wrong %s version expect:\d+ but got:1\. The native library xlua does not match this xLua's C# code\. " + MATCH
 ERRORS = {
@@ -49,6 +52,7 @@ ERRORS = {
     "cpu": ("DllNotFoundException|BadImageFormatException", LOAD),
     "other": ("EntryPointNotFoundException", r"the native library xlua was found, but it lacks a function that this xLua needs, .*" + MATCH),
     "old": ("InvalidProgramException", None),
+    "core": ("EntryPointNotFoundException", r"another preset\. " + INFO + MATCH),
 }
 NAMES = {"mono": ["LuaEnv", "LuaEnv(LuaOptions)"], "dotnet": ["LuaEnv", "LuaEnv(LuaOptions)", "LuaScript"]}
 
@@ -146,10 +150,13 @@ def check(case, runtime, output):
                 problems.append("%s: expected no error" % name)
             continue
         kinds, pattern = ERRORS[case]
+        old = case == "old"
+        if case == "core" and name == "LuaScript":  # the fake's core version is another one
+            kinds, pattern, old = "InvalidProgramException", r"wrong core version .* C# code\. " + INFO + MATCH, True
         pattern = pattern or VERSION % ("lib" if name.startswith("LuaEnv") else "core")
         if len(line) != 4 or line[1] not in kinds.split("|"):
             problems.append("%s: expected %s" % (name, kinds))
-        elif line[2] != ("none" if case == "old" else line[1]):
+        elif line[2] != ("none" if old else line[1]):
             problems.append("%s: the runtime's exception must be the InnerException, got %s" % (name, line[2]))
         elif not re.search(pattern, line[3]):
             problems.append("%s: the message does not match %s" % (name, pattern))

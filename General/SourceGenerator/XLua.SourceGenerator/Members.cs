@@ -74,6 +74,7 @@ namespace XLua.SourceGenerator
         public List<EventInfo> Events = new List<EventInfo>();
         public List<LazyMember> Lazy = new List<LazyMember>();
         public List<string> Dropped = new List<string>();   // "member: reason", for XLSG004
+        public List<string> NoOps = new List<string>();     // "method|symbols": [Conditional] methods whose call the compiler leaves out, for XLSG004
     }
 
     // A [BlackList] entry: {type, member, parameter types...} with
@@ -171,10 +172,42 @@ namespace XLua.SourceGenerator
                 || type.SpecialType == SpecialType.System_ArgIterator; // no ref struct in older class libraries, but as limited
         }
 
+        // nuint, which xLua neither pushes nor reads ("No support type
+        // System.UIntPtr"), and nuint?. As a field of a packed struct it is
+        // eight bytes like any other, and in an array or a generic type it is an
+        // object's own matter.
+        public static bool IsUIntPtr(ITypeSymbol type)
+        {
+            if (type is INamedTypeSymbol n && n.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T) type = n.TypeArguments[0];
+            return type.SpecialType == SpecialType.System_UIntPtr;
+        }
+
+        // Why no bound member can have the signature, or null, for what the
+        // generator reports (XLSG004): `__arglist`, whose arguments C# writes
+        // only in another __arglist, and nuint.
+        public static string Unbindable(ISymbol member)
+        {
+            bool uintPtr = false;
+            switch (member)
+            {
+                case IMethodSymbol m:
+                    if (m.IsVararg) return "it takes __arglist, which Lua cannot pass";
+                    uintPtr = m.Parameters.Any(p => IsUIntPtr(p.Type)) || (m.MethodKind != MethodKind.Constructor && IsUIntPtr(m.ReturnType));
+                    break;
+                case IPropertySymbol p:
+                    uintPtr = IsUIntPtr(p.Type) || p.Parameters.Any(x => IsUIntPtr(x.Type));
+                    break;
+                case IFieldSymbol f:
+                    uintPtr = IsUIntPtr(f.Type);
+                    break;
+            }
+            return uintPtr ? "it uses nuint (System.UIntPtr), which xLua does not convert; use nint or ulong" : null;
+        }
+
         // Utils.HasUnsupportedType: no pointer or ref struct in the signature.
         public static bool CanCrossBridge(IMethodSymbol method)
         {
-            return !method.Parameters.Any(p => IsUnsupported(p.Type)) && (method.MethodKind == MethodKind.Constructor || !IsUnsupported(method.ReturnType));
+            return Unbindable(method) == null && !method.Parameters.Any(p => IsUnsupported(p.Type)) && (method.MethodKind == MethodKind.Constructor || !IsUnsupported(method.ReturnType));
         }
 
         bool MatchesMember(BlackListRule rule, ISymbol member)
@@ -210,6 +243,7 @@ namespace XLua.SourceGenerator
         public bool IsMemberBlackListed(ISymbol member)
         {
             if (HasBlackListAttribute(member)) return true;
+            if (!(member is IMethodSymbol) && Unbindable(member) != null) return true;
             if (member is IFieldSymbol f && IsUnsupported(f.Type)) return true;
             if (member is IEventSymbol e && IsUnsupported(e.Type)) return true;
             if (member is IPropertySymbol p)
@@ -233,7 +267,7 @@ namespace XLua.SourceGenerator
         bool IsIndexerAccessorExcluded(IPropertySymbol indexer, IMethodSymbol accessor)
         {
             return IsObsolete(indexer) || IsObsolete(accessor) || IsMemberBlackListed(indexer) || IsMemberBlackListed(accessor)
-                || indexer.Parameters.Any(p => IsUnsupported(p.Type));
+                || indexer.Parameters.Any(p => IsUnsupported(p.Type)) || Unbindable(accessor) != null;
         }
 
         // IsMethodBlackListed without the compiler limit: what reflection cannot
@@ -533,6 +567,97 @@ namespace XLua.SourceGenerator
             return s.IsStatic && (s.IsAbstract || s.IsVirtual);
         }
 
+        // An operator C# writes with its token. An ordinary method can have the
+        // same name, and so has the method behind a C# 14 extension operator,
+        // whose class is static: Lua calls these by name.
+        static bool IsOperator(IMethodSymbol m)
+        {
+            return m.IsStatic && !m.ContainingType.IsStatic && Array.IndexOf(OperatorNames, m.Name) >= 0
+                && (m.MethodKind == MethodKind.UserDefinedOperator || m.MethodKind == MethodKind.BuiltinOperator);
+        }
+
+        // ---- members that C# calls differently than they are written ----
+
+        // [Conditional("X")] on a method where X is not defined: the compiler
+        // leaves out the call in the wrapper, as it does in every C# caller.
+        // Returns the symbols, or null.
+        string UndefinedConditions(IMethodSymbol m)
+        {
+            var symbols = m.GetAttributes().Where(a => a.AttributeClass != null && a.ConstructorArguments.Length == 1
+                && a.AttributeClass.ToDisplayString() == "System.Diagnostics.ConditionalAttribute").Select(a => a.ConstructorArguments[0].Value as string).Where(s => s != null).ToList();
+            return symbols.Count == 0 || symbols.Any(IsDefined) ? null : string.Join(", ", symbols);
+        }
+
+        bool IsDefined(string symbol)
+        {
+            return Compilation.SyntaxTrees.FirstOrDefault()?.Options is Microsoft.CodeAnalysis.CSharp.CSharpParseOptions o && o.PreprocessorSymbolNames.Contains(symbol);
+        }
+
+        // [OverloadResolutionPriority] (C# 13; compilers for older language
+        // versions ignore it).
+        int Priority(IMethodSymbol m)
+        {
+            if ((int)((Microsoft.CodeAnalysis.CSharp.CSharpCompilation)Compilation).LanguageVersion < 1300) return 0;
+            var a = m.GetAttributes().FirstOrDefault(x => x.AttributeClass != null
+                && x.AttributeClass.ToDisplayString() == "System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute");
+            return a != null && a.ConstructorArguments.Length == 1 && a.ConstructorArguments[0].Value is int n ? n : 0;
+        }
+
+        // An overload of a higher priority that takes the arguments of o: C#
+        // binds the wrapper's call to it, whatever overload the wrapper chose.
+        IMethodSymbol Preferred(Overload o, IEnumerable<Overload> group)
+        {
+            int own = Priority(o.Method);
+            int count = o.Method.Parameters.Length - o.DefaultCount;
+            return group.Select(x => x.Method).FirstOrDefault(h => !SymbolEqualityComparer.Default.Equals(h, o.Method)
+                && SymbolEqualityComparer.Default.Equals(h.ContainingType, o.Method.ContainingType) && Priority(h) > own && Takes(h, o.Method, count));
+        }
+
+        // Whether h can be called with the first `count` arguments of m.
+        bool Takes(IMethodSymbol h, IMethodSymbol m, int count)
+        {
+            var ps = h.Parameters;
+            bool expands = ps.Length > 0 && ps[ps.Length - 1].IsParamsArray();
+            if (count > ps.Length && !expands) return false;
+            for (int i = count; i < ps.Length; i++)
+            {
+                if (!ps[i].IsOptional && !ps[i].IsParams) return false;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var from = m.Parameters[i];
+                var to = ps[Math.Min(i, ps.Length - 1)];
+                bool fits = (i < ps.Length && from.RefKind == to.RefKind && Converts(from, to.Type))
+                    || (expands && i >= ps.Length - 1 && from.RefKind == RefKind.None && Converts(from, ((IArrayTypeSymbol)to.Type).ElementType));
+                if (!fits) return false;
+            }
+            return true;
+        }
+
+        bool Converts(IParameterSymbol from, ITypeSymbol to)
+        {
+            if (from.RefKind != RefKind.None) return SymbolEqualityComparer.Default.Equals(from.Type, to);
+            return ((Microsoft.CodeAnalysis.CSharp.CSharpCompilation)Compilation).ClassifyConversion(from.Type, to).IsImplicit;
+        }
+
+        // Takes out the overloads that C# does not call because of a priority.
+        void DropByPriority(ClassInfo info, string name, List<Overload> overloads)
+        {
+            if (overloads.All(o => Priority(o.Method) == 0)) return;
+            var hidden = overloads.Select(o => new { o, by = Preferred(o, overloads) }).Where(x => x.by != null).ToList();
+            foreach (var x in hidden) overloads.Remove(x.o);
+            foreach (var x in hidden.GroupBy(x => x.o.Method, SymbolEqualityComparer.Default).Select(g => g.First()))
+            {
+                info.Dropped.Add(name + ": the overload " + Parameters(x.o.Method) + ", because [OverloadResolutionPriority] makes C# call "
+                    + Parameters(x.by) + " with its arguments");
+            }
+        }
+
+        static string Parameters(IMethodSymbol m)
+        {
+            return "(" + string.Join(", ", m.Parameters.Select(ParameterTypeName)) + ")";
+        }
+
         // The other operand's type declares the same operator with the same
         // operand types, so that no C# expression can call either (CS0034).
         static bool IsAmbiguousOperator(IMethodSymbol m)
@@ -575,6 +700,7 @@ namespace XLua.SourceGenerator
             {
                 if (member.IsOverride && member.CanBeReferencedByName && !Names.IsObsolete(member, ObsoleteErrorsOnly) && IsObsolete(member))
                     info.Dropped.Add(member.Name + ": it overrides a member marked [Obsolete(..., true)], so C# cannot call it (CS0619)");
+                if (IsUnbindableMember(member)) info.Dropped.Add((member is IPropertySymbol p && p.IsIndexer ? "this[]" : member.Name) + ": " + Unbindable(member));
             }
 
             if (!type.IsAbstract && !type.IsStatic)
@@ -643,6 +769,7 @@ namespace XLua.SourceGenerator
                 }
                 group.Overloads.Add(new Overload { Method = m });
             }
+            DropByPriority(info, ".ctor", info.Constructors);
             foreach (var group in info.Methods)
             {
                 // A stable sort, as Enumerable.OrderBy.
@@ -656,7 +783,10 @@ namespace XLua.SourceGenerator
                     {
                         group.Overloads.Add(new Overload { Method = m, DefaultCount = d, IsExtension = asExtension, Parameters = visible });
                     }
+                    string undefined = UndefinedConditions(m);
+                    if (undefined != null) info.NoOps.Add(m.Name + "|" + undefined);
                 }
+                DropByPriority(info, group.Name, group.Overloads);
             }
 
             var properties = type.GetMembers().OfType<IPropertySymbol>().Where(p => p.DeclaredAccessibility == Accessibility.Public || IsPublic(p.GetMethod) || IsPublic(p.SetMethod)).ToList();
@@ -698,7 +828,7 @@ namespace XLua.SourceGenerator
 
             foreach (var m in DeclaredMethods(type))
             {
-                if (Array.IndexOf(OperatorNames, m.Name) < 0) continue;
+                if (!IsOperator(m)) continue;
                 // As the emitted and reflection wrappers: [BlackList] (also an
                 // entry with the parameter types) and [Obsolete] leave it out.
                 if (IsMethodBlackListed(m) || IsObsolete(m)) continue;
@@ -714,6 +844,13 @@ namespace XLua.SourceGenerator
                     info.Operators.Add(group);
                 }
                 group.Overloads.Add(m);
+            }
+            // C# 14 extension blocks are nested types without a name.
+            foreach (var m in type.GetTypeMembers().Where(t => type.IsStatic && t.Name.Length == 0).SelectMany(t => t.GetMembers()).OfType<IMethodSymbol>()
+                .Where(m => m.MethodKind == MethodKind.UserDefinedOperator && m.DeclaredAccessibility == Accessibility.Public))
+            {
+                info.Dropped.Add(m.Name + ": an extension operator, which is no member of its operand's type (Lua can call the static method "
+                    + Names.Clr(type) + "." + m.Name + ")");
             }
             foreach (var group in info.Operators)
             {
@@ -769,6 +906,15 @@ namespace XLua.SourceGenerator
 
             BuildLazy(info, type, extensionMethods);
             return info;
+        }
+
+        // A public member that Unbindable leaves out, and nothing else does.
+        bool IsUnbindableMember(ISymbol member)
+        {
+            if (member.DeclaredAccessibility != Accessibility.Public || Unbindable(member) == null) return false;
+            if (member is IMethodSymbol m && m.AssociatedSymbol != null) return false;   // its property is reported
+            if (HasBlackListAttribute(member) || Names.IsObsolete(member, ObsoleteErrorsOnly)) return false;
+            return !BlackList.Any(rule => member is IMethodSymbol x ? MatchesMethod(rule, x) : MatchesMember(rule, member));
         }
 
         static bool IsPublic(IMethodSymbol m)

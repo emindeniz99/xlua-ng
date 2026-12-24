@@ -44,6 +44,12 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `[BlackList]` in emitted and reflection wrappers, in the Editor and outside Unity (`XLUA_GENERAL`): types without generated code, including types without `[LuaCallCSharp]` in a project with generated code, non-public types, the .NET Standard 2.0 Editor profile, `FORCE_REFLECTION` and the members `xlua.private_accessible` adds | Emitted wrappers ignored `Func<MemberInfo, bool>` filters and matched entries with their own rules: parameter types by `FullName` (so an entry with a generic parameter type such as ``System.Collections.Generic.List`1[System.Int32]`` did not match), constructor entries with parameter types never. Reflection wrappers applied no `[BlackList]` at all, neither the attribute nor entries nor filters. Members that generated code leaves out stayed callable from Lua, for example `Dictionary<,>.TryAdd` with `ExampleConfig`'s `MethodFilter` | Both apply the attribute, the entries and the filters with the generator's rules (`BlackListRules`: type and parameter type names as `Type.ToString()` gives them; an entry or filter that matches a property accessor `get_X`/`set_X` hides that direction only), so they leave out the same members as generated code. An entry with an assembly-qualified parameter type now matches nowhere; write it as **XLua/Validate Setup** expects. A filter that throws is logged once per filter and the member stays. Players read no configuration then (since 2026-10-19 they read the attribute forms; see below) | `fix(runtime): apply [BlackList] filters in emitted and reflection wrappers` |
 | A `[DoNotGen]` method with an extension method of the same name, in generated code | The lazy member wrapped only the type's own methods: `o:Method("x")` called `Method(int)` with a converted argument instead of `Method(this T, string)`. If the own method was static, or the name was only an extension method's, the extension method was not callable at all. Emitted and reflection wrappers had both | The generator registers a lazy instance member for such a name and lists its extension methods in `XLuaGenAutoRegister`; the lazy member takes the static methods for the class and the instance and extension methods for objects, like the other wrappers. Regenerate code | `fix(generator): keep extension methods of [DoNotGen] methods callable` |
 | `xlua.private_accessible(T)` on a type with an extension method that shares its name with a public method | The extension method replaced the public overloads: `o:Method(1)` called `Method(this T, string)` with `"1"` | The public overloads stay | `fix(runtime): keep extension overloads after xlua.private_accessible` |
+| `[GCOptimize]` structs with a non-public instance field: a property, a `record struct`, `DateTime`, `int?` (also as a field of another struct) | The public fields and `[AdditionalProperties]` were copied, the rest was lost without a word: `new Point { X = 42 }` with `public int X { get; set; }` came back from Lua with `X == 0` | Pushed boxed, so the value is whole, with warning `XLSG010`, which names the field or property. The struct is packed as before when `[AdditionalProperties]` hold the hidden state (`Ray`, `Bounds`) or public fields overlap it (`Color32`). A `PackAsTable` struct with such a field is an object for Lua, no table | `fix(generator): box GCOptimize structs with hidden state` |
+| Internal `[CSharpCallLua]` delegates and interfaces, with generated code | No bridge and no diagnostic: `InvalidCastException` on first use | Bridged, by internal classes of the same assembly | `fix(generator): bridge internal CSharpCallLua types` |
+| `new LuaEnv()` without generated bridges when a `[CSharpCallLua]` delegate has a function pointer parameter (`delegate*<...>`, .NET 8 and later) | `ArgumentNullException` in `CodeEmit`, which ended the process | The delegate gets no bridge; converting a function to it raises `InvalidCastException`. Delegates with pointer or ref struct parameters are left out in the same way | `fix(runtime): leave function pointers out of the emitted bridges` |
+| `nuint` (`UIntPtr`) members of a bound class, on every binding path | A constant made the whole class unusable (`No support type System.UIntPtr`), a parameter raised `NullReferenceException` in a generated wrapper, a field or result raised at its first use | Left out, as pointers are; the generator reports each one (info `XLSG004`). `nint` works. `[GCOptimize]` structs keep their `UIntPtr` fields when they pass through Lua | `fix(generator): leave out members that C# or xLua cannot call` |
+| Extension methods for a type whose wrapper is in another assembly | Not found: `attempt to call a nil value (method 'X')` | Found, unless the wrapper has a member of that name | `fix(runtime): find extension methods of types wrapped elsewhere` |
+| Methods with `[OverloadResolutionPriority]` (C# 13), with generated code | The wrapper chose an overload by its arguments, and its call was compiled to the overload with the higher priority | An overload that C# never calls because of a priority is left out (info `XLSG004`); reflection still calls it | `fix(generator): leave out members that C# or xLua cannot call` |
 | Interface bridges (a Lua table as a `[CSharpCallLua]` interface) with an ordinary method called `get_X`, `set_X`, `add_X` or `remove_X`, an indexer renamed with `[IndexerName]`, or a property called `Item` without parameters | The emitted bridge (types without generated code on Mono) failed to load with `TypeLoadException` for the first two, and for the property called `Item` called the Lua function `get_Item`/`set_Item` instead of reading and writing the table's field `Item`. **Generate Code** left out methods called `add_X` and `remove_X` (the bridge did not compile) and stopped with "index out of range" on the other two | The emitted and generated bridges implement them as the source generator does: such methods call the Lua function of that name, an indexer calls its accessors' names (`get_At` for `[IndexerName("At")]`), and a property called `Item` is a field. Regenerate code | `fix(runtime): bridge interface members by kind, not by name` |
 | Emitted delegate and interface bridges (types without generated code, in the Editor and outside Unity) with `THREAD_SAFE` or `HOTFIX_ENABLE` | Took no lock, unlike the generated bridges and `DelegateBridge`'s own methods, so threads that called Lua through them at the same time shared the env's Lua stack: wrong results, Lua errors or a crash | Every emitted bridge call (delegates, interface methods, properties, indexers, event `add`/`remove`) runs in `lock` on the env, as generated and source-generated bridges do. Owner decision of 2026-10-19. Cost with the defines: 12 to 15 ns per call on Mono 6.14 (M2 Pro), 6 to 16% of a bridge call; without them the emitted code is unchanged | `fix(runtime): lock the env in emitted delegate and interface bridges` |
 | An emitted interface bridge whose Lua table has no function for the member (a method, an indexer accessor such as `get_Item`, an event `add_X`/`remove_X`) | `lua_pcall` raised "attempt to call a nil value" with a Lua traceback, while generated bridges raised "no such function X"; a callable table or userdata in the field was called | `no such function <name>` (a `LuaException`), as the generated and source-generated bridges; a field that is not a function is refused, callable tables included. Owner decision of 2026-10-19 | `fix(runtime): raise "no such function X" from emitted interface bridges` |
@@ -221,6 +227,7 @@ how existing code behaves. Every behaviour change is added here when it lands.
 | `XLUA_NO_PROFILER` | Leaves out the embedded `perf.profiler`, except in the Editor and in Development Builds (`UNITY_EDITOR`, `DEVELOPMENT_BUILD`) | [Performance_Analysis.md](../Assets/XLua/Doc/Performance_Analysis.md) |
 | `XLUA_ANDROID_SOURCE_PLUGIN` | Android imports the bridge from `__Internal` for a source-plugin build | [build/UNITY_SPIKE.md](../build/UNITY_SPIKE.md) |
 | `XLUA_REDUCED_DEBUG` | In release players (not the Editor, Development Builds or the `XLUA_GENERAL` tools), a `LuaEnv` created without `LuaOptions.Libraries` gets a `debug` table with only `traceback` and `getinfo`. `xlua.util`'s `state` and `print_func_ref_by_csharp` then fail (they need `debug.getmetatable`, `setmetatable` and `getregistry`), and on LuaJIT `util.createdelegate` as well; debuggers and `debug.sethook` are gone. A `LuaEnv` that needs the whole library passes `Libraries = LuaLibs.All` | [presets.md](design/presets.md#the-minimal-column-as-implemented), [bridge-hardening.md](design/bridge-hardening.md#b-reduced-debug-library-audit-item-7-done-2026-10-18-with-option-1) |
+| `XLUA_REDUCED_LIBS` | Each `LuaEnv` takes away what a library built with `XLUA_PRESET=minimal` does not contain, unless its native library is one: `io`, `dofile`, `loadfile`, `os` except `time`, `clock`, `date` and `difftime`, `package.loadlib` and the C searchers, and LuaSocket and `mime` in `package.preload`. `LuaOptions.Libraries` cannot bring them back. The library's size does not change | [Presets](#presets) below |
 | `XLUA_PRESET_MINIMAL` | The minimal preset: every define of its column at once, see [Presets](#presets) below | [presets.md](design/presets.md#implemented-legacy-and-minimal) |
 | `XLUA_UTIL` | With `XLUA_PRESET_MINIMAL`: keeps the embedded `xlua.util`, which the preset leaves out. No effect without the preset | [presets.md](design/presets.md#the-minimal-column-as-implemented) |
 | `XLUA_NO_REFLECTION` | No reflection fallback and no CodeEmit: a C# type without generated bindings keeps its class table, `typeof` and its objects, but Lua using a member it declares raises `cannot use T.m: T has no generated bindings ...` with the fix, and the Editor emits no delegate or interface bridges, as players. The reflection wrapper code is not compiled unless `xlua.private_accessible` exists. Part of the minimal preset, see [Reflection off in the minimal preset](#reflection-off-in-the-minimal-preset) | [presets.md](design/presets.md#reflection-fallback-and-codeemit-as-implemented) |
@@ -245,7 +252,7 @@ third, `core` (`XLUA_CORE_ONLY`), has only `LuaScript`, without the bridge
      `XLUA_NO_TEMPLATE`, `XLUA_NO_UTIL` (unless `XLUA_UTIL` is also defined),
      `XLUA_NO_PROFILER`, `XLUA_NO_LOAD_ASSEMBLY`, `XLUA_LOCK_METATABLES`,
      `XLUA_RESTRICT_GETMETATABLE`, `XLUA_LOCK_XLUA_TABLE`,
-     `XLUA_RESTRICT_PRIVATE_ACCESS`, `XLUA_REDUCED_DEBUG`, `XLUA_NO_REFLECTION`
+     `XLUA_RESTRICT_PRIVATE_ACCESS`, `XLUA_REDUCED_DEBUG`, `XLUA_REDUCED_LIBS`, `XLUA_NO_REFLECTION`
      (unless `XLUA_REFLECTION` is also defined) and, since 2026-10-19,
      `GEN_CODE_MINIMIZE` (unless `XLUA_NO_GCM` is also defined; below); each
      one's behaviour change is in the table above. The bridge checks follow
@@ -293,6 +300,14 @@ third, `core` (`XLUA_CORE_ONLY`), has only `LuaScript`, without the bridge
      loaded at run time cannot link against the Lua API
      ([build/README.md](../build/README.md#presets)). Without the variant the
      build warns and uses the default plugin; the minimal C# works on it.
+     Since 2026-12-24 scripts see the same there: `XLUA_REDUCED_LIBS` takes
+     the functions above away when a `LuaEnv` starts. Before, `io`,
+     `package.loadlib` and LuaSocket stayed on every platform without a minimal
+     library, such as the Editor and desktop players with the UPM package. A
+     library built with `XLUA_PRESET=minimal` is left as it was built, so
+     `XLUA_PRESET=minimal XLUA_LUASOCKET=ON` still gives LuaSocket, for
+     example for a debugger. The native library says what it contains
+     (`xlua_build_info()`, new), and the errors for a wrong library name it.
   3. **iOS Simulator:** a build with Player Settings > Target SDK = Simulator
      SDK needs simulator libraries: `XLUA_IOS_SDK=simulator` with the iOS
      scripts builds them as the variants `simulator` and `minimal_simulator`
@@ -1474,7 +1489,7 @@ pushers (M4):
   `[assembly: GCOptimize]`, such as xLua's UnityEngine defaults) is pushed
   without boxing in the assemblies that use it too, through their own copy of
   the helpers. A `[GCOptimize]` struct that cannot be packed (a field that is
-  not a primitive, `decimal` or packable struct) gets warning `XLSG010`. So does
+  not a primitive, `decimal` or packable struct, or one that is not public) gets warning `XLSG010`. So does
   a type that generated C# cannot fill: one with a readonly field or a fixed
   buffer, an `[AdditionalProperties]` property without a public get and set
   accessor, or a class without a public constructor that takes no arguments.
@@ -1491,6 +1506,16 @@ pushers (M4):
   `CSharpCallLua` with a non-public abstract member. A C# 13 `params List<T>`
   parameter is one argument, not the rest of them. A method with
   `params ReadOnlySpan<T>` stays left out, as every one with a span.
+  Also methods and constructors with `__arglist` (info `XLSG004`) and hotfix
+  bridges for the instance methods of a `ref struct`. A method that only has the name
+  of an operator (`op_Addition`) is bound as the method it is, and so is the
+  method behind a C# 14 extension operator: call it by name. A tuple type in
+  `LuaCallCSharp`, and an assembly whose delegate and hotfix bridges had the
+  same signature under the same number (`CS0121`), now compile.
+- **`[Conditional("X")]` methods** do nothing for Lua where `X` is not
+  defined, because the compiler leaves out the call in the wrapper as in any
+  other C# code (without generated code, reflection runs the method). The
+  generator now says so (info `XLSG004`).
 - **Hotfix bridges per assembly (M7):** an assembly with `[Hotfix]` types (on
   the type or `[assembly: Hotfix(typeof(T), flags)]` in that assembly) gets an
   internal `HotfixBridges` class with the bridges of its injectable methods,

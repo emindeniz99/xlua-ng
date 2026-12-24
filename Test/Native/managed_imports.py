@@ -152,7 +152,7 @@ EXPORT_HEADER = """\
 # with XLUA_EXPORTS=managed the core library exports exactly these.
 CORE_LUA_API = ["lua_gettop", "lua_settop", "lua_type", "lua_toboolean", "lua_checkstack"]
 CORE_EXPORTS = [n for n in managed_imports(files=core_files())
-                if (n.startswith("xlua_core_") and n != "xlua_core_newstate") or n == "xlua_gc" or n in CORE_LUA_API]
+                if (n.startswith("xlua_core_") and n != "xlua_core_newstate") or n in ("xlua_gc", "xlua_build_info") or n in CORE_LUA_API]
 # xlua_core_newstate is LuaEnv(LuaOptions)'s entry: a core library has it, exported only with XLUA_EXPORTS=all.
 # What a core library must not contain (core-luascript.md, section 6,
 # "Verification"): the libraries LuaScript never opens, LuaSocket, the bridge,

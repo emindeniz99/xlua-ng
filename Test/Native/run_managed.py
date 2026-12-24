@@ -377,6 +377,10 @@ def source_gen_pass(defines=(), suffix="", surface=True, reflection=False):
                                         "value": "indexers IInKeyIndexer::this[System.Int32%s] get set" % ref,
                                         "reason": "the key is `in` only where Roslyn compiles the fixture"}
                                        for ref in ["", "&"]]
+                                    # The legacy wrapper bound nuint members, whose first use raised "No support type System.UIntPtr".
+                                    + [{"type": "StaticPusherStructFlags", "field": f, "value": "uptrVar",
+                                        "reason": "xLua does not convert nuint; the generator leaves such members out"}
+                                       for f in ["getters", "setters"]]
                                     # MemoryForLuaCallCS.cs compiles these only with the memory diagnostics, which
                                     # the frozen surface was taken without (sanitize.sh defines them).
                                     + [{"type": "MemoryDiagnosticsHelpers", "field": "methods", "value": "static " + m,

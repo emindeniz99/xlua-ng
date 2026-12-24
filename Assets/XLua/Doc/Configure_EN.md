@@ -102,6 +102,8 @@ In the [minimal preset](#presets) this generated conversion is the only one: a L
 
 This is GCOptimize's extended configuration. Sometimes, some structs want to make the field private and access the field through the property. In this case, you need to use this configuration (by default, GCOptimize only packetizes/depacketizes the public field).
 
+A struct that keeps part of its value elsewhere, such as an auto-property without this configuration, a `record struct`, `DateTime` or a private field, is passed as a boxed object, so nothing of it is lost, and the generator reports warning `XLSG010` with the name of the field or property. Mark an auto-property that has a public `get` and `set` with `[AdditionalProperties]` to pass the struct without boxing.
+
 Name the type and its properties at assembly level: `[assembly: AdditionalProperties(typeof(UnityEngine.Ray), "origin", "direction")]`. xLua configures several UnityEngine value types this way in [GenAttributes.cs](../Src/GenAttributes.cs).
 
 ### XLua.BlackList
@@ -212,6 +214,8 @@ To use **minimal**:
    them.
 
 Without step 2 the build prints a warning and ships the default plugin, which
-works with the minimal C# but is larger. What each part changes, and how to keep
+works with the minimal C# but is larger; a `LuaEnv` then takes away what the
+minimal library does not contain (`io`, LuaSocket, C modules, most of `os`,
+`dofile` and `loadfile`) when it starts. What each part changes, and how to keep
 one part of the preset, is in [MIGRATING.md](../../../docs/MIGRATING.md#presets);
 the native options are in [build/README.md](../../../build/README.md#presets).
