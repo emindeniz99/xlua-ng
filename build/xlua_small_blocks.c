@@ -76,6 +76,7 @@ static void drop_chunk(void *chunk) { VirtualFree(chunk, 0, MEM_RELEASE); }
 static void drop_memory(void *page) { VirtualAlloc(page, PAGE, MEM_RESET, PAGE_READWRITE); }
 #else
 #include <sys/mman.h>
+#include <unistd.h>
 #if !defined(MAP_ANONYMOUS)
 #define MAP_ANONYMOUS MAP_ANON
 #endif
@@ -85,6 +86,11 @@ static void *take_chunk(void) {
 }
 static void drop_chunk(void *chunk) { munmap(chunk, CHUNK); }
 static void drop_memory(void *page) {
+	/* madvise rounds the length up to the system's pages. Linux on ARM64 can have pages of
+	 * 64 KB, where it would clear the neighbours too: there the memory stays. */
+	if (sysconf(_SC_PAGESIZE) > (long)PAGE) {
+		return;
+	}
 #if defined(__APPLE__)
 	madvise(page, PAGE, MADV_FREE); /* MADV_DONTNEED gives nothing back there */
 #else

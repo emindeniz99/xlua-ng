@@ -2,11 +2,13 @@
  * with malloc and mmap replaced so that each request can be refused and what is not given back is counted. */
 #define _GNU_SOURCE
 #include <pthread.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include "lua.h"
 #include "lauxlib.h"
 #include "lualib.h"
@@ -22,7 +24,10 @@ static void *test_realloc(void *old, size_t n) { void *p = refused() ? NULL : re
 static void test_free(void *p) { held -= p != NULL; free(p); }
 static void *test_mmap(void *at, size_t n, int prot, int flags, int fd, off_t o) { void *p = refused() ? MAP_FAILED : mmap(at, n, prot, flags, fd, o); held += p != MAP_FAILED; return p; }
 static int test_munmap(void *p, size_t n) { held--; return munmap(p, n); }
-static int test_madvise(void *p, size_t n, int how) { dropped += n; return madvise(p, n, how); }
+static size_t system_page = 4096;
+/* As the system does: whole pages of its own, so a larger page takes the neighbours along. */
+static int test_madvise(void *p, size_t n, int how) { dropped += n; return madvise(p, (n + system_page - 1) & ~(system_page - 1), how); }
+static long test_sysconf(int name) { return name == _SC_PAGESIZE ? (long)system_page : sysconf(name); }
 #define malloc test_malloc
 #define calloc test_calloc
 #define realloc test_realloc
@@ -30,6 +35,7 @@ static int test_madvise(void *p, size_t n, int how) { dropped += n; return madvi
 #define mmap test_mmap
 #define munmap test_munmap
 #define madvise test_madvise
+#define sysconf test_sysconf
 #include "../../build/xlua_small_blocks.c"
 #undef malloc
 #undef calloc
@@ -77,7 +83,7 @@ static void random_blocks(void) {
 		p = (unsigned char *)small_alloc(a, b[i].p, b[i].p != NULL ? b[i].n : next(10), n);
 		CHECK((p == NULL) == (n == 0));
 		if (n != 0) {
-			CHECK(((uintptr_t)p & 15) == 0);
+			CHECK(((uintptr_t)p & (n <= SMALL ? 15 : _Alignof(max_align_t) - 1)) == 0); /* malloc gives 8 on 32-bit ARM */
 			for (k = 0; b[i].p != NULL && k < b[i].n && k < n; k++) CHECK(p[k] == b[i].fill);
 			b[i].fill = (unsigned char)rounds;
 			memset(p, b[i].fill, n);
@@ -89,11 +95,14 @@ static void random_blocks(void) {
 			for (j = 0; j < N; j++) for (k = 0; b[j].p != NULL && k < b[j].n; k++) CHECK(b[j].p[k] == b[j].fill);
 		}
 	}
-	for (i = 0; i < N; i++) if (b[i].p != NULL) small_alloc(a, b[i].p, b[i].n, 0);
+	for (i = 0; i < N; i++) {
+		if (b[i].p != NULL) small_alloc(a, b[i].p, b[i].n, 0);
+		b[i].p = NULL;
+	}
 	/* Each page is in one place, but for the one that an unaligned chunk loses. */
 	CHECK(a->used < CLASSES && a->waitings <= WAITING + CLASSES);
 	CHECK(a->idles + a->waitings + a->used <= a->chunk_count * (CHUNK / PAGE) && a->idles + a->waitings + a->used >= a->chunk_count * (CHUNK / PAGE - 1));
-	CHECK(dropped > 0);
+	CHECK((dropped > 0) == (system_page <= PAGE));
 	small_alloc(a, anchor, 1000, 0);
 	CHECK(held == 0);
 }
@@ -228,6 +237,10 @@ int main(void) {
 	puts("plain malloc: a sanitizer is on");
 #else
 	random_blocks();
+	system_page = 65536; /* Linux on ARM64 can have such pages */
+	dropped = 0;
+	random_blocks();
+	system_page = 4096;
 	refusals();
 	refusals_in_scripts();
 	numbers();
