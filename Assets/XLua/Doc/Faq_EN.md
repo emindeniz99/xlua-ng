@@ -586,6 +586,8 @@ luaEnv.Tick();                      // their Lua functions are released
 luaEnv.FullGc();                    // and collected
 ```
 
+Do this while no other thread closes a `LuaEnv`: when two threads wait for the finalizers at once, Mono and IL2CPP can leave one of them waiting.
+
 It keeps their number level, also on LuaJIT, where it otherwise climbs ([measured](../../../docs/research/2026-12-25-dropped-objects.md#delegates)). A script avoids the case by keeping its own function in a variable instead of reading the delegate back.
 
 ## Why does `tostring` of a C# object print a comma as the decimal separator?
