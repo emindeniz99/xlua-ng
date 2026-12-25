@@ -22,15 +22,22 @@ public static class SmokeBuild {
 #if !XLUA_SMOKE_PHONE
  public static void CheckEditor() { Debug.Log(XluaSmoke.Run()); }
 #endif
+ // XLUA_SMOKE_DEFINES replaces the defines of the Player Settings, and an empty value means none: phone.py builds its
+ // apps in one project, and the next one must not keep them. Only a missing variable leaves them.
+ static void SetDefines(BuildTarget target,UnityEditor.Build.NamedBuildTarget named) {
+  var defines=Environment.GetEnvironmentVariable("XLUA_SMOKE_DEFINES");
+  if(defines!=null) PlayerSettings.SetScriptingDefineSymbols(named,defines);
+  var used=PlayerSettings.GetScriptingDefineSymbols(named);
+  Debug.Log("XLUA_NG_DEFINES: "+target+" "+(string.IsNullOrEmpty(used)?"none":used)+(defines==null?" (the project's: XLUA_SMOKE_DEFINES is not set)":""));
+ }
  // Puts XLUA_SMOKE_DEFINES into the Player Settings of the active build target in a launch of its own,
  // so that the next launch compiles the Editor and the scripts with them, as in a project that has them
  // already: with XLUA_CORE_ONLY, XLua.Editor and its build callbacks are then not loaded during the build.
  public static void ApplyDefines() {
   var target=EditorUserBuildSettings.activeBuildTarget;
   var named=UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(target));
-  PlayerSettings.SetScriptingDefineSymbols(named,Env("XLUA_SMOKE_DEFINES")??"");
+  SetDefines(target,named);
   AssetDatabase.SaveAssets();
-  Debug.Log("XLUA_NG_DEFINES: "+target+" "+PlayerSettings.GetScriptingDefineSymbols(named));
  }
  public static void BuildIos() { Build(BuildTarget.iOS,Output("unity-ios-smoke")); }
  public static void BuildAndroid() {
@@ -101,7 +108,7 @@ public static class SmokeBuild {
 #endif
   if(Env("XLUA_SMOKE_IL2CPP_CONFIG")!=null) PlayerSettings.SetIl2CppCompilerConfiguration(named,EnvEnum("XLUA_SMOKE_IL2CPP_CONFIG",Il2CppCompilerConfiguration.Release));
   if(Env("XLUA_SMOKE_IL2CPP_ARGS")!=null) PlayerSettings.SetAdditionalIl2CppArgs(Env("XLUA_SMOKE_IL2CPP_ARGS"));
-  if(Env("XLUA_SMOKE_DEFINES")!=null) PlayerSettings.SetScriptingDefineSymbols(named,Env("XLUA_SMOKE_DEFINES"));
+  SetDefines(target,named);
   // Device SDK unless XLUA_SMOKE_IOS_SDK=SimulatorSDK: the setting persists in ProjectSettings, and the plugin
   // selector takes the simulator variants for a Simulator SDK build (PluginVariants.cs).
   PlayerSettings.iOS.sdkVersion=EnvEnum("XLUA_SMOKE_IOS_SDK",iOSSdkVersion.DeviceSDK);

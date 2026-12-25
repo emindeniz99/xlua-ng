@@ -169,6 +169,10 @@ Run Unity in batch mode with the prepared project path and one of these
 `XLUA_SMOKE_AAB`, `XLUA_SMOKE_WEBGL_COMPRESSION` and `XLUA_SMOKE_DEFINES`
 (the Player Settings scripting defines); unset, the smoke builds
 above are unchanged (see "Player size" in `Test/README.md`).
+An empty `XLUA_SMOKE_DEFINES` means no defines; only without the variable a
+build and `SmokeBuild.ApplyDefines` leave those of the project. The log has a
+line `XLUA_NG_DEFINES: <target> <defines>` for each. `test_smoke_build.py`
+checks this without Unity (it needs Mono).
 `XLUA_SMOKE_WEBGL_MAX_MEMORY` sets the WebGL Maximum Memory Size in MB (Unity
 2022.1+); above 4096, Unity 6.6 builds WebAssembly64 (Memory64).
 `XLUA_SMOKE_APP_ID` replaces the package name `org.xluang.smoke`: the

@@ -1449,6 +1449,10 @@ the message for each thing that can be missing, going on after it, the report an
 what it leaves out, and `phone.py doctor` on a Mac
 that gets one thing after the other.
 
+`Test/MobileSmoke/test_smoke_build.py` (needs Mono) runs the Unity side of these builds,
+`SmokeBuild.cs`, against stand-ins for Unity's API: a value of `XLUA_SMOKE_DEFINES`
+replaces the project's defines, an empty one removes them, and a missing one leaves them.
+
 The checks, the timed lines and the small game also run as IL2CPP code, with
 Unity's stripping and incremental collector, but without the engine
 ([il2cpp_linux.py](UnityMatrix/il2cpp_linux.py) says what `DATA` is):

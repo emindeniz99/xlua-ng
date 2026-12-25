@@ -242,6 +242,9 @@ jobs:
       - name: Check the verdict of gc_check.sh (without Unity)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Test/UnityMatrix/test_gc_check.py
+      - name: Check which defines SmokeBuild.cs gives a build (without Unity)
+        if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
+        run: python3 Test/MobileSmoke/test_smoke_build.py
       - name: Check what the Editor says about unconverted configuration lists, and Validate Setup
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
         run: python3 Test/Native/config_lists_check.py --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/config-lists"
