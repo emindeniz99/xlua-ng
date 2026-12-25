@@ -258,6 +258,23 @@ function CMyTestCaseLuaCallCSCoverage.CaseGetGenericMethod(self)
     expectError("xlua.get_generic_method", xlua.get_generic_method, G, "Echo", 5)
 end
 
+-- Each use of xlua.tofunction and of a generic method kept a wrapper until the
+-- env closed, about 1 KB, also for the same method again and again.
+function CMyTestCaseLuaCallCSCoverage.CaseMethodFunctionsAreKeptOnce(self)
+    local G, C = CS.Coverage.Generics, CS.Coverage.MethodFunctions
+    local echo = xlua.get_generic_method(G, "Echo")
+    ASSERT_EQ(xlua.tofunction(typeof(C):GetMethod("Twice"))(4), 8)
+    ASSERT_VALUE_TYPE_GENERIC("Int32:5", echo(CS.System.Int32), 5)
+    ASSERT_EQ(echo(CS.System.String)("s"), "String:s")
+    local before = C.Kept()
+    for i = 1, 100 do
+        ASSERT_EQ(xlua.tofunction(typeof(C):GetMethod("Twice"))(i), 2 * i)
+        ASSERT_VALUE_TYPE_GENERIC("Int32:" .. i, echo(CS.System.Int32), i)
+        ASSERT_EQ(echo(CS.System.String)("s"), "String:s")
+    end
+    ASSERT_EQ(C.Kept(), before)
+end
+
 -- A name without a generic method (a typo, a non-generic method, or in an
 -- IL2CPP player one that stripping removed): with XLUA_RESTRICT_PRIVATE_ACCESS
 -- (minimal) xlua.get_generic_method raises and names the type and the method,

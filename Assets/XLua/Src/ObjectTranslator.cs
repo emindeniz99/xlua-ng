@@ -2381,6 +2381,25 @@ namespace XLua
             }
         }
 
+        // The functions of xlua.tofunction and xlua.get_generic_method, by method: a
+        // script may ask for the same one in every frame, and fix_cs_functions
+        // keeps each wrapper until the env closes.
+        readonly Dictionary<MethodBase, int> methodFunctions = new Dictionary<MethodBase, int>();
+
+        internal void PushMethodFunction(RealStatePtr L, MethodBase method)
+        {
+            int index;
+            if (methodFunctions.TryGetValue(method, out index))
+            {
+                LuaAPI.xlua_pushinteger(L, index);
+                LuaAPI.lua_pushstdcallcfunction(L, metaFunctions.FixCSFunctionWraper, 1);
+                return;
+            }
+            index = fix_cs_functions.Count;
+            PushFixCSFunction(L, methodWrapsCache._GenMethodWrap(method.DeclaringType, method.Name, new MethodBase[] { method }).Call);
+            methodFunctions[method] = index;
+        }
+
 #if GEN_CODE_MINIMIZE
         // The GCM wrappers by the id in their trampoline's upvalue; StaticLuaCallbacks.CSharpWrapperCallerImpl
         // indexes it directly.

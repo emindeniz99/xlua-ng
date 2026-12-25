@@ -357,6 +357,20 @@ namespace Coverage
         public static string Describe(this ParityKind k, int n) { return "kind " + k + n; }
     }
 
+    // The functions that xlua.tofunction and xlua.get_generic_method made.
+    public class MethodFunctions
+    {
+        public static int Twice(int n) { return 2 * n; }
+
+        // How many C# functions the env that runs the Lua tests keeps for them and for a few others.
+        public static int Kept()
+        {
+            const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            object translator = typeof(LuaEnv).GetField("translator", hidden).GetValue(LuaEnvSingleton.Instance);
+            return ((System.Collections.ICollection)typeof(ObjectTranslator).GetField("fix_cs_functions", hidden).GetValue(translator)).Count;
+        }
+    }
+
     // xlua.get_generic_method, and generic methods whose type parameters
     // are all constrained (Utils.MakeGenericMethodWithConstraints).
     public class Generics

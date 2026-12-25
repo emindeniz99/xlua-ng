@@ -1528,8 +1528,7 @@ namespace XLua
                     return LuaAPI.luaL_error(L, "ToFunction: only public methods (XLUA_RESTRICT_PRIVATE_ACCESS), got " + m);
                 }
 #endif
-                translator.PushFixCSFunction(L,
-                        new LuaCSFunction(translator.methodWrapsCache._GenMethodWrap(m.DeclaringType, m.Name, new MethodBase[] { m }).Call));
+                translator.PushMethodFunction(L, m);
                 return 1;
             }
             catch (Exception e)
@@ -1558,8 +1557,7 @@ namespace XLua
                     typeArguments[i] = type;
                 }
                 var method = genericMethod.MakeGenericMethod(typeArguments);
-                translator.PushFixCSFunction(L,
-                        new LuaCSFunction(translator.methodWrapsCache._GenMethodWrap(method.DeclaringType, method.Name, new MethodBase[] { method }).Call));
+                translator.PushMethodFunction(L, method);
                 return 1;
             }
             catch (Exception e)
