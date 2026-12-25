@@ -1701,6 +1701,7 @@ namespace XLua
         internal void ClearTypeOps()
         {
             Array.Clear(typeOps, 0, typeOps.Length);
+            methodFunctions.Clear(); // their wrappers keep the casters and checkers they were made with
         }
 
         // How GetParams<T> reads an element of type T, chosen once per type: a

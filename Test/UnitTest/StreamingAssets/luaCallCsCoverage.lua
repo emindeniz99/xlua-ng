@@ -273,6 +273,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseMethodFunctionsAreKeptOnce(self)
         ASSERT_EQ(echo(CS.System.String)("s"), "String:s")
     end
     ASSERT_EQ(C.Kept(), before)
+    ASSERT_EQ(C.AfterACaster(), "s replaced")
 end
 
 -- A name without a generic method (a typo, a non-generic method, or in an
