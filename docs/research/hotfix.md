@@ -371,8 +371,10 @@ the bridges.
 
 **Coordinator's decision under the owner's 'do what is best', 2026-10-29:
 keep the bridges.** The source generator keeps writing `HotfixBridges`
-without `HOTFIX_ENABLE`; the branch `small-perf-hotfixbridges` is not
-merged. It would save about 3 KB of DLL for 500 hotfix methods, only in
+without `HOTFIX_ENABLE`; the branch
+[`small-perf-hotfixbridges`](https://github.com/emindeniz99/xlua-ng/tree/small-perf-hotfixbridges) is not
+merged. The owner had it pushed on 2026-12-25, so that the finished patch and its
+history are kept: take it from there when the size matters more than the three changes. It would save about 3 KB of DLL for 500 hotfix methods, only in
 projects with `[Hotfix]` types that build without the define, against three
 behaviour changes in exactly those builds.
 

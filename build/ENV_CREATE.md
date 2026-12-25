@@ -99,7 +99,7 @@ Reading:
   (Lua 5.5.1) and 0.05 ms (LuaJIT). The collections back the "try to dispose
   a LuaEnv with C# callback" check, which needs finalized delegate bridges,
   and their cost grows with the managed heap, which this benchmark keeps
-  small. They are left alone; whether to keep them is the owner's question
+  small. (Since 2026-12-25 the check is a warning, and the env closes.) They are left alone; whether to keep them is the owner's question
   **[C for the share in this benchmark; U for a game's heap]**.
 - **Under the profiler** (`mono --profile=log:calls`, 601 envs, gencode, Lua
   5.5.1): `LuaEnv..ctor` 1,440 ms before, 585 ms after;

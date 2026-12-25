@@ -115,7 +115,7 @@ namespace HotfixShared
             Check("ids set from four threads that were lost", lost, 0);
             for (int id = first; id < first + threads * perThread; id++) HotfixDelegateBridge.Set(id, null);
             Check("an id set to null reads unset", HotfixDelegateBridge.xlua_get_hotfix_flag(first), false);
-            // The env refuses Dispose while a bridge to a Lua function is alive.
+            // Dispose warns while a bridge to a Lua function is alive.
             Kept = null;
             GC.Collect();
             GC.WaitForPendingFinalizers();

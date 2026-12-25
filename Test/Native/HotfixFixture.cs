@@ -865,9 +865,8 @@ namespace HotfixFixture
 
         // Tencent/xLua#999: a hotfix bridge whose LuaEnv is disposed throws
         // ObjectDisposedException; the generated bridge passed NULL to
-        // pcall_prepare and the process crashed. Dispose refuses while a hotfix
-        // is installed, so the bridge is released first, as code that frees Lua
-        // callbacks eagerly through the hotfix field would.
+        // pcall_prepare and the process crashed. Dispose closes the env also while a
+        // hotfix is installed, and its warning names it.
         static void CheckHotfixAfterDispose()
         {
             var env = new LuaEnv();
@@ -879,12 +878,16 @@ namespace HotfixFixture
                 var bridge = typeof(DelegateBridge).IsAssignableFrom(f.FieldType) ? f.GetValue(null) as DelegateBridge : null;
                 if (bridge != null)
                 {
-                    bridge.Dispose();
                     fields.Add(f);
                 }
             }
             Check("hotfix fields of Calc.Twice", fields.Count, 1);
-            env.Dispose();
+            var console = Console.Out;
+            var warning = new StringWriter();
+            Console.SetOut(warning);
+            try { env.Dispose(); }
+            finally { Console.SetOut(console); }
+            Check("Dispose names the hotfix", warning.ToString().Contains("hotfix ("), true);
             string thrown = "none";
             try
             {

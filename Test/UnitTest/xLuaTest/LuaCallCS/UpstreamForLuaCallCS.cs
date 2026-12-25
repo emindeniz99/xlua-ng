@@ -1575,15 +1575,11 @@ namespace Upstream
         }
     }
 
-    // Tencent/xLua#999: a delegate or interface bridge that outlives its LuaEnv.
-    // LuaEnv.Dispose refuses while a delegate bridge is reachable, but a bridge
-    // that its holder disposed (code that frees Lua callbacks eagerly through
-    // Delegate.Target), one that a finalizer resurrected after its weak entry was
-    // cleared, and every interface bridge (Dispose does not track them) stay
-    // callable after Dispose. Generated delegate and hotfix bridges then passed a
-    // NULL state to pcall_prepare and the process crashed; every bridge now throws
-    // ObjectDisposedException. Each check runs in a LuaEnv of its own; the bridges
-    // are generated in the --source-gen runs and emitted or reflected otherwise.
+    // LuaEnv.Dispose closes the env also while C# holds Lua functions as delegates (owner decision of
+    // 2026-12-25; before, it refused), so every kind of handle can outlive its env: it must throw
+    // ObjectDisposedException then, and not reach the freed state (Tencent/xLua#999: generated delegate and
+    // hotfix bridges passed NULL to pcall_prepare and the process crashed). Each check runs in a LuaEnv of its
+    // own; the bridges are generated in the --source-gen runs and emitted or reflected otherwise.
     public static class DisposedEnvBridges
     {
         static string Expect(string what, Action call)
@@ -1603,28 +1599,98 @@ namespace Upstream
             }
         }
 
+#if !XLUA_GENERAL
+        class KeepWarnings : UnityEngine.ILogHandler
+        {
+            public System.Text.StringBuilder Text;
+            public UnityEngine.ILogHandler Next;
+
+            public void LogFormat(UnityEngine.LogType type, UnityEngine.Object context, string format, params object[] args)
+            {
+                if (type == UnityEngine.LogType.Warning) Text.Append(string.Format(format, args)).Append('\n');
+                else Next.LogFormat(type, context, format, args);
+            }
+
+            public void LogException(Exception exception, UnityEngine.Object context) { Next.LogException(exception, context); }
+        }
+#endif
+
+        // Runs action and returns the warnings that it logged.
+        public static string Warnings(Action action)
+        {
+            var text = new System.Text.StringBuilder();
+#if XLUA_GENERAL
+            var old = Console.Out;
+            var writer = new System.IO.StringWriter(text);
+            Console.SetOut(writer);
+            try { action(); }
+            finally { Console.SetOut(old); }
+#else
+            // Not Application.logMessageReceived: Il2cppLinux runs this without the engine.
+            var old = UnityEngine.Debug.unityLogger.logHandler;
+            UnityEngine.Debug.unityLogger.logHandler = new KeepWarnings { Text = text, Next = old };
+            try { action(); }
+            finally { UnityEngine.Debug.unityLogger.logHandler = old; }
+#endif
+            return text.ToString();
+        }
+
+        static event Action Fired;
+
+        static string OnThread(Func<string> body)
+        {
+            string result = null;
+            var thread = new System.Threading.Thread(() => { result = body(); });
+            thread.Start();
+            thread.Join();
+            return result;
+        }
+
         public static string Check()
         {
             var env = new LuaEnv();
-            env.DoString("function inc(x) return x + 1 end function noop() end t = { Answer = function(self, n) return n * 2 end }");
+            env.DoString(@"function inc(x) return x + 1 end
+                calls = 0
+                function noop() calls = calls + 1 end
+                t = { Answer = function(self, n) return n * 2 end }
+                step = coroutine.wrap(function(n) while true do n = coroutine.yield(n + 1) end end)
+                co = { Answer = coroutine.wrap(function(self, n) while true do self, n = coroutine.yield(n + 1) end end) }");
             var inc = env.Global.Get<Func<int, int>>("inc");
             var noop = env.Global.Get<Action>("noop");
             var callback = env.Global.Get<Coverage.MultiListedCallback>("inc");
             var iface = env.Global.Get<Coverage.IMultiListed>("t");
+            var step = env.Global.Get<Func<int, int>>("step");
+            var coroutine = env.Global.Get<Coverage.IMultiListed>("co");
             var function = env.Global.Get<LuaFunction>("inc");
             var table = env.Global.Get<LuaTable>("t");
-            if (inc(1) != 2 || callback(2) != 3 || iface.Answer(3) != 6) return "the bridges do not work before Dispose";
-            noop();
-            // Released by their holder: Dispose no longer sees them.
-            ((IDisposable)inc.Target).Dispose();
-            ((IDisposable)noop.Target).Dispose();
-            ((IDisposable)callback.Target).Dispose();
-            env.Dispose();
-            return Expect("Func<int, int>", () => inc(1))
+#if !THREAD_SAFE && !HOTFIX_ENABLE
+            var keys = table.GetKeys<string>().GetEnumerator();
+            keys.MoveNext();
+#endif
+            if (inc(1) != 2 || callback(2) != 3 || iface.Answer(3) != 6 || step(4) != 5 || coroutine.Answer(5) != 6) return "the bridges do not work before Dispose";
+            int own = 0;
+            Action mine = () => own++;
+            Fired = null;
+            Fired += mine;
+            Fired += noop;
+            Fired();
+            if (own != 1 || env.Global.Get<int>("calls") != 1) return "the event does not work before Dispose";
+            var set = new HashSet<Delegate> { inc, noop };
+
+            string warning = Warnings(() => env.Dispose());
+            string r = "";
+            // inc, noop and step. The interfaces, the table and the LuaFunction never counted.
+            if (!warning.Contains("closed while C# still held 3 Lua function(s) as delegates: ")) r += "the warning: " + warning + "; ";
+
+            Func<string> uses = () => Expect("Func<int, int>", () => inc(1))
                 + Expect("Action", () => noop())
                 + Expect("MultiListedCallback", () => callback(1))
+                + Expect("event", () => Fired())
                 + Expect("interface bridge", () => iface.Answer(1))
+                + Expect("delegate of a coroutine", () => step(1))
+                + Expect("interface over a coroutine", () => coroutine.Answer(1))
                 + Expect("LuaFunction.Call", () => function.Call(1))
+                + Expect("LuaFunction.Func", () => function.Func<int, int>(1))
                 + Expect("LuaFunction.Cast", () => function.Cast<Action>())
                 + Expect("LuaTable.Get", () => table.Get<int>("x"))
                 + Expect("LuaTable.Set", () => table.Set("x", 1))
@@ -1632,6 +1698,132 @@ namespace Upstream
                 + Expect("LuaEnv.Global", () => { var g = env.Global; g.Get<int>("x"); })
                 + Expect("LuaEnv.Tick", () => env.Tick())
                 + Expect("LuaEnv.Alias", () => env.Alias(typeof(int), "Int32Alias"));
+            // Once: an iterator that has thrown has ended.
+#if !THREAD_SAFE && !HOTFIX_ENABLE
+            r += Expect("LuaTable.GetKeys", () => { while (keys.MoveNext()) { } });
+#endif
+            r += uses() + OnThread(uses);
+            if (own != 3) r += "the C# handler of the event ran " + own + " times, not 3; ";
+
+            // New envs, whose states the allocator likes to put where the old one was.
+            for (int i = 0; i < 20; i++)
+            {
+                var next = new LuaEnv();
+                next.DoString("calls = 0 function inc() calls = calls + 100 end noop, step = inc, inc t = { Answer = inc }");
+                var held = next.Global.Get<Action>("inc");
+                r += uses() + (i == 0 ? OnThread(uses) : "");
+                if (next.Global.Get<int>("calls") != 0) r += "a call reached another LuaEnv; ";
+                ((IDisposable)held.Target).Dispose();
+                next.Dispose();
+                if (r != "") return r;
+            }
+
+            // The holders can still clean up: remove the delegates, compare them and dispose the bridges.
+            Fired -= noop;
+            Fired();
+            if (own != 24 + 1) r += "after the removal the C# handler ran " + own + " times; ";
+            if (!set.Remove(inc) || !set.Remove(noop) || !inc.Equals(inc) || inc.Equals(noop)) r += "the delegates do not compare; ";
+            ((IDisposable)inc.Target).Dispose();
+            ((IDisposable)iface).Dispose();
+            function.Dispose();
+            table.Dispose();
+            Fired = null;
+            return r;
+        }
+
+        // The finalizers of live handles run after their env was closed, on the finalizer thread.
+        public static string FinalizersAfterDispose()
+        {
+            var weak = new List<WeakReference>();
+            Warnings(() =>
+            {
+                for (int i = 0; i < 5; i++) weak.Add(new WeakReference(DisposeWhileHeld()));
+            });
+            // One can stay on a stack that the collector takes word by word.
+            int alive = 5;
+            for (int i = 0; i < 20 && alive > 1; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                alive = 0;
+                foreach (var w in weak) if (w.IsAlive) alive++;
+            }
+            var env = new LuaEnv();
+            object result = env.DoString("return 7")[0];
+            env.Dispose();
+            return Convert.ToInt32(result) != 7 ? "a new env does not work" : alive > 1 ? alive + " of 5 closed envs stay alive" : "";
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static LuaEnv DisposeWhileHeld()
+        {
+            var env = new LuaEnv();
+            env.DoString("held = {} for i = 1, 50 do held[i] = function() return i end end t = { Answer = function(self, n) return n end }");
+            var held = new List<object>();
+            var functions = env.Global.Get<LuaTable>("held");
+            for (int i = 1; i <= 50; i++) held.Add(functions.Get<int, Action>(i));
+            held.Add(env.Global.Get<Coverage.IMultiListed>("t"));
+            held.Add(functions);
+            env.Dispose();
+            GC.KeepAlive(held);
+            return env;
+        }
+
+        // A __gc that runs while the state closes may call a delegate that C# still holds.
+        public static string CallWhileClosing()
+        {
+            var env = new LuaEnv();
+            env.DoString("function inc(x) return x + 1 end");
+            Closing = env.Global.Get<Func<int, int>>("inc");
+            env.DoString(@"local call = CS.Upstream.DisposedEnvBridges.CallClosing
+                local mt = {__gc = function() call() end}
+                if _VERSION ~= 'Lua 5.1' then kept = setmetatable({}, mt) -- one object: Dispose collects garbage before it closes
+                else kept = newproxy(true) getmetatable(kept).__gc = mt.__gc end");
+            Closed = 0;
+            Warnings(() => env.Dispose());
+            var inc = Closing;
+            Closing = null;
+            return (Closed == 42 ? "" : "the call in __gc gave " + Closed + "; ") + Expect("the same delegate later", () => inc(1));
+        }
+
+        static Func<int, int> Closing;
+        static int Closed;
+
+        public static void CallClosing()
+        {
+            Closed = Closing(41);
+        }
+
+        // C# code that runs while a delegate's result is read, with no Lua function running: Dispose must
+        // refuse there, as in a call, because the result is still on the stack.
+        public class DisposesInConstructor
+        {
+            internal static LuaEnv Env;
+            internal static string Error;
+            public int Number;
+
+            public DisposesInConstructor()
+            {
+                LuaEnv env = Env;
+                Env = null;
+                if (env == null) return;
+                Error = "none";
+                try { env.Dispose(); }
+                catch (InvalidOperationException e) { Error = e.Message; }
+            }
+        }
+
+        public static string DisposeInConversion()
+        {
+            var env = new LuaEnv();
+            env.DoString("function make() return { Number = 5 } end");
+            var make = env.Global.Get<Func<DisposesInConstructor>>("make");
+            DisposesInConstructor.Env = env;
+            int number = make().Number;
+            string error = DisposesInConstructor.Error;
+            Warnings(() => env.Dispose());
+            GC.KeepAlive(make);
+            return number == 5 && error == "a LuaEnv cannot be disposed while one of its calls runs" ? "" : "got " + number + ", " + error;
         }
 
         // A finalizer that keeps the delegate it held: its holder becomes
@@ -1651,20 +1843,7 @@ namespace Upstream
             new Holder { Callback = env.Global.Get<Action>("noop") };
         }
 
-        // An old address on some stack can keep the bridge alive while its holder is finalized (IL2CPP, 2026-12-24). C#
-        // then holds a live delegate and Dispose is right to refuse, so make another one.
         public static string CheckResurrected()
-        {
-            string result = null;
-            for (int i = 0; i < 10; i++)
-            {
-                result = CheckResurrectedOnce();
-                if (!result.StartsWith("Dispose refused")) break;
-            }
-            return result;
-        }
-
-        static string CheckResurrectedOnce()
         {
             var env = new LuaEnv();
             env.DoString("function noop() end");
@@ -1684,17 +1863,7 @@ namespace Upstream
                 GC.WaitForPendingFinalizers();
             }
             if (Kept == null) return "the holder was not finalized";
-            try
-            {
-                env.Dispose();
-            }
-            catch (InvalidOperationException e)
-            {
-                Kept = null;
-                // Nothing holds the delegate now, so this closes the env, unless that old address is still there.
-                try { env.Dispose(); } catch (InvalidOperationException) { }
-                return "Dispose refused: " + e.Message;
-            }
+            Warnings(() => env.Dispose());
             var kept = Kept;
             Kept = null;
             return Expect("resurrected Action", () => kept());

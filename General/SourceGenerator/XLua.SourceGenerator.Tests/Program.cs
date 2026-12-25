@@ -415,6 +415,46 @@ namespace UnityEditor { public class InitializeOnLoadMethodAttribute : System.At
         Assert.Diagnostics(run);
     }
 
+    // How many overloads each method has, where the runtime asks for it: in a development player.
+    public static void OverloadCountsBeforeTheLinker()
+    {
+        const string runtime = "namespace XLua.Binding { public static class OverloadCounts { public static void Add(ulong[] entries) { } } }";
+        const string library = "namespace Lib { public class Tool { public void Two(int a) { } public void Two(string a) { } } }";
+        var xlua = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("XLua", new[] { runtime }, new MetadataReference[0])));
+        var lib = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("Lib", new[] { library }, new MetadataReference[0])));
+        var user = MetadataReference.CreateFromImage(Harness.Emit(Harness.Compile("User", new[] {
+            "public class OfUser { public void Two(int a) { } public void Two(string a) { } public void Use() { XLua.Binding.OverloadCounts.Add(null); } }" }, new[] { xlua })));
+        const string game = @"using System;
+namespace Game {
+    public class Base { public void Name() { } public virtual void Turn() { } public int Size { get; set; } public void Hit(int a) { } public void Only(int a) { } }
+    public class Hero : Base {
+        public Hero() { } public Hero(int a) { }
+        public new void Name() { }
+        public override void Turn() { }
+        public void One(int a) { } public void Hit(float a) { }
+        public void Two(int a) { } public static void Two(string a) { } void Two(long a) { } public void Two<T>(T a) { }
+        public void Span(int[] a) { } public void Span(ReadOnlySpan<int> a) { } public unsafe void Span(int* a) { } public void Span(UIntPtr a) { }
+        public static bool operator ==(Hero a, Hero b) { return true; } public static bool operator !=(Hero a, Hero b) { return true; }
+        public static Hero operator *(Hero a, int b) { return a; } public static Hero operator *(int a, Hero b) { return b; }
+        public class Inner<T> { public void Put(T a) { } public void Put(int a) { } }
+    }
+    public struct Point { public Point(int a) { } public Point(string a) { } }
+    class Hidden { public void Two(int a) { } public void Two(string a) { } }
+}";
+        var run = Harness.Generate(Harness.Compile("Game", new[] { game }, new[] { xlua, lib, user }));
+        Assert.Compiles(run);
+        var expected = new Dictionary<string, int> { { "Game.Hero..ctor", 2 }, { "Game.Hero.Name", 1 }, { "Game.Hero.Hit", 1 }, { "Game.Base.Hit", 1 }, { "Game.Hero.Two", 2 }, { "Game.Hero.op_Multiply", 2 },
+            { "Game.Hero+Inner`1.Put", 2 }, { "Game.Point..ctor", 2 }, { "Lib.Tool.Two", 2 } };
+        var source = run.Source(OverloadCounts.File);
+        Assert.True(source != null, "no counts");
+        var got = System.Text.RegularExpressions.Regex.Matches(source, @"(\d+)UL,").Select(m => ulong.Parse(m.Groups[1].Value)).ToHashSet();
+        foreach (var e in expected) Assert.True(got.Contains(OverloadCounts.Hash(e.Key) << OverloadCounts.CountBits | (uint)e.Value), e.Key + " with " + e.Value + " is not in the list");
+        Assert.Equal(expected.Count, got.Count, "entries");
+
+        // Any other build has no such class, and gets no list.
+        Assert.True(Harness.Generate("Game", game).Source(OverloadCounts.File) == null, "counts in a build whose runtime does not ask for them");
+    }
+
     public static void NothingWithoutConfiguration()
     {
         var run = Harness.Generate("Game", Usings + "public class Player { [BlackList] public void Hidden() { } }");

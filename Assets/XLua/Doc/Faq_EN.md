@@ -27,7 +27,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `module 'm' not found:` | The lines after it are the places `require` looked. Add a loader ([Loading Lua sources](Lua_Loaders.md)) or fix the name; use `a.b`, without the extension. |
 | `the Lua code is null` | The file or asset given to `DoString` was not found. |
 | `[string "chunk"]:3:` in front of a message | Line 3 of a chunk without a name. Pass one, `DoString(code, "@game/main.lua")`, to see the file. |
-| `try to dispose a LuaEnv with C# callback!` | Release the delegates first ([details](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)). |
+| `this LuaEnv was closed while C# still held ...` | A warning: a later call of these delegates throws ([details](#why-does-luaenvdispose-warn-that-c-still-holds-lua-functions)). Before 2026-12-25, and in Tencent's xLua, `Dispose` threw `try to dispose a LuaEnv with C# callback!` instead. |
 | `this lua env had disposed!` | Something used the env, or a table, function or delegate from it, after `Dispose`: dispose the env last. |
 | `this LuaEnv belongs to thread 1 but is used from thread 7` | Call Lua from one thread ([details](#how-do-i-diagnose-crashes-when-multiple-threads-use-xlua)). Release players do not check this. |
 | No error, but `enemy.Position.x = 1` changes nothing | A struct from a property or field is a copy: change it in a local and assign it back ([structs](XLua_Tutorial_EN.md#a-struct-from-a-property-is-a-copy)). |
@@ -98,6 +98,32 @@ Keep what Lua uses through reflection:
 xLua cannot tell a stripped member from a misspelt one, so it gives no warning; test the reflected API in a player build.
 
 **A Lua table gives null for a class in C#** for the same reason, from Medium stripping up: xLua creates the object through reflection, and the linker removed a constructor that no C# code calls. `LuaTable.Get<T>`, `GetInPath<T>`, `Cast<T>` and `LuaFunction.Func` keep the constructor of the class you name there. For a class that a table reaches another way (the type of a field, the elements of a list, a delegate's result), put `[Preserve]` on its constructor or `[ReflectionUse]` on the class.
+
+## Why does a call give another result on the phone than in the Editor?
+
+**Another member may have answered.** The same stripping removes one overload and leaves another, and Lua then calls what is left, without an error. With `[LuaCallCSharp]` or `[ReflectionUse]` on the type it does not happen. Without them, when C# uses only the second one of each pair:
+
+| Lua calls | In the Editor | In the player |
+|---|---|---|
+| `o:Half(5)` of `int Half(int)` and `float Half(float)` | 2 | 2.5 |
+| `o:M('a')` of `M(string)` and `M(object)` | `M(string)` | `M(object)` |
+| `o:Name()` of a class that hides its base's with `new` | the class's | the base's |
+| `a == b` with an operator `==` that `Equals` does not use | true | false |
+| `o:M(4294967301)` of `M(long)` and `M(int)` | 4294967301 | 5 |
+
+Engine and .NET types are affected at every stripping level, your own types from Medium up. xLua keeps `Math`, `Mathf` and the vector types whole ([XLUA_NO_KEPT_VALUE_TYPES](XLua_API_EN.md#xlua_no_kept_value_types)). For any other type that Lua uses without bindings, for example `Color`, `Quaternion` or `Random`:
+
+```csharp
+[assembly: XLua.ReflectionUse(typeof(UnityEngine.Color))]
+```
+
+A development build tells you which types need it, when Lua first calls such a method:
+
+> xLua: Shop.Half.Of has 1 of its 2 overloads in this player, as the linker removed what no C# calls. Lua may get another result than in the Editor. Keep the type: [assembly: XLua.ReflectionUse(typeof(Shop.Half))]. This is said once for each type.
+
+It does not see a missing operator `==`, property or field, and it speaks for every missing overload, also when the right one is still there.
+
+Two defines turn some of these cases into errors, but do not replace the attribute: with `XLUA_STRICT_INT_RANGE` the last row raises `value out of range`, and with `XLUA_STRICT_ARGUMENTS` an enum for which only an `int` overload is left raises `number expected`. The other rows stay as they are. The whole list: [2026-12-25-stripped-results.md](../../../docs/research/2026-12-25-stripped-results.md).
 
 ## Where is the native plugin source, and how do I build it?
 
@@ -367,22 +393,24 @@ print(dic:TryGetValue('a'))
 
 The assembly names in that legacy example depend on the Unity/.NET version; use the actual assemblies in your project. AOT builds also need the required generic instantiations.
 
-## Why does LuaEnv.Dispose report "try to dispose a LuaEnv with C# callback!"?
+## Why does LuaEnv.Dispose warn that C# still holds Lua functions?
 
-The rule: `Dispose` closes the environment when no C# object holds a Lua function as a delegate any more, and refuses otherwise. It runs a C# garbage collection first, so what is only garbage does not count. `LuaTable`, `LuaFunction` and Lua tables behind an interface do not count either: they never stop `Dispose`, and throw `ObjectDisposedException` when they are used afterwards.
-
-The message names up to five of the functions, with the type of the delegate and the place in Lua where the function is defined, or `hotfix`:
+`Dispose` closes the environment also while C# objects hold Lua functions as delegates. It then logs one warning that names up to five of them, with the type of the delegate and the place in Lua where the function is defined, or `hotfix`:
 
 ```text
-C# still holds 2 Lua function(s) as delegates: System.Action (ui/shop.lua:12), hotfix (patch.lua:3).
+xLua: this LuaEnv was closed while C# still held 2 Lua function(s) as delegates: System.Action (ui/shop.lua:12), hotfix (patch.lua:3). ...
 ```
+
+Nothing is wrong yet. But a later call of such a delegate throws `ObjectDisposedException`, also from another thread and when a new `LuaEnv` exists. So does a C# method with a hotfix, at every call, until it is patched again. An event throws at the first such handler, and its later handlers do not run.
+
+`Dispose` runs a C# garbage collection first, so what is only garbage does not count. `LuaTable`, `LuaFunction` and Lua tables behind an interface are not in the warning; they throw the same exception when they are used afterwards.
 
 What usually holds them, and what to do before `Dispose`:
 
 - a field that you filled with `LuaTable.Get<Action>`: set it to null, as `OnDestroy` of the `LuaBehaviour` example does, also in objects that live on in the next scene and in static fields;
 - a C# event or a `UnityEvent`: remove the function with `"-"`, or `RemoveListener`. The function must be the same one that was added, so keep it in a local;
 - a hotfix: `xlua.hotfix(class, method, nil)`;
-- a local variable of a C# method that still runs: call `Dispose` from another method. The collectors of IL2CPP and of the Editor take everything on the stack for a reference, also a value that the method does not use any more. An `OnDestroy` that calls a last Lua function needs this, too:
+- a local variable of a C# method that still runs: it does no harm when the method does not call it again. To avoid the warning, call `Dispose` from another method. The collectors of IL2CPP and of the Editor take everything on the stack for a reference, also a value that the method does not use any more. An `OnDestroy` that calls a last Lua function needs this, too:
 
 ```csharp
 void OnDestroy()
@@ -399,7 +427,7 @@ void Stop()          // a method of its own: nothing of it is left on the stack 
 }
 ```
 
-When it still refuses at a scene change, dispose one frame later, for example after `yield return null` in a coroutine: the stack is short then. On WebGL this is necessary, because Unity collects garbage there only between frames: a delegate that was dropped in the same frame still counts. After a refusal the environment works as before, and `Dispose` can be called again.
+On WebGL Unity collects garbage only between frames, so a delegate that was dropped in the same frame is still in the warning. That does no harm either; to avoid it, dispose one frame later, for example after `yield return null` in a coroutine.
 
 To list all functions that C# holds, not only five:
 
@@ -409,10 +437,9 @@ require('xlua.util').print_func_ref_by_csharp()
 
 ## Why does LuaEnv.Dispose throw?
 
-`LuaEnv.Dispose` refuses in two cases:
+`LuaEnv.Dispose` refuses only while the environment is in use:
 
-- "try to dispose a LuaEnv with C# callback!": a Lua function is still held as a C# delegate, or a hotfix is installed ([what to do](#why-does-luaenvdispose-report-try-to-dispose-a-luaenv-with-c-callback)).
-- "a LuaEnv cannot be disposed while one of its calls runs": `Dispose` was called from a C# function that Lua called, also from a coroutine or a `__gc` handler. Return to C# and dispose it after the call has finished. Before xLua-NG this closed the state under the running call and crashed the process.
+- "a LuaEnv cannot be disposed while one of its calls runs": `Dispose` was called from a C# function that Lua called, also from a coroutine or a `__gc` handler, in the action of `LuaTable.ForEach`, or in C# code that runs while the result of a delegate is read, such as a constructor. Return to C# and dispose it after the call has finished. Before xLua-NG this closed the state under the running call and crashed the process.
 
 A bridge, `LuaTable` or `LuaFunction` used after `Dispose` throws `ObjectDisposedException`. A second `Dispose` does nothing.
 
@@ -422,7 +449,7 @@ Yes. With **Reload Domain** disabled in Enter Play Mode Options, static fields k
 
 - Dispose every `LuaEnv` a session creates, for example in `OnDestroy`. An env you do not dispose keeps its native Lua state and everything Lua references, and its translator stays in `ObjectTranslatorPool`. A domain reload used to drop the C# side at the next play session; without one, every session adds another env.
 - A `static LuaEnv`, like the one in the LuaBehaviour example, survives into the next session with its Lua globals. Reset it in your own startup code if a session must start clean.
-- The hotfix table (`HotfixDelegateBridge`) is static too. A hotfix installed by an env you never dispose keeps calling that env in later sessions. Remove hotfixes with `xlua.hotfix(class, method, nil)` before `Dispose`, which refuses to run while any are installed.
+- The hotfix table (`HotfixDelegateBridge`) is static too. A hotfix installed by an env you never dispose keeps calling that env in later sessions. Remove hotfixes with `xlua.hotfix(class, method, nil)` before `Dispose`: a patched method whose env is closed throws `ObjectDisposedException`.
 - A `LuaTable`, `LuaFunction`, delegate or interface bridge from a disposed env throws `ObjectDisposedException` (an `InvalidOperationException`, "this lua env had disposed!") when used, and its `Dispose` does nothing. Before xLua-NG that `Dispose` threw the same exception, which broke play mode exit when one `OnDestroy` disposed the env before another disposed its tables.
 - Without generated code, the editor emits wrappers and bridges into one dynamic assembly (`XLuaCodeEmit`), which every `LuaEnv` in the domain shares; later envs and play sessions reuse the types already emitted. Before xLua-NG each env emitted a new assembly, which .NET never unloads, so with domain reload disabled they added up, one per env per session, until the next script change reloaded the domain.
 

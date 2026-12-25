@@ -2119,3 +2119,33 @@ stripping), main `102b059b` against the committed tree:
   of them (15 `LuaTable` cases); a project pays for the instantiations it
   uses.
 
+
+## Math, Mathf and the vectors kept whole (2026-12-25)
+
+xLua's `link.xml` keeps `System.Math`, `Mathf`, `Vector2`, `Vector3`, `Vector4`, `Vector2Int` and `Vector3Int`
+whole, so that Lua gets the overload that it gets in the Editor
+([2026-12-25-stripped-results.md](../docs/research/2026-12-25-stripped-results.md)). `required="0"` limits it to
+types that the player has anyway. `XLUA_NO_KEPT_VALUE_TYPES` turns it off, and the minimal preset does without.
+
+Measured with `Test/UnityMatrix/il2cpp_linux.py`: Unity 6000.0.85f1, Linux x64, clang `-O3`, stripped, no
+engine library. "Hello" prints three values; "game" is [Test/FrameGarbage](../Test/FrameGarbage/README.md).
+KB of 1,024 bytes. "Data" is IL2CPP's metadata.
+
+| | Code | Data | Together |
+| --- | ---: | ---: | ---: |
+| hello, Minimal | +77.7 | +21.6 | **+99.3** |
+| hello, High | +70.3 | +20.3 | **+90.6** |
+| hello, Minimal, compressed (zlib 9) | | | +31.3 |
+| not chosen: also `Quaternion`, `Color`, `Color32`, `Random`, `Rect`, `Bounds` | | | |
+| hello, Minimal | +114.8 | +33.4 | +148.2 |
+| hello, High | +107.5 | +31.3 | +138.8 |
+| game, Minimal | +114.2 | +33.4 | +147.6 |
+| game, High | +105.7 | +31.3 | +137.0 |
+| hello, Minimal, compressed | | | +45.4 |
+
+- **ARM64:** the generated C++ compiled for both, as objects before linking: +68.3 KB against +62.3 on x64 for the
+  chosen list, +102.0 against +91.7 for the long one. So a phone's code grows by about a tenth more than the table says.
+- A project with `[LuaCallCSharp]` for `Vector3` pays less, since its bindings keep most members already. Not measured.
+- **`System.String` too** would add 39.3 KB at Minimal and 40.1 at High to the seven. Not chosen: together that is 139 KB.
+- The default list was chosen to stay at about 100 KB. For the other types a project writes
+  `[assembly: XLua.ReflectionUse(typeof(UnityEngine.Color))]`.

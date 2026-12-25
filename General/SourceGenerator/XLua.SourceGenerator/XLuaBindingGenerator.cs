@@ -52,6 +52,11 @@ namespace XLua.SourceGenerator
                 static (spc, pair) => Emitter.EmitWrapper(spc, pair.Left, pair.Right));
             context.RegisterSourceOutput(assembly.Combine(entries).Combine(wrappers),
                 static (spc, pair) => Emitter.Emit(spc, pair.Left.Left, pair.Left.Right, pair.Right));
+
+            // Empty but in a development player: only there the runtime has XLua.Binding.OverloadCounts.
+            context.RegisterSourceOutput(context.CompilationProvider
+                .Select(static (c, ct) => new EquatableArray<ulong>(OverloadCounts.Of(c, ct)))
+                .Combine(assembly), static (spc, pair) => OverloadCounts.Emit(spc, pair.Right, pair.Left));
         }
 
         static IncrementalValueProvider<ImmutableArray<ConfigEntry>> Collect(IncrementalGeneratorInitializationContext context, ConfigKind kind)

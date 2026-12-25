@@ -107,7 +107,7 @@ public class XluaSmoke : MonoBehaviour {
   return "integer rule, delegates " + bridge + ", " + features + streaming;
  }
 
- // LuaEnv.Dispose refuses to run while a delegate made from a Lua function is alive.
+ // LuaEnv.Dispose warns when a delegate made from a Lua function is still alive.
  static void Release(LuaEnv env) {
   GC.Collect();
   GC.WaitForPendingFinalizers();
