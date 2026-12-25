@@ -643,11 +643,17 @@ if (XLUA_TRUSTED_BYTECODE)
     endif ()
 endif ()
 
-# Off in every preset (docs/design/small-blocks.md): LuaEnv's state takes blocks of
-# up to 128 bytes from pages of its own instead of malloc. lauxlib.c's luaL_newstate reaches
-# it through the renamed lua_newstate, so Lua's files stay as they are. States with limits
-# (xlua_core_newstate) keep their allocator. Takes its default from the environment.
-set (xlua_preset_XLUA_SMALL_BLOCKS OFF)
+# docs/design/small-blocks.md: LuaEnv's state takes blocks of up to 128 bytes from pages of
+# its own instead of malloc. lauxlib.c's luaL_newstate reaches it through the renamed
+# lua_newstate, so Lua's files stay as they are. States with limits (xlua_core_newstate) keep
+# their allocator. On for Android, whose malloc is slow for small blocks and where a phone has
+# measured it, with the Lua versions and presets that can have it; off elsewhere until it is
+# measured there. XLUA_SMALL_BLOCKS=OFF, also in the environment, turns it off.
+if (ANDROID AND NOT USING_LUAJIT AND LUA_VERSION MATCHES "^5[.][45][.]" AND NOT XLUA_PRESET STREQUAL "core")
+    set (xlua_preset_XLUA_SMALL_BLOCKS ON)
+else ()
+    set (xlua_preset_XLUA_SMALL_BLOCKS OFF)
+endif ()
 xlua_option_default (XLUA_SMALL_BLOCKS)
 option ( XLUA_SMALL_BLOCKS "A pool for the small blocks of LuaEnv's Lua state (Lua 5.4 and 5.5, bridge presets)" ${XLUA_SMALL_BLOCKS_DEFAULT} )
 if (XLUA_SMALL_BLOCKS)
@@ -689,7 +695,7 @@ foreach (xlua_build_option OS_FULL LOADLIB DOFILE LUASOCKET MIME LUASCRIPT BUFFE
     string (TOLOWER "${xlua_build_option}" xlua_build_option)
     string (APPEND xlua_build_info ",${xlua_build_option}=${xlua_build_value}")
 endforeach ()
-if (XLUA_SMALL_BLOCKS) # only then, so that the default build stays as it is
+if (XLUA_SMALL_BLOCKS)
     string (APPEND xlua_build_info ",small_blocks=on")
 endif ()
 set_property( SOURCE xlua_core.c APPEND PROPERTY COMPILE_DEFINITIONS "XLUA_BUILD_INFO=\"${xlua_build_info}\"" )

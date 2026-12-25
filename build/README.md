@@ -628,9 +628,16 @@ Validation (2026-10-18):
 
 `-DXLUA_SMALL_BLOCKS=ON` (or the environment variable of that name) gives the state of a
 `LuaEnv` a pool for its blocks of up to 128 bytes. New tables, closures and vectors get
-faster, most of all with Android's allocator. It is off in every preset until phones have
-measured it: read [the design](../docs/design/small-blocks.md) and
-[the numbers](../docs/research/2026-12-25-small-blocks.md) first. Lua 5.4 and 5.5 with a bridge preset, on Windows, Apple's systems, Android and Linux. States with
+faster, most of all with Android's allocator. **It is on by default for Android with Lua 5.4 and 5.5**, where a
+phone has measured it, and off elsewhere: [the design](../docs/design/small-blocks.md),
+[the numbers](../docs/research/2026-12-25-small-blocks.md). Turn it off to hunt a memory fault, since Scudo, memory
+tagging and heap profilers do not see the blocks inside the pool:
+
+```sh
+XLUA_SMALL_BLOCKS=OFF build/make_android_lua55.sh
+```
+
+It works with Lua 5.4 and 5.5 and a bridge preset, on Windows, Apple's systems, Android and Linux. States with
 limits (`LuaOptions`, `LuaScript`) and sanitizer builds keep malloc.
 
 `xlua_build_info()` then ends with `small_blocks=on`. In Lua, `xlua.small_blocks()` gives two

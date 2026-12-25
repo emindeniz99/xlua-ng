@@ -120,7 +120,7 @@ jobs:
           retention-days: 7
 
   small-blocks:
-    # CMake's XLUA_SMALL_BLOCKS is off in every preset, so no other job compiles its code
+    # CMake's XLUA_SMALL_BLOCKS is on for Android only, so no other job runs its code
     # (docs/design/small-blocks.md).
     name: pool for small blocks
     if: github.event_name != 'schedule'

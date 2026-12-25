@@ -134,8 +134,8 @@ public sealed class PhoneBench : IDisposable
         return lines;
     }
 
-    // A peak of 100,000 small tables and what stays after it, by Lua's count and, in the app
-    // with the pool (xlua.small_blocks, CMake XLUA_SMALL_BLOCKS), what the pool holds.
+    // A peak of 100,000 small tables and what stays after it, by Lua's count and, in an app
+    // with the pool (xlua.small_blocks, CMake XLUA_SMALL_BLOCKS; Android's default), what the pool holds.
     public string Memory()
     {
         return (string)env.DoString(@"

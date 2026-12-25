@@ -10,8 +10,8 @@ doctor    looks for everything that the other commands need, the phones included
           leaves its server running.
 ios       builds xLua's native libraries (or takes them from --run ID, a run of
 android   native-build.yml, or --artifacts DIR) and a Unity project in --work, then
-          three apps with IL2CPP in release mode (APPS below; --app pool is a
-          fourth, only when named). It installs each on
+          three apps with IL2CPP in release mode (APPS below; --app malloc, or
+          pool on an iPhone, is a fourth, only when named). It installs each on
           the connected phone, starts it and waits for its result. All results are
           in one text file, which the last line names; it is written again after
           each step, so it is there whatever ends the command. The same command
@@ -48,8 +48,10 @@ App = collections.namedtuple("App", "name engine incremental stripping title")
 APPS = [App("on", "lua55", True, "High", "Lua 5.5, incremental collector on, High stripping (Unity's defaults)"),
         App("off", "lua55", False, "Medium", "Lua 5.5, incremental collector off, Medium stripping"),
         App("luajit", "luajit", True, "High", "LuaJIT, incremental collector on, High stripping"),
-        # Only when named: "on" with a pool for Lua's small blocks in the place of the phone's malloc.
-        App("pool", "lua55-pool", True, "High", "Lua 5.5 with XLUA_SMALL_BLOCKS, incremental collector on, High stripping")]
+        # Only when named: "on" with the other allocator for Lua's small blocks. Android has the pool, iOS does not yet.
+        App("pool", "lua55-pool", True, "High", "Lua 5.5 with XLUA_SMALL_BLOCKS=ON, incremental collector on, High stripping"),
+        App("malloc", "lua55-malloc", True, "High", "Lua 5.5 with XLUA_SMALL_BLOCKS=OFF, incremental collector on, High stripping")]
+OTHER_ALLOCATOR = {"ios": "pool", "android": "malloc"}
 MODULES = {"ios": ("iOSSupport", "iOS Build Support"), "android": ("AndroidPlayer", "Android Build Support, with its SDK, NDK and OpenJDK")}
 
 
@@ -285,8 +287,8 @@ def wants_luajit(a):
     return any(app.engine == "luajit" for app in a.apps)
 
 
-def wants_pool(a):
-    return any(app.engine == "lua55-pool" for app in a.apps)
+def wants_other_allocator(a, platform):
+    return any(app.name == OTHER_ALLOCATOR[platform] for app in a.apps)
 
 
 def libraries(a, c, platform, engines):
@@ -321,13 +323,14 @@ def libraries(a, c, platform, engines):
                              "sudo xcode-select -s /Applications/Xcode.app"),
                             (r"CMake [\d.]+ or higher is required", "cmake is too old: brew upgrade cmake")], "The native build for " + platform)
     found = {"lua55": a.work / "native/plugin_lua55" / LIBRARY[platform]}
-    if wants_pool(a):
-        say("Building the same with a pool for small blocks")
-        log = a.work / "logs" / ("native-%s-pool.log" % platform)
+    if wants_other_allocator(a, platform):
+        other, small_blocks = OTHER_ALLOCATOR[platform], "ON" if platform == "ios" else "OFF"
+        say("Building the same with" + ("" if platform == "ios" else "out") + " the pool for small blocks")
+        log = a.work / "logs" / ("native-%s-%s.log" % (platform, other))
         if c.run([REPO / "build" / ("make_%s_lua55.sh" % platform)], log, 1800,
-                 dict(env, XLUA_BUILD_ROOT=str(a.work / "native-pool"), XLUA_LUASCRIPT="ON", XLUA_SMALL_BLOCKS="ON")):
-            raise explain(log, [], "The native build with XLUA_SMALL_BLOCKS for " + platform)
-        found["lua55-pool"] = a.work / "native-pool/plugin_lua55" / LIBRARY[platform]
+                 dict(env, XLUA_BUILD_ROOT=str(a.work / ("native-" + other)), XLUA_LUASCRIPT="ON", XLUA_SMALL_BLOCKS=small_blocks)):
+            raise explain(log, [], "The native build with XLUA_SMALL_BLOCKS=%s for %s" % (small_blocks, platform))
+        found["lua55-" + other] = a.work / ("native-" + other) / "plugin_lua55" / LIBRARY[platform]
     if wants_luajit(a):
         say("Building the same with LuaJIT")
         log = a.work / "logs" / ("native-%s-luajit.log" % platform)
@@ -406,7 +409,7 @@ def prepared(a, platform):
     state = json.loads(file.read_text()) if file.is_file() else {}
     return state if state.get("source") == source() and state.get("libraries") == libraries_from(a) \
         and (state.get("luajit_tried") or not wants_luajit(a)) \
-        and ("lua55-pool" in state["luascript"] or not wants_pool(a) or a.run or a.artifacts) else None
+        and ("lua55-" + OTHER_ALLOCATOR[platform] in state["luascript"] or not wants_other_allocator(a, platform) or a.run or a.artifacts) else None
 
 
 # ---------------------------------------------------------------- iPhone
@@ -763,7 +766,7 @@ class Report:
         lines += ["Phone: " + (", ".join(device[:3]) if device else "no app has run"), ""]
         for app in APPS:
             r = self.results.get(app.name, {})
-            if app.name == "pool" and app not in self.a.apps and not r.get("text"):
+            if app.name in OTHER_ALLOCATOR.values() and app not in self.a.apps and not r.get("text"):
                 continue
             last = next((l for l in r.get("text", "").splitlines() if l.startswith("XLUA_PHONE_RESULT ")), None)
             lines += [app.title + ":", "  %s" % (last[18:] if last else "no result"),
@@ -796,7 +799,7 @@ def speed(texts):
         have = [found[n] for n in games if found.get(n)]
         if games and len(have) == len(games):
             found[mean] = math.exp(sum(math.log(v) for v in have) / len(have))
-    heads = {"on": "collector on", "off": "collector off", "luajit": "LuaJIT", "pool": "pool"}
+    heads = {"on": "collector on", "off": "collector off", "luajit": "LuaJIT", "pool": "pool", "malloc": "no pool"}
     head = "%-30s %14s" % ("nanoseconds", heads[texts[0][0].name]) + "".join(" %14s %6s" % (heads[app.name], "ratio") for app, _ in texts[1:])
     rows = [head]
     for name in ([mean] if games else []) + names:
@@ -860,7 +863,7 @@ def run_apps(a, c, platform, report):
         state = prepared(a, platform)
     else:
         prepare(a, c, [platform])
-        state["luascript"].update({"luajit": False, "lua55-pool": True})
+        state["luascript"].update({"luajit": False, "lua55-" + OTHER_ALLOCATOR[platform]: True})
     if a.unity is None and state.get("editor"):
         a.unity = editor_home(Path(state["editor"]))
     version, exe, engines = unity(a, [platform])
@@ -1058,7 +1061,7 @@ def main():
     p.add_argument("--team", help="ios: the signing team's id (default: the one in the keychain)")
     p.add_argument("--app-id", help="the start of the app identifiers; the app's name is added")
     p.add_argument("--device", help="the phone's id, when several are connected")
-    p.add_argument("--app", choices=[app.name for app in APPS], action="append", help="one app only: the collector on or off, LuaJIT, or the pool for small blocks (default: all but the pool)")
+    p.add_argument("--app", choices=[app.name for app in APPS], action="append", help="one app only: the collector on or off, LuaJIT, on an iPhone with the pool for small blocks, on Android without it (default: the first three)")
     p.add_argument("--again", action="store_true", help="ios and android: forget the results so far")
     p.add_argument("--wait", type=float, default=15, help="minutes to wait for one app's result")
     p.add_argument("--stall", type=float, default=45, help=argparse.SUPPRESS)
@@ -1069,7 +1072,11 @@ def main():
     if a.command == "doctor" and a.dry_run:
         p.error("doctor builds, installs and changes nothing; it has no --dry-run")
     a.work = a.work.resolve()
-    a.apps = [app for app in APPS if (app.name in a.app if a.app else app.name != "pool")]
+    a.apps = [app for app in APPS if (app.name in a.app if a.app else app.name not in OTHER_ALLOCATOR.values())]
+    if a.command == "android" and "pool" in (a.app or []):
+        p.error("on Android xLua has the pool, so --app on is the app with it; --app malloc is the one without")
+    if a.command == "ios" and "malloc" in (a.app or []):
+        p.error("on an iPhone xLua has no pool, so --app on is the app without it; --app pool is the one with it")
     a.private = []   # what the report leaves out: added where it is read, since the next line may already fail and name it
     c = Commands(a.dry_run)
     try:

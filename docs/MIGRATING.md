@@ -519,6 +519,12 @@ alike:
 
 ## Native plugins
 
+- **A pool for Lua's small blocks on Android (2026-12-25):** with Lua 5.4 and 5.5 a `LuaEnv` takes blocks of up to
+  128 bytes from pages of its own in place of Android's allocator. Results and `collectgarbage("count")` stay the same;
+  small game programs took 0.846 of the time on a Moto G Play, and less memory stays after a peak. The library grows by
+  3 KB. Scudo, memory tagging and heap profilers no longer see these blocks one by one: `XLUA_SMALL_BLOCKS=OFF` for
+  `build/make_android_*.sh` builds the library as before. `LuaEnv` with `LuaOptions`, `LuaScript`, Lua 5.3, LuaJIT and the
+  other platforms are unchanged. See [build/README.md](../build/README.md#small-blocks).
 - **Stripped Android libraries (2026-10-18):** `build/make_android_*.sh` copy
   `libxlua.so` into `Plugins/Android/.../libs/<abi>/` stripped with the NDK's
   `llvm-strip --strip-unneeded` (Lua 5.5.1 arm64-v8a: 384,040 bytes instead of

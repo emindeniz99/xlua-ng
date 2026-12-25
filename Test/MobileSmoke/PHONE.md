@@ -39,11 +39,12 @@ steps, and one file to send for each phone.
    python3 Test/MobileSmoke/phone.py android
    ```
 
-4. **The pool for small objects**, a fourth app beside the others: it tells whether xLua
-   should use its own memory pool on phones. With a free Apple ID, delete `xLua off` first.
+4. **The pool for small objects**, a fourth app beside the others. On Android xLua has its own memory
+   pool, and this app is without it; on an iPhone xLua has none, and this app is with it: it tells
+   whether iPhones should have it, too. With a free Apple ID, delete `xLua off` first.
 
    ```sh
-   python3 Test/MobileSmoke/phone.py android --app pool
+   python3 Test/MobileSmoke/phone.py android --app malloc
    python3 Test/MobileSmoke/phone.py ios --app pool
    ```
 
@@ -68,7 +69,8 @@ other:
 | `xLua on` | 5.5 | on | High: Unity's defaults |
 | `xLua off` | 5.5 | off | Medium |
 | `xLua luajit` | LuaJIT | on | High |
-| `xLua pool`, only in step 4 | 5.5 with [`XLUA_SMALL_BLOCKS`](../../docs/design/small-blocks.md) | on | High |
+| `xLua malloc`, Android, only in step 4 | 5.5 with [`XLUA_SMALL_BLOCKS=OFF`](../../docs/design/small-blocks.md) | on | High |
+| `xLua pool`, iPhone, only in step 4 | 5.5 with `XLUA_SMALL_BLOCKS=ON` | on | High |
 
 - The Unity builds take longest. `The phone is needed now` says when it is.
 - Leave the phone unlocked. `ACTION NEEDED:` says when you have to tap something;
@@ -93,7 +95,8 @@ check out and runs the others.
 
 With a free Apple ID a phone holds 3 apps that you signed yourself: delete the
 apps of another test, such as MoonSharp's, before you run this one. To run one
-app only, add `--app on`, `--app off`, `--app luajit` or `--app pool`.
+app only, add `--app on`, `--app off`, `--app luajit`, `--app malloc`
+(Android) or `--app pool` (iPhone).
 
 ## The numbers in the file
 
@@ -112,8 +115,8 @@ Under `SPEED` the apps stand side by side, with their ratio to the first one.
   examples write it, then for five so that it leaves little garbage. The garbage is
   that of C#.
 
-- **`MEMORY`**: 100,000 small tables made and dropped, in MB by Lua's count. In `xLua pool`
-  also what the pool holds, and for how many bytes. Compare the times of `pool` with
+- **`MEMORY`**: 100,000 small tables made and dropped, in MB by Lua's count. Where the app has the
+  pool, also what it holds, and for how many bytes. Compare the times of `pool` or `no pool` with
   `collector on`: `struct`, `game_vectors`, `game_path` and `game_inventory` make the most
   objects.
 

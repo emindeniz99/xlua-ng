@@ -29,8 +29,8 @@ results. A cell is the mean of the medians of two runs.
 The agent found Tencent's shipped library built without optimization. We did not check that again; an optimized build of it would be closer. Against
 the engines in C#, the default takes 0.42 of the time of our MoonSharp fork, 0.12 of Lua-CSharp 0.5.8 and 0.024 of MoonSharp 2.0.0.
 
-With the [pool for small blocks](2026-12-25-small-blocks.md) the nine programs take 0.85 of the default's time on this phone. The pool is off by
-default. With LuaJIT, whose compiler Android allows and iOS does not, they take about a tenth of the time of Lua 5.5.1.
+With the [pool for small blocks](2026-12-25-small-blocks.md) the nine programs take 0.85 of the default's time on this phone. It was off for
+the tables here and is on by default on Android since. With LuaJIT, whose compiler Android allows and iOS does not, they take about a tenth of the time of Lua 5.5.1.
 
 ## Size
 

@@ -2149,3 +2149,16 @@ KB of 1,024 bytes. "Data" is IL2CPP's metadata.
 - **`System.String` too** would add 39.3 KB at Minimal and 40.1 at High to the seven. Not chosen: together that is 139 KB.
 - The default list was chosen to stay at about 100 KB. For the other types a project writes
   `[assembly: XLua.ReflectionUse(typeof(UnityEngine.Color))]`.
+
+## The pool for small blocks on Android (2026-12-25)
+
+`XLUA_SMALL_BLOCKS`, on by default for Android with Lua 5.4 and 5.5 ([design](../docs/design/small-blocks.md)). NDK r30,
+API 23, `build/make_android_lua55.sh` and `_lua54.sh`, legacy preset, stripped; "APK" is zip deflate level 6. Bytes, `OFF`
+then the default:
+
+| | arm64-v8a | APK | armeabi-v7a | APK | x86_64 | x86 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lua 5.5.1, `OFF` | 403,168 | 176,491 | 269,144 | 154,302 | 388,912 | 418,972 |
+| Lua 5.5.1 | 406,136 (+2,968) | 178,106 (+1,615) | 271,092 (+1,948) | 155,697 (+1,395) | 391,952 (+3,040) | 421,976 (+3,004) |
+| Lua 5.4.9, `OFF` | 386,680 | 167,745 | 259,224 | 147,387 | 373,552 | 404,120 |
+| Lua 5.4.9 | 389,616 (+2,936) | 169,297 (+1,552) | 261,156 (+1,932) | 148,744 (+1,357) | 376,576 (+3,024) | 407,124 (+3,004) |
