@@ -2616,6 +2616,45 @@ def check_ref_absent_nil(state):
         lib.lua_settop(state, 0)
 
 
+def check_dropped_objects(_):
+    """Handles of C# objects that a script drops at once are finalized as fast as they are
+    made, without a full collection (HANDLE_WEIGHT in xlua.c). By bytes alone PUC Lua let more
+    of them pile up with every cycle: 69,000 to 141,000 of 200,000. In a state of its own, whose
+    heap is small, and for both functions that push a handle."""
+    for name in ["xlua_pushcsobj", "xlua_pushcsobj_checked"]:
+        L = lib.luaL_newstate()
+        try:
+            lib.luaL_openlibs.argtypes, lib.luaL_openlibs.restype = [P], None
+            lib.lua_pushcclosure.argtypes, lib.lua_pushcclosure.restype = [P, P, C.c_int], None
+            push_handle = getattr(lib, name)
+            push_handle.argtypes, push_handle.restype = [P, C.c_int, C.c_int, C.c_int, C.c_int], None
+            lib.luaL_openlibs(L)
+            meta = tagged_meta(L)
+            lib.xlua_rawgeti(L, REGISTRY, meta)
+            lib.lua_setglobal(L, b"meta")
+            push_results(L, "return setmetatable({}, {__mode = 'v'})", 1)
+            cache = lib.luaL_ref(L, REGISTRY)
+            made = [0]
+            run(L, "dead = 0 meta.__gc = function() dead = dead + 1 end")
+
+            @CSFunction
+            def make(l):
+                made[0] += 1
+                push_handle(l, made[0], meta, 1, cache)
+                return 1
+            lib.lua_pushcclosure(L, C.cast(make, P), 0)
+            lib.lua_setglobal(L, b"make")
+            run(L, """
+local most = 0
+for i = 1, 200000 do
+    make()
+    if i - dead > most then most = i - dead end
+end
+assert(most < 20000, most .. " of 200,000 dropped handles wait for their finalizer")""")
+        finally:
+            lib.lua_close(L)
+
+
 def check_ref_path_weak(state):
     """A path of xlua_ref_getfield and xlua_ref_setfield through a table that only a weak table
     holds: making the next name can start an emergency collection, which freed that table
@@ -6405,7 +6444,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "inherited_members", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_absent_nil", "ref_path_weak", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "inherited_members", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_absent_nil", "ref_path_weak", "dropped_objects", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",

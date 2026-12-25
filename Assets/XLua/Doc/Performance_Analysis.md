@@ -64,6 +64,8 @@ Settings:
 - **Lua 5.5: leave the collector as it is.** Its default works in small steps; the longest frame was 1.5 ms with 11 MB of Lua. Generational
   mode (`collectgarbage("generational")`) uses less memory, but does each collection in one piece: 4.4 ms.
 - **On every Lua version, the C# objects that die in Lua make the long pauses, not the bytes.** The collector looks for finalizers in one step, 0.1 µs for each dead object. A struct without `[GCOptimize]` is such an object: ten ray hits in a frame stopped a game with little other garbage for 18 ms, and for 2 ms with the attribute.
+- **An object that Lua drops goes back to C# later.** On Lua 5.3 to 5.5 about a thousand dead ones wait at a time in a small script, up to 340,000
+  with 75 MB of Lua and nearly no other garbage. Lua's tables and xLua's table of objects keep the size of their peak until the env is disposed, so make a wave of 100,000 objects in parts.
 - **`LuaEnv.FullGc()` belongs in a loading screen.** It took 6.8 ms for 10 MB on a desktop.
 - `LuaEnv.Tick()` is not a collection. It lets go of what C# has dropped; call it now and then, as the examples do.
 
