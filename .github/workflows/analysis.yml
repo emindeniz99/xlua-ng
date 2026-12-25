@@ -16,6 +16,7 @@ on:
       - 'build/**'
       - 'Test/Native/coverage.sh'
       - 'Test/Native/coverage_gate.py'
+      - 'Test/Native/small_blocks*'
       - '.github/scripts/mono.sh'
       - '.github/workflows/analysis.yml'
   pull_request:
@@ -23,6 +24,7 @@ on:
       - 'build/**'
       - 'Test/Native/coverage.sh'
       - 'Test/Native/coverage_gate.py'
+      - 'Test/Native/small_blocks*'
       - '.github/scripts/mono.sh'
       - '.github/workflows/analysis.yml'
   workflow_dispatch:
@@ -116,6 +118,34 @@ jobs:
             ${{ runner.temp }}/coverage/*/html
           if-no-files-found: warn
           retention-days: 7
+
+  small-blocks:
+    # CMake's XLUA_SMALL_BLOCKS is off in every preset, so no other job compiles its code
+    # (docs/design/small-blocks.md).
+    name: pool for small blocks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Clang and LLVM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm libclang-rt-dev
+      - name: Build Lua 5.5.1 with the pool and check the library
+        run: |
+          cmake -S build -B "$RUNNER_TEMP/pool" -DLUA_VERSION=5.5.1 -DCMAKE_BUILD_TYPE=Release -DXLUA_LUASCRIPT=ON -DXLUA_SMALL_BLOCKS=ON
+          cmake --build "$RUNNER_TEMP/pool" --parallel 4
+          python3 Test/Native/native_regression.py "$RUNNER_TEMP/pool/libxlua.so"
+      - name: Test the pool, with every branch covered, and the sanitizers without it
+        run: |
+          python3 Test/Native/small_blocks_check.py --cc clang --coverage
+          python3 Test/Native/small_blocks_check.py --cc clang --sanitize undefined
+          python3 Test/Native/small_blocks_check.py --cc clang --sanitize address
 
   fuzz:
     name: libFuzzer (Lua ${{ matrix.lua }})

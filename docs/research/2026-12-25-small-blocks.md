@@ -121,6 +121,12 @@ glibc. As many now wait as are in use.
   under QEMU. Four planted faults (a byte not copied, a chunk kept, a second free, no page
   given back) each fail it [C].
 - With the address and thread sanitizers the state uses malloc [C].
+- **Soak** [C]: `small_blocks_check.py --soak 10` ran the nine programs and a peak of 20,000
+  tables for 10 minutes in one state that stayed and in 22,371 that were opened and closed.
+  The process held 17.7 MB after the first and 19.7 MB at the end; from the sixth minute on
+  it was between 19.4 and 19.8. The pool of the state that stayed held 0.59 MB all the
+  time. The library without the pool started at 24.3 MB and held 29.6 after 1,000 states.
+  [Test/Soak](../../Test/Soak/README.md) with the pool ends with `SOAK_FLAT` on Mono and .NET.
 - Libraries with the option pass `native_regression.py`, `check_exports.py` and the managed
   suite (586 tests in both modes) on 5.5.1 and 5.4.9, and on 5.5.1 with the source
   generator [C].

@@ -15,7 +15,7 @@ touch `build/`, `native-build.yml` on pull requests, `codeql.yml` on pushes to
 `windows-host.yml` (since 2026-10-28) on pull requests that change what it
 reads (since 2026-12-18 also on such pushes to `main`), and
 `analysis.yml`'s `coverage` job
-(since 2026-10-28) on pushes to `main` and pull requests that change
+(since 2026-10-28; its small job `small-blocks`, the pool of `XLUA_SMALL_BLOCKS`, since 2026-12-25) on pushes to `main` and pull requests that change
 `build/`, the coverage scripts or the workflow. The rest of `analysis.yml`,
 `publish.yml` and `renovate.yml` stay manual (Renovate needs the
 `RENOVATE_TOKEN` secret first). `unity-matrix.yml` is manual since 2026-12-22,

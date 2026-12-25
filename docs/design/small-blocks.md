@@ -63,4 +63,4 @@ bytes of its pages, and those of the blocks that live in them.
 
 1. An Android phone and an iPhone measure malloc against the arena.
 2. The owner decides on the default.
-3. Before it is on anywhere: a run on Windows, the soak test and a row in the CI.
+3. Before it is on anywhere: a run on Windows.
