@@ -111,7 +111,10 @@ CASES = [
     ("throws", "il2cpp", "WARNING: ", ["cannot be read"]),
     # What the player's linker gets: an indexer that only Lua may call (SourceGenChecks.KeyIndexerXml).
     ("attributes", "linkxml", "LINKXML: <linker>", ['<assembly fullname="mscorlib">', '<type fullname="System.Collections.ObjectModel.KeyedCollection`2" required="0">',
-                                                    '<property name="Item" />']),
+                                                    '<property name="Item" />', '<type fullname="System.Math" preserve="all" required="0" />',
+                                                    '<assembly fullname="UnityEngine.CoreModule">', '<type fullname="UnityEngine.Mathf" preserve="all" required="0" />',
+                                                    '<type fullname="UnityEngine.Vector3Int" preserve="all" required="0" />']),
+    ("attributes", "mergexml", "LINKXML: <linker>", ['<type fullname="T" preserve="all" />', '<type fullname="U" preserve="all" required="0" />', '<type fullname="W" preserve="all" />']),
 ]
 for name, code in GAMES.items():
     folder = out / "run" / name.replace(" ", "-")
@@ -141,6 +144,14 @@ for game, arguments, start, parts in CASES:
     ok = r.returncode == 0 and lines[-1:] == ["DONE"] and len(lines) == expected + 1
     ok = ok and (not start or lines[0].startswith(start) and all(x in lines[0] for x in parts)) and (expected != 3 or lines[1:3] == [lines[0], "REMEMBERED: False"])
     report("%s, %s" % (game, arguments), ok, r.stdout)
+
+# Without the kept value types: the project's define, and the minimal preset, in which Lua uses no reflection.
+for defines, kept in [(["XLUA_NO_KEPT_VALUE_TYPES"], False), (["XLUA_PRESET_MINIMAL"], False), (["XLUA_PRESET_MINIMAL", "XLUA_REFLECTION"], True)]:
+    other = out / "run/Other.exe"
+    compile_cs(other, [REPO / "Assets/XLua/Src/Editor" / n for n in ["SourceGenChecks.cs", "ConfigMigration.cs", "SetupValidator.cs", "TargetPluginCheck.cs", "Generator.cs", "LuaCATSGenerator.cs"]]
+               + [REPO / "Test/Native/ConfigListsCheck.cs"], [xlua], DEFINES + defines)
+    r = subprocess.run([str(mono), str(other), str(out / "run/attributes/Game.dll"), "linkxml"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=out / "run")
+    report("linkxml, " + " ".join(defines), r.returncode == 0 and "KeyedCollection" in r.stdout and ("UnityEngine.Mathf" in r.stdout) == kept, r.stdout)
 
 # Validate Setup: the game, Lua files in the project, whether there is a native library, and the text of each problem.
 LUA = ["Assets/Resources/shop.lua", "Assets/Resources/Lua/a.lua", "Assets/Game/Resources/b.lua", "Assets/Game/Resources/c.lua"]
