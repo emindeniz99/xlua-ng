@@ -41,8 +41,9 @@ per frame is printed for a reader and fails nothing. .NET runs without tiered
 compilation, whose compiler allocates for minutes.
 
 `dropped` needs Lua 5.3 to 5.5: on LuaJIT the delegates of new Lua functions still pile up
-([why](../../docs/research/2026-12-25-dropped-objects.md)). On Lua 5.3.6 a run of 24,000 frames can end with
-`SOAK_GROWS` for it, 11 bytes per frame, while Lua's tables reach their size.
+([why](../../docs/research/2026-12-25-dropped-objects.md)). On Lua 5.3.6 use
+30,000 frames between samples: one of Lua's tables is at times twice as large (128 KB), which a short run can take
+for growth. 600,000 frames on Mono are flat.
 
 When something grows: run the parts one by one, then make the smallest program
 of the part. The results of 2026-12-24 are in
