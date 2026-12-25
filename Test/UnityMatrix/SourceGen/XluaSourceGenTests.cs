@@ -192,6 +192,10 @@ public sealed class XluaSourceGenTests
             document.Load(stream);
         }
         Assert.AreEqual("linker", document.DocumentElement.Name);
+        // Kept only in a game that has such a type (KeyIndexerXml).
+        var keyed = document.SelectSingleNode("/linker/assembly[@fullname='mscorlib']/type[@fullname='System.Collections.ObjectModel.KeyedCollection`2']");
+        Assert.IsNotNull(keyed);
+        Assert.AreEqual("0", ((System.Xml.XmlElement)keyed).GetAttribute("required"));
     }
 
     // [InitializeOnLoadMethod] registered both units after the last domain

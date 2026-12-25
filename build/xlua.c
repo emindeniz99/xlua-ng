@@ -1350,9 +1350,32 @@ static void cacheud(lua_State *L, int key, int cache_ref) {
 }
 
 
+/* What a new handle of a C# object counts for in the pace of the collector beside its own
+ * 40 bytes. By bytes alone PUC Lua falls behind when handles are most of a script's garbage:
+ * - The memory of an object with __gc goes one cycle after its finalizer ran. Until then Lua
+ *   takes it for live, and waits the longer for the next cycle the more objects just died.
+ * - Lua 5.5 does about one finalizer for each new handle, so it cannot catch up.
+ * After 2.4 million dropped objects a script held a million of them, C# objects included.
+ * 256 is enough for objects alone. A delegate that C# made from a new Lua function also keeps
+ * that function until both collectors have run, which takes 512. A smaller weight lets dead
+ * objects pile up, a larger one costs collections (docs/research/2026-12-25-dropped-objects.md).
+ * The number of bytes that Lua reports stays the same. LuaJIT is unchanged. */
+#define HANDLE_WEIGHT 512
+
+static void weigh_handle(lua_State *L) {
+#if defined(USING_LUAJIT)
+	(void)L;
+#elif LUA_VERSION_NUM >= 505
+	luaE_setdebt(G(L), G(L)->GCdebt - HANDLE_WEIGHT); /* what may still be allocated */
+#else
+	luaE_setdebt(G(L), G(L)->GCdebt + HANDLE_WEIGHT);
+#endif
+}
+
 LUA_API void xlua_pushcsobj(lua_State *L, int key, int meta_ref, int need_cache, int cache_ref) {
 	int* pointer = (int*)new_userdata(L, sizeof(int));
 	*pointer = key;
+	weigh_handle(L);
 	
 	if (need_cache) cacheud(L, key, cache_ref);
 
@@ -1385,6 +1408,7 @@ static void set_registry_metatable(lua_State *L, int meta_ref) {
 LUA_API void xlua_pushcsobj_checked(lua_State *L, int key, int meta_ref, int need_cache, int cache_ref) {
 	int* pointer = (int*)new_userdata(L, sizeof(int));
 	*pointer = key;
+	weigh_handle(L);
 	if (need_cache) {
 		lua_rawgeti(L, LUA_REGISTRYINDEX, cache_ref);
 		if (lua_type(L, -1) == LUA_TTABLE) {

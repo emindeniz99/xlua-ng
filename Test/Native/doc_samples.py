@@ -66,6 +66,8 @@ SCRIPT = "LuaScript lua = new LuaScript(); "
 # kind: "statements", "coroutine" (it may yield), "async" (it may await), "members" (of a class; the code in
 # front is more members), "static members" (extension methods).
 FRAGMENTS = {
+    "luaEnv.FullGc();                    // Lua lets go of the C# objects":
+        ("statements", "LuaEnv luaEnv = new LuaEnv(); ", []),
     "void Stop()          // a method of its own: nothing of it is left on the stack for Dispose":
         ("members", "LuaEnv luaenv = new LuaEnv(); Action onStop, onUpdate; ", None),
     "luaenv.AddBuildin(\"rapidjson\", RapidJson.Load);": ("statements", ENV, None),

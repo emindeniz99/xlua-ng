@@ -167,6 +167,10 @@ static class ConfigListsCheck
             if (args.Contains("armv7")) UnityEditor.PlayerSettings.Android.targetArchitectures |= UnityEditor.AndroidArchitecture.ARMv7;
             CSObjectWrapEditor.SetupValidator.ValidateFromMenu();
         }
+        else if (args.Contains("linkxml"))
+        {
+            Console.WriteLine("LINKXML: " + XLua.SourceGenChecks.MergedLinkXml().Replace("\r", "").Replace("\n", ""));
+        }
         else if (args.Contains("reload"))
         {
             foreach (var method in checks.GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Where(m => m.IsDefined(typeof(UnityEditor.InitializeOnLoadMethodAttribute), false)))

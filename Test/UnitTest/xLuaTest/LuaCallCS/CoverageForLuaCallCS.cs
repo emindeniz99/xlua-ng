@@ -357,6 +357,35 @@ namespace Coverage
         public static string Describe(this ParityKind k, int n) { return "kind " + k + n; }
     }
 
+    // The functions that xlua.tofunction and xlua.get_generic_method made.
+    public class MethodFunctions
+    {
+        public static int Twice(int n) { return 2 * n; }
+
+        // How many C# functions the env that runs the Lua tests keeps for them and for a few others.
+        public static int Kept()
+        {
+            const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            object translator = typeof(LuaEnv).GetField("translator", hidden).GetValue(LuaEnvSingleton.Instance);
+            return ((System.Collections.ICollection)typeof(ObjectTranslator).GetField("fix_cs_functions", hidden).GetValue(translator)).Count;
+        }
+
+        public static string Same(string s) { return s; }
+
+        // A function asked for again uses a caster that was registered in between.
+        public static string AfterACaster()
+        {
+            using (var env = new LuaEnv())
+            {
+                var translator = (ObjectTranslator)typeof(LuaEnv).GetField("translator", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(env);
+                env.Global.Set("m", typeof(MethodFunctions).GetMethod("Same"));
+                object before = env.DoString("return xlua.tofunction(m)('s')")[0];
+                translator.RegisterCaster<string>((IntPtr L, int idx, out string v) => v = "replaced");
+                return before + " " + env.DoString("return xlua.tofunction(m)('s')")[0];
+            }
+        }
+    }
+
     // xlua.get_generic_method, and generic methods whose type parameters
     // are all constrained (Utils.MakeGenericMethodWithConstraints).
     public class Generics

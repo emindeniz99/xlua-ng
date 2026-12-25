@@ -258,6 +258,24 @@ function CMyTestCaseLuaCallCSCoverage.CaseGetGenericMethod(self)
     expectError("xlua.get_generic_method", xlua.get_generic_method, G, "Echo", 5)
 end
 
+-- Each use of xlua.tofunction and of a generic method kept a wrapper until the
+-- env closed, about 1 KB, also for the same method again and again.
+function CMyTestCaseLuaCallCSCoverage.CaseMethodFunctionsAreKeptOnce(self)
+    local G, C = CS.Coverage.Generics, CS.Coverage.MethodFunctions
+    local echo = xlua.get_generic_method(G, "Echo")
+    ASSERT_EQ(xlua.tofunction(typeof(C):GetMethod("Twice"))(4), 8)
+    ASSERT_VALUE_TYPE_GENERIC("Int32:5", echo(CS.System.Int32), 5)
+    ASSERT_EQ(echo(CS.System.String)("s"), "String:s")
+    local before = C.Kept()
+    for i = 1, 100 do
+        ASSERT_EQ(xlua.tofunction(typeof(C):GetMethod("Twice"))(i), 2 * i)
+        ASSERT_VALUE_TYPE_GENERIC("Int32:" .. i, echo(CS.System.Int32), i)
+        ASSERT_EQ(echo(CS.System.String)("s"), "String:s")
+    end
+    ASSERT_EQ(C.Kept(), before)
+    ASSERT_EQ(C.AfterACaster(), "s replaced")
+end
+
 -- A name without a generic method (a typo, a non-generic method, or in an
 -- IL2CPP player one that stripping removed): with XLUA_RESTRICT_PRIVATE_ACCESS
 -- (minimal) xlua.get_generic_method raises and names the type and the method,
@@ -2373,6 +2391,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexerByInteger(self)
     end
     ASSERT_EQ(C.ByIntChild().Own, 1)
     ASSERT_EQ(C.ByByte()[200], 200)
+    if not debug.getmetatable then return end -- release players reduce debug (XLUA_REDUCED_DEBUG)
     local index = debug.getmetatable(C.ByInt()).__index
     ASSERT_EQ(pcall(index, C.ByByte(), 1) and index(C.ByByte(), 1) or nil, nil)
     ASSERT_EQ(pcall(index, {}, 1) and index({}, 1) or nil, nil)
@@ -2441,6 +2460,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
             local keyed = C.Keyed()
             keyed:Add(string.format("%.0f", signed))
             ASSERT_EQ(keyed[colour], string.format("%.0f", signed))
+            -- Its int is the key, also where the linker saw no C# that calls this indexer (KeyIndexerXml).
+            keyed:Add("5")
+            ASSERT_EQ(keyed[5], "5")
+            expectError("", function() return keyed[1] end)
         end
     end
 end
@@ -2539,6 +2562,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)
         ASSERT_EQ(s.Y, 1)
     end
 
+    if not debug.getmetatable then return end -- release players reduce debug (XLUA_REDUCED_DEBUG)
     -- A getter must not take another type's userdata for the struct.
     local index = debug.getmetatable(struct).__index
     ASSERT_EQ(index(struct, "I4"), 7)

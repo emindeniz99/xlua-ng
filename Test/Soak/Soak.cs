@@ -100,6 +100,44 @@ namespace Soak
         }
     }
 
+    // A script that makes C# objects, and delegates of new Lua functions, and drops them at once, with little other garbage. The samples come after full
+    // collections and see nothing of it, so this part itself looks how many objects the env holds between them.
+    public class Dropped : EnvPart
+    {
+        const int Most = 20000;
+        readonly Action<int> make;
+
+        public Dropped() : base(@"
+            local Bullet = CS.Soak.Bullet
+            local first = Bullet(0)
+            function make(frame)
+                for i = 1, 50 do local bullet = Bullet(i) end
+                for i = 1, 5 do
+                    first.Hit = function() return i end
+                    local hit = first.Hit
+                    first.Hit = nil
+                end
+            end")
+        {
+            make = Get<Action<int>>("make");
+        }
+
+        protected override void Run(int frame)
+        {
+            make(frame);
+            // A new place is taken only when no dropped one is free, so an object at this one means that so many were held at once.
+            if (Env.translator.objects.Get(Most) != null) throw new InvalidOperationException("the env holds " + Most + " objects that the script dropped");
+        }
+    }
+
+    [LuaCallCSharp]
+    public class Bullet
+    {
+        public int Id;
+        public Action Hit;
+        public Bullet(int id) { Id = id; }
+    }
+
     // Enemies come, are kept in tables by id and by name, act for 200 frames and go.
     public class Objects : EnvPart
     {
@@ -423,7 +461,7 @@ namespace Soak
         {
             { "objects", () => new Objects() }, { "coroutines", () => new Coroutines() }, { "events", () => new Events() },
             { "errors", () => new Errors() }, { "values", () => new Values() }, { "reload", () => new Reload() },
-            { "envs", () => new Envs() },
+            { "envs", () => new Envs() }, { "dropped", () => new Dropped() },
 #if XLUA_LUASCRIPT
             { "scripts", () => new Scripts() },
 #endif
