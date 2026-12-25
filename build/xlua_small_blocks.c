@@ -215,16 +215,16 @@ static void *get_small(arena *a, size_t size) {
 }
 
 /* An empty page waits for any class. A collection empties pages that Lua fills again, so as
- * many wait as are in use; the memory of the others goes back to the system. */
+ * many wait as are in use; the memory of the others goes back to the system: of two at most,
+ * since one page less in use and one more that waits is all that has changed. */
 static void empty_page(arena *a, page *p) {
-	int i;
 	if (a->room[p->class_] == p && p->next == NULL) {
 		return; /* the only one of its class with room */
 	}
 	remove_room(a, p);
 	a->used--;
 	a->waiting[a->waitings++] = p;
-	for (i = 0; i < 4 && a->waitings > WAITING + a->used; i++) {
+	while (a->waitings > WAITING + a->used) {
 		p = a->waiting[--a->waitings];
 		drop_memory(p);
 		a->idle[a->idles++] = p;

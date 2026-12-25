@@ -107,7 +107,8 @@ with tempfile.TemporaryDirectory() as tmp:
         program = conf / "test"
         flags = [] if a.sanitize == "none" else ["-fsanitize=" + a.sanitize, "-fno-sanitize-recover=all", "-Wno-unused-function"]  # with address, the pool's tests are left out
         if a.coverage:
-            flags = ["-fprofile-instr-generate", "-fcoverage-mapping"]
+            # Atomic: the threads of the test count at the same time, and a lost count made a branch look taken or not.
+            flags = ["-fprofile-instr-generate", "-fcoverage-mapping", "-fprofile-update=atomic"]
         subprocess.run([a.cc, "-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-DLUA_USE_POSIX", *flags, "-I%s" % conf, "-I%s" % src,
                         ROOT / "Test/Native/small_blocks.c", *[f for f in sorted(src.glob("*.c")) if f.name not in ("lua.c", "luac.c", "onelua.c", "ltests.c")],
                         "-o", program, "-lm", "-lpthread"], check=True, timeout=300)
