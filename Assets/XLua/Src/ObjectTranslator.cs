@@ -908,12 +908,13 @@ namespace XLua
             return count;
         }
 
-        // The first of them for the error of LuaEnv.Dispose: the delegate types and
-        // where the function is defined, "Action (ui/shop.lua:12)". Who holds a
+        // The live ones, at most this many by name, for the warning of LuaEnv.Dispose:
+        // the delegate types and where the function is defined, "2 Lua function(s) as
+        // delegates: Action (ui/shop.lua:12), hotfix (patch.lua:3)". Who holds a
         // delegate, only the C# heap knows.
-        internal string DescribeLiveDelegateBridges(RealStatePtr L, int most)
+        internal string DescribeLiveDelegateBridges(RealStatePtr L, int live, int most)
         {
-            var text = new System.Text.StringBuilder();
+            var text = new System.Text.StringBuilder().Append(live).Append(" Lua function(s) as delegates: ");
             int count = 0;
             foreach (var kv in delegate_bridges)
             {
@@ -921,7 +922,7 @@ namespace XLua
                 if (bridge == null) continue;
                 if (count++ == most)
                 {
-                    text.Append(", ...");
+                    text.Append(" and ").Append(live - most).Append(" more");
                     break;
                 }
                 if (count > 1) text.Append(", ");

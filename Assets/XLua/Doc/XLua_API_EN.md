@@ -108,7 +108,7 @@ Both read synchronously and work on any thread: with `File` in the Editor, on de
 
 Description:
 
-This disposes the LuaEnv.
+This closes the LuaEnv. When C# still holds Lua functions as delegates, it logs [a warning](Faq_EN.md#why-does-luaenvdispose-warn-that-c-still-holds-lua-functions) that names them; a later call of one throws `ObjectDisposedException`, as does any other use of the LuaEnv or of what came from it. While a call of the same LuaEnv runs it throws `InvalidOperationException` and closes nothing.
 
 > LuaEnv usage suggestion: use only one instance globally. Call Tick periodically from Update, and call Dispose when it is not required. A thread of its own can have a LuaEnv of its own: envs on different threads run at the same time without `THREAD_SAFE`, as long as they do not share Lua values (`LuaTable`, `LuaFunction`, delegates of Lua functions).
 

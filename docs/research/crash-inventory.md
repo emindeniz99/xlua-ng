@@ -132,6 +132,15 @@ and the finalizer path alone (`CheckResurrected`) crashed in
 `__Gen_Delegate_Imp28`. The emitted bridges of the plain run threw
 `InvalidOperationException`.
 
+**Since 2026-12-25 (owner)** `Dispose` does not refuse any more: it closes the env and warns, so a
+live delegate, event handler or hotfix of a closed env is an ordinary case, and the fix below is what
+keeps it safe. `CaseBridgeAfterDisposeThrows` calls every kind of handle after `Dispose`, also from
+another thread and beside new envs, and crashes when a bridge reads the raw state. The refusal had also
+protected one more case: C# code that runs while a delegate's result is read (a constructor of the
+class it returns) and calls `Dispose`. No Lua function runs then, so `xlua_running` does not see it,
+and closing the state crashed. `Dispose` still refuses there: delegates are alive and the Lua stack is
+not empty. [C]
+
 **Fix.** `LuaEnv.L` throws `ObjectDisposedException("LuaEnv", "this lua env
 had disposed!")` from an out-of-line helper; `ObjectDisposedException` is an
 `InvalidOperationException`, so existing `catch` blocks still match. The

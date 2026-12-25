@@ -700,7 +700,7 @@ public sealed class XluaGeneratedCodeTests
     // A Combine delegate made from a Lua function, described as strings. The
     // delegate lives only in this frame: Unity's Mono scans stacks
     // conservatively, so a delegate left in a slot of the test method keeps
-    // its DelegateBridge alive and LuaEnv.Dispose then refuses to run.
+    // its DelegateBridge alive and LuaEnv.Dispose then warns.
     [MethodImpl(MethodImplOptions.NoInlining)]
     static string[] CallLuaThroughDelegates(LuaEnv env)
     {
@@ -726,7 +726,7 @@ public sealed class XluaGeneratedCodeTests
         var env = new LuaEnv();
         env.DoString("t = CS.XluaEditorTest.Target(5); function combine(a, b) return a * 10 + #b end");
         string[] r = CallLuaThroughDelegates(env);
-        // LuaEnv.Dispose refuses to run while a delegate still holds Lua. It runs
+        // LuaEnv.Dispose warns while a delegate still holds Lua. It runs
         // before the assertions, so a failed assertion keeps its own message.
         env.DoString("t = nil; combine = nil");
         GC.Collect();

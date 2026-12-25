@@ -1034,28 +1034,46 @@ namespace Coverage
                     + " that came from it, was used after LuaEnv.Dispose()", use);
             }
 
-            var env2 = new LuaEnv();
-            Action held = env2.LoadString<Action>("x = 1", "@game/held.lua");
-            says("InvalidOperationException: try to dispose a LuaEnv with C# callback! C# still holds 1 Lua function(s) as delegates: System.Action (game/held.lua)."
-                + " Before Dispose, set the fields that hold them to null", () => env2.Dispose());
-            // It names the types of one function's delegates, and at most five functions, and Dispose can be tried again.
-            env2.DoString("function twice() end for i = 1, 7 do _G['f' .. i] = load('\\n\\nreturn function() end', '@game/f' .. i .. '.lua')() end", "@game/two.lua");
-            ((LuaBase)held.Target).Dispose();
-            held = env2.Global.Get<Action>("twice");
-            ParamsBytes other = env2.Global.Get<ParamsBytes>("twice");
-            says("1 Lua function(s) as delegates: System.Action and ", () => env2.Dispose());
-            says(" (game/two.lua:1). Before", () => env2.Dispose());
-            GC.KeepAlive(other);
-            ((LuaBase)held.Target).Dispose();
-            var many = new List<Action>();
-            for (int i = 1; i <= 7; i++) many.Add(env2.Global.Get<Action>("f" + i));
-            says("7 Lua function(s) as delegates: System.Action (game/f", () => env2.Dispose());
-            says(".lua:3), ...", () => env2.Dispose());
-            // Without debug.getinfo it still says the types.
-            env2.DoString("debug.getinfo = nil");
-            says("delegates: System.Action, System.Action, System.Action, System.Action, System.Action, .... Before", () => env2.Dispose());
-            foreach (Action a in many) ((LuaBase)a.Target).Dispose();
-            env2.Dispose();
+            // Dispose closes the env and warns: once, with the types of a function's delegates, and at most five functions.
+            Func<Func<LuaEnv, object>, string> warns = hold =>
+            {
+                var closed = new LuaEnv();
+                object held = hold(closed);
+                string text = Upstream.DisposedEnvBridges.Warnings(closed.Dispose);
+                GC.KeepAlive(held);
+                expectEqual(text == "" ? 0 : 1, text.Trim().Split('\n').Length - (text == "" ? 1 : 0), "warnings");
+                return text;
+            };
+            Action<string, string> contains = (part, text) => expect(text.Contains(part), "expected '" + part + "' in: " + text);
+            const string start = "xLua: this LuaEnv was closed while C# still held ";
+            const string end = ". A later call of one of them throws ObjectDisposedException. To let go of them before Dispose, set the fields that hold them to null";
+            contains(start + "1 Lua function(s) as delegates: System.Action (game/held.lua)" + end, warns(env => env.LoadString<Action>("x = 1", "@game/held.lua")));
+            string two = warns(env =>
+            {
+                env.DoString("function twice() end", "@game/two.lua");
+                return new object[] { env.Global.Get<Action>("twice"), env.Global.Get<ParamsBytes>("twice") };
+            });
+            contains("1 Lua function(s) as delegates: System.Action and ", two);
+            contains(" (game/two.lua:1)" + end, two);
+            Func<LuaEnv, object> seven = env =>
+            {
+                env.DoString("for i = 1, 7 do _G['f' .. i] = load('\\n\\nreturn function() end', '@game/f' .. i .. '.lua')() end");
+                var many = new List<Action>();
+                for (int i = 1; i <= 7; i++) many.Add(env.Global.Get<Action>("f" + i));
+                return many;
+            };
+            string named = warns(seven);
+            contains("7 Lua function(s) as delegates: System.Action (game/f", named);
+            contains(".lua:3) and 2 more" + end, named);
+            // Without debug.getinfo, or when it fails, it still says the types.
+            foreach (string getinfo in new[] { "nil", "error" })
+            {
+                contains("delegates: System.Action, System.Action, System.Action, System.Action, System.Action and 2 more" + end,
+                    warns(env => { object many = seven(env); env.DoString("debug.getinfo = " + getinfo); return many; }));
+            }
+            // Nothing is held, or only what never counted.
+            expectEqual("", warns(env => null), "a warning without a delegate");
+            expectEqual("", warns(env => env.NewTable()), "a warning for a table");
         }
 
         // The messages name the type with TypeExtensions.GetFriendlyName.
