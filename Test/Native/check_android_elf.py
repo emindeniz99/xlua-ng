@@ -28,6 +28,8 @@ managed imports of a part that is not built are not required. XLUA_EXPECT_LOADLI
 it does (managed_imports.check_loadlib_imports). XLUA_EXPECT_BYTECODE_ONLY=ON
 (CMake XLUA_BYTECODE_ONLY) fails a library that contains Lua's lexer or parser or lacks
 LuaEnv's precompiled built-in chunks, OFF one without the parser or with the chunks.
+XLUA_EXPECT_SMALL_BLOCKS says whether the build information names the pool for small blocks
+(CMake XLUA_SMALL_BLOCKS, by default on for Android with Lua 5.4 and 5.5).
 
 --preset core checks a library built with XLUA_PRESET=core instead of the managed imports:
 its exports are exactly build/xlua_core_exports.txt (with XLUA_EXPORTS=managed, the core
@@ -140,6 +142,11 @@ def check(tool, lib, required, expect_branch_protection=False, managed_exports=N
             optional_summary += ", " + loadlib_summary
         optional_problems += check_parser(lib.read_bytes())
         optional_problems += check_test_points(lambda name: name in exported)
+        expected = os.environ.get("XLUA_EXPECT_SMALL_BLOCKS", "").upper()
+        pool = "ON" if b",small_blocks=on" in lib.read_bytes() else "OFF"
+        optional_summary += ", small blocks " + pool.lower()
+        if expected and expected != pool:
+            optional_problems.append("XLUA_EXPECT_SMALL_BLOCKS=%s, but the pool for small blocks is %s" % (expected, pool.lower()))
     problems.extend(optional_problems)
     missing = sorted(set(required) - defined - absent)
     if missing:

@@ -5591,7 +5591,10 @@ def check_core_state(state):
     lib.luaopen_xlua.argtypes = [P]
     lib.luaopen_xlua(state)
     lib.lua_settop(state, 0)
-    if "small_blocks" in options:
+    if "small_blocks" in options and any(hasattr(lib, f) for f in ("__asan_init", "__tsan_init")):
+        # With these sanitizers the option takes malloc, so that they see each block.
+        push_results(state, "assert(select('#', xlua.small_blocks()) == 0) return true", 1)
+    elif "small_blocks" in options:
         push_results(state, """local held, live = xlua.small_blocks() local t = {} for i = 1, 10000 do t[i] = {i, i} end
             local held2, live2 = xlua.small_blocks() assert(live > 0 and live <= held and live2 >= live + 640000 and held2 >= live2) return true""", 1)
         # A state with limits, as LuaScript's: malloc through the allocator that counts.
