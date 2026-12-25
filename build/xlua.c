@@ -16,6 +16,7 @@
 #include "lauxlib.h"
 #endif
 
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -72,7 +73,7 @@ LUA_API int xlua_get_registry_index(void) {
 }
 
 LUA_API int xlua_get_lib_version(void) {
-	return 118;
+	return 119;
 }
 
 #if LUA_VERSION_NUM >= 505
@@ -881,21 +882,21 @@ static field_table *referenced_table(lua_State *L, int ref) {
 #endif
 }
 
-/* The raw t[name]. */
-static void raw_field(field_table *t, field_name *name, TValue *value) {
+/* The raw t[name], or t[number] when name is NULL. */
+static void raw_field(field_table *t, field_name *name, int number, TValue *value) {
 #if defined(USING_LUAJIT)
-	cTValue *o = lj_tab_getstr(t, name);
+	cTValue *o = name != NULL ? lj_tab_getstr(t, name) : lj_tab_getint(t, number);
 	if (o != NULL) {
 		*value = *o;
 	} else {
 		setnilV(value);
 	}
 #elif LUA_VERSION_NUM >= 505
-	if (tagisempty(luaH_getshortstr(t, name, value))) {
+	if (tagisempty(name != NULL ? luaH_getshortstr(t, name, value) : luaH_getint(t, number, value))) {
 		setnilvalue(value);
 	}
 #else
-	const TValue *o = luaH_getshortstr(t, name);
+	const TValue *o = name != NULL ? luaH_getshortstr(t, name) : luaH_getint(t, number);
 	value->value_ = o->value_;
 	/* Lua 5.4 has a kind of nil for an absent key, which no script may see: it is not equal to nil */
 	value->tt_ = ttisnil(o) ? LUA_TNIL : o->tt_;
@@ -904,12 +905,12 @@ static void raw_field(field_table *t, field_name *name, TValue *value) {
 
 #define INDEX_TABLES 100 /* Lua gives up after 2000; the other way raises its error */
 
-/* t[name] as lua_gettable gives it: 1, or 0 when that needs an __index that is no table. */
-static int plain_field(lua_State *L, field_table *t, field_name *name, TValue *value) {
+/* t[name] or t[number] as lua_gettable gives it: 1, or 0 when that needs an __index that is no table. */
+static int plain_field(lua_State *L, field_table *t, field_name *name, int number, TValue *value) {
 	int i;
 	for (i = 0; i < INDEX_TABLES; i++) {
 		const TValue *index;
-		raw_field(t, name, value);
+		raw_field(t, name, number, value);
 		if (!field_nil(value)) {
 			return 1;
 		}
@@ -986,7 +987,7 @@ XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t
 			continue;
 		}
 		name = field_name_of(L, *key, i);
-		if (name == NULL || !plain_field(L, *t, name, &value)) {
+		if (name == NULL || !plain_field(L, *t, name, 0, &value)) {
 			lua_pop(L, 1);
 			return OTHER_WAY;
 		}
@@ -1004,6 +1005,7 @@ XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t
 }
 
 /* Reads t[key], or with path the last name of a.b.c, for the table of the reference ref.
+ * Without a key (NULL) len is the key, an integer.
  * conv: 1 to 3 as read_value, the value in *value; -1 the type only; 0 pushes the value,
  * with the stack top before it in *value. Returns the value's type, or OTHER_WAY with
  * nothing pushed. */
@@ -1027,8 +1029,8 @@ LUA_API int xlua_ref_getfield(lua_State *L, int ref, const uint16_t *key, int le
 		setnilvalue(&found);
 #endif
 	} else {
-		field_name *name = field_name_of(L, key, len);
-		const int plain = name != NULL && plain_field(L, t, name, &found);
+		field_name *name = key != NULL ? field_name_of(L, key, len) : NULL;
+		const int plain = (key == NULL || name != NULL) && plain_field(L, t, name, len, &found);
 		if (path) {
 			lua_pop(L, 1); /* walk_path's; nothing collects before found is used or pushed */
 		}
@@ -1079,27 +1081,30 @@ LUA_API int xlua_ref_getfield(lua_State *L, int ref, const uint16_t *key, int le
  * 0 with nothing done. conv: 1 an integer, 2 a double's bits, 3 a boolean. */
 LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int len, int path, int conv, int64_t value) {
 	field_table *t = referenced_table(L, ref);
-	field_name *name;
+	field_name *name = NULL;
 	double number;
-	TValue v;
+	TValue v, old;
 	memcpy(&number, &value, sizeof number);
 	memset(&v, 0, sizeof v);
 	if (t == NULL || (path && walk_path(L, &t, &key, &len) != 1)) {
 		return 0;
 	}
-	name = field_name_of(L, key, len);
+	if (key != NULL) {
+		name = field_name_of(L, key, len);
+	}
 	if (path) {
 		lua_pop(L, 1); /* walk_path's; nothing below collects */
 	}
-	if (name == NULL) {
+	if (key != NULL && name == NULL) {
+		return 0;
+	}
+	raw_field(t, name, len, &old);
+	if (field_nil(&old)) {
 		return 0;
 	}
 #if defined(USING_LUAJIT)
 	{
-		TValue *slot = (TValue *)(uintptr_t)lj_tab_getstr(t, name);
-		if (slot == NULL || tvisnil(slot)) {
-			return 0;
-		}
+		TValue *slot = (TValue *)(uintptr_t)(name != NULL ? lj_tab_getstr(t, name) : lj_tab_getint(t, len));
 		if (conv == 1) {
 			setintptrV(&v, (lua_Integer)value);
 		} else if (conv == 2) {
@@ -1130,20 +1135,18 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 	}
 #endif
 #if LUA_VERSION_NUM >= 505
-	{
-		TValue old; /* luaH_psetshortstr may put a new key into a table without a metatable */
-		if (tagisempty(luaH_getshortstr(t, name, &old))) {
-			return 0;
-		}
-		luaH_psetshortstr(t, name, &v); /* HOK, as the key has a value */
-		return 1;
+	/* HOK from both, as the key has a value: they would put a new one into a table without a metatable. */
+	if (name != NULL) {
+		luaH_psetshortstr(t, name, &v);
+	} else {
+		TValue number_key;
+		setivalue(&number_key, len);
+		luaH_pset(t, &number_key, &v);
 	}
+	return 1;
 #else
 	{
-		TValue *slot = (TValue *)(uintptr_t)luaH_getshortstr(t, name);
-		if (ttisnil(slot)) {
-			return 0;
-		}
+		TValue *slot = (TValue *)(uintptr_t)(name != NULL ? luaH_getshortstr(t, name) : luaH_getint(t, len));
 		slot->value_ = v.value_;
 		slot->tt_ = v.tt_;
 		return 1;
@@ -2642,6 +2645,20 @@ LUA_API void *xlua_newstruct(lua_State *L, int size, int meta_ref) {
 
 LUA_API int xlua_gettypeid(lua_State *L, int idx) {
 	int type_id = -1;
+#if !defined(USING_LUAJIT)
+	/* An argument, as C# asks for it: without seven calls of the API. The others go below. */
+	const TValue *value = idx > 0 ? running_value(L, idx) : NULL;
+	if (value != NULL && ttisfulluserdata(value) && object_of(Udata, value)->metatable != NULL) {
+		TValue id;
+		raw_field(object_of(Udata, value)->metatable, NULL, 1, &id);
+		if (ttisfloat(&id) && fltvalue(&id) >= 0 && fltvalue(&id) <= INT_MAX) { /* as C# stores it */
+			const int found = (int)fltvalue(&id);
+			if ((lua_Number)found == fltvalue(&id)) {
+				return found;
+			}
+		}
+	}
+#endif
 	if (lua_type(L, idx) == LUA_TUSERDATA) {
 		if (lua_getmetatable (L, idx)) {
 			lua_rawgeti(L, -1, 1);

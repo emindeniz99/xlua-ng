@@ -484,13 +484,15 @@ namespace XLua
                     return LuaAPI.luaL_error(L, "#1 parameter is not a array!");
                 }
 
-                // The index is argument #2, an int by Lua's integer rule.
-                int i = LuaAPI.xlua_checkint32(L, 2);
+                // The index is argument #2, an integer by Lua's integer rule. One
+                // outside int is refused: cut to 32 bits it names another element.
+                long index = LuaAPI.xlua_checkinteger(L, 2);
 
-                if (i >= array.Length)
+                if (index >= array.Length || index < int.MinValue)
                 {
-                    return LuaAPI.luaL_error(L, "index out of range! i =" + i + ", array.Length=" + array.Length);
+                    return LuaAPI.luaL_error(L, "index out of range! i =" + index + ", array.Length=" + array.Length);
                 }
+                int i = (int)index;
 
                 Type type = array.GetType();
                 if (tryPrimitiveArrayGet(type, L, array, i))
@@ -544,8 +546,9 @@ namespace XLua
             {
                 ObjectTranslator translator = ObjectTranslatorPool.Instance.Find(L);
                 System.Array array = (System.Array)translator.FastGetCSObj(L, 1);
-                int i = LuaAPI.lua_isnil(L, 2) ? 0 : LuaAPI.xlua_checkint32(L, 2) + 1;
-                if (i < 0 || i >= array.Length) return 0;
+                long next = LuaAPI.lua_isnil(L, 2) ? 0 : unchecked(LuaAPI.xlua_checkinteger(L, 2) + 1);
+                if (next < 0 || next >= array.Length) return 0;
+                int i = (int)next;
                 LuaAPI.xlua_pushinteger(L, i);
                 Type type = array.GetType();
                 if (!tryPrimitiveArrayGet(type, L, array, i)
@@ -685,13 +688,15 @@ namespace XLua
                     return LuaAPI.luaL_error(L, "#1 parameter is not a array!");
                 }
 
-                // The index is argument #2, an int by Lua's integer rule.
-                int i = LuaAPI.xlua_checkint32(L, 2);
+                // The index is argument #2, an integer by Lua's integer rule. One
+                // outside int is refused: cut to 32 bits it names another element.
+                long index = LuaAPI.xlua_checkinteger(L, 2);
 
-                if (i >= array.Length)
+                if (index >= array.Length || index < int.MinValue)
                 {
-                    return LuaAPI.luaL_error(L, "index out of range! i =" + i + ", array.Length=" + array.Length);
+                    return LuaAPI.luaL_error(L, "index out of range! i =" + index + ", array.Length=" + array.Length);
                 }
+                int i = (int)index;
 
                 Type type = array.GetType();
                 if (TryPrimitiveArraySet(type, L, array, i, 3))

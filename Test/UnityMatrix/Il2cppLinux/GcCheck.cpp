@@ -213,7 +213,11 @@ static void GC_CALLBACK SearchObject(void* object, size_t bytes, void*)
         if (!*(Word*)object)
             return;
 
-        if (*Shadow((Word)object) + 1 < (Word)s_Cycles)
+        // An address there is what a barrier noted in a larger object at this place, and this is a block that the collector
+        // made for itself, past Fresh: see SearchWeakTable.
+        Word lived = *Shadow((Word)object);
+
+        if (lived + 1 < (Word)s_Cycles || lived > (Word)s_Cycles)
             return;
 
         *Shadow((Word)object) = s_Cycles;
@@ -258,6 +262,33 @@ static void GC_CALLBACK SearchObject(void* object, size_t bytes, void*)
             CheckSlot(object, klass, words + i, klass->element_class != klass && !bitmap ? 0 : i * sizeof(Word), true);
 }
 
+// The tables of all weak references, in finalize.c. The one in use has to be marked with all its entries. SearchObject leaves
+// them out: a larger table replaces a full one, and an address on the stack can keep the old one, which refers to entries
+// that the collector has given up (GC_clear_mark_bit when the object died).
+struct WeakEntry { Word link; WeakEntry* next; Word object; };
+struct WeakTable { WeakEntry** head; intptr_t logSize; Word entries; };
+extern "C" WeakTable GC_dl_hashtbl, GC_ll_hashtbl;
+static long s_WeakEntries;
+
+static void SearchWeakTable(const WeakTable& table)
+{
+    static bool broken; // the next collection reuses what was not marked, so the chains lead anywhere
+
+    for (size_t i = 0; table.head && !broken && i < (size_t)1 << table.logSize; i++)
+    {
+        broken = !GC_is_marked(table.head);
+
+        for (WeakEntry* entry = table.head[i]; entry && !broken; entry = entry->next, s_WeakEntries++)
+            broken = !GC_is_marked(entry);
+
+        if (broken)
+        {
+            s_Unmarked++;
+            Report("NOT MARKED, though the collector's table of weak references has it", NULL, 0, NULL);
+        }
+    }
+}
+
 static long Now()
 {
     timespec t;
@@ -288,6 +319,13 @@ static void OnEvent(GC_EventType type)
         s_Searches += s_Search;
         long start = Now();
         GC_enumerate_reachable_objects_inner(SearchObject, NULL);
+
+        if (s_Search)
+        {
+            SearchWeakTable(GC_dl_hashtbl);
+            SearchWeakTable(GC_ll_hashtbl);
+        }
+
         s_NextStart = Now() + 3 * (Now() - start); // or a large heap takes hours
         s_HasCandidates = s_CandidateCount > 0;
     }
@@ -298,9 +336,9 @@ static void Finish()
     // No search shows nothing: the program was too short, or GC_EVERY is larger than its number of cycles.
     bool failed = s_Unmarked + s_NoBarrier != 0 || s_Searches == 0;
     fprintf(stderr, "GC_CHECK %s: %ld cycles, %ld of them split, %ld steps; %ld barriers, %ld of them while marking, %ld left out; "
-        "%ld searches of %ld objects and %ld references: %ld not marked, %ld without a barrier\n",
+        "%ld searches of %ld objects, %ld references and %ld weak ones: %ld not marked, %ld without a barrier\n",
         failed ? "FAIL" : "PASS", s_Cycles, s_Split, s_Steps.load(), s_Barriers.load(), s_BarriersInMark.load(),
-        s_Dropped.load(), s_Searches, s_Objects, s_References, s_Unmarked, s_NoBarrier);
+        s_Dropped.load(), s_Searches, s_Objects, s_References, s_WeakEntries, s_Unmarked, s_NoBarrier);
 
     for (int i = 0; i < s_FindingCount; i++)
         fprintf(stderr, "GC_CHECK %8ld times %s", s_Findings[i].count, s_Findings[i].text);

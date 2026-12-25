@@ -66,6 +66,7 @@ namespace XLua
             // (xlua_ref_setfield), for the types that Lua takes as they are:
             // int, float, double, bool; 0 for the others.
             internal readonly int writeConv;
+            internal readonly bool isInt32 = typeof(T) == typeof(int);
 
             protected ScalarRead(int conv, bool writes)
             {
@@ -203,19 +204,25 @@ namespace XLua
         // with a string key type is shared code that looks its types up.
         unsafe bool GetPlain<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(string key, int path, out TValue value)
         {
-            var L = State;
-            ScalarRead<TValue> scalar = ValueOf<TValue>.Scalar;
             if (key == null)
             {
                 value = default(TValue);
                 return false;
             }
-            long raw;
-            int valid, type;
             fixed (char* text = key)
             {
-                type = LuaAPI.xlua_ref_getfield(L, luaReference, text, key.Length, path, scalar != null ? scalar.conv : 0, out raw, out valid);
+                return GetPlain(text, key.Length, path, key, out value);
             }
+        }
+
+        // text null: length is the key, an int.
+        unsafe bool GetPlain<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(char* text, int length, int path, string key, out TValue value)
+        {
+            var L = State;
+            ScalarRead<TValue> scalar = ValueOf<TValue>.Scalar;
+            long raw;
+            int valid;
+            int type = LuaAPI.xlua_ref_getfield(L, luaReference, text, length, path, scalar != null ? scalar.conv : 0, out raw, out valid);
             if (type < 0)
             {
                 value = default(TValue);
@@ -224,7 +231,7 @@ namespace XLua
             if (type == (int)LuaTypes.LUA_TNIL && ValueOf<TValue>.NilRefused)
             {
                 if (scalar == null) LuaAPI.lua_settop(L, (int)raw);
-                throw NilRefused(typeof(TValue), key);
+                throw NilRefused(typeof(TValue), key ?? (object)length);
             }
             if (scalar != null)
             {
@@ -244,6 +251,22 @@ namespace XLua
 
         // Set or SetInPath of a number or a boolean over a value that is there
         // (xlua_ref_setfield); false with nothing done for the other cases.
+        unsafe bool SetPlain<TValue>(int key, TValue value)
+        {
+            ScalarRead<TValue> scalar = ValueOf<TValue>.Scalar;
+            return scalar != null && scalar.writeConv != 0
+                && LuaAPI.xlua_ref_setfield(State, luaReference, null, key, 0, scalar.writeConv, scalar.Write(value)) != 0;
+        }
+
+        // Whether TKey is int; the key without a box.
+        static bool IntKey<TKey>(TKey key, out int number)
+        {
+            ScalarRead<TKey> scalar = ValueOf<TKey>.Scalar;
+            bool isInt = scalar != null && scalar.isInt32;
+            number = isInt ? (int)scalar.Write(key) : 0;
+            return isInt;
+        }
+
         unsafe bool SetPlain<TValue>(string key, int path, TValue value)
         {
             var L = State;
@@ -263,9 +286,17 @@ namespace XLua
             {
 #endif
                 var L = State;
-                if (StringKey<TKey>.Value && GetPlain((string)(object)key, 0, out value))
+                if (StringKey<TKey>.Value)
                 {
-                    return;
+                    if (GetPlain((string)(object)key, 0, out value)) return;
+                }
+                else
+                {
+                    int number;
+                    unsafe
+                    {
+                        if (IntKey(key, out number) && GetPlain(null, number, 0, null, out value)) return;
+                    }
                 }
                 var translator = luaEnv.translator;
                 int oldTop;
@@ -374,7 +405,8 @@ namespace XLua
             lock (luaEnv.luaEnvLock)
             {
 #endif
-                if (StringKey<TKey>.Value && SetPlain((string)(object)key, 0, value))
+                int number;
+                if (StringKey<TKey>.Value ? SetPlain((string)(object)key, 0, value) : IntKey(key, out number) && SetPlain(number, value))
                 {
                     return;
                 }

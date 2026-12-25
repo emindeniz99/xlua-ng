@@ -564,6 +564,28 @@ def check_value_helpers(state):
         push()
         assert lib.xlua_gettypeid(state, -1) == -1
     lib.lua_settop(state, 0)
+    # A positive index, as C# gives, has a way of its own: whatever [1] is, both say the same.
+    for number, expected in [(77.0, 77), (0.0, 0), (2.0**31 - 1, 2**31 - 1), (-1.0, None), (2.0**31, None), (1e300, None), (5.5, None), (float("nan"), None),
+                             (float("inf"), None), ("77", -1), (None, -1), (77, 77)]:
+        lib.lua_createtable(state, 0, 0)
+        if isinstance(number, float):
+            lib.lua_pushnumber(state, number)
+        elif isinstance(number, str):
+            lib.lua_pushstring(state, number.encode())
+        elif number is None:
+            lib.lua_pushnil(state)
+        else:
+            lib.xlua_pushinteger(state, number)
+        lib.xlua_rawseti(state, -2, 1)
+        lib.xlua_pushstruct(state, 8, lib.luaL_ref(state, REGISTRY))
+        here = lib.xlua_gettypeid(state, 1)
+        assert here == lib.xlua_gettypeid(state, -1) and (expected is None or here == expected) and lib.lua_gettop(state) == 1, (number, here)
+        lib.lua_settop(state, 0)
+    for push in [lambda: lib.xlua_pushinteger(state, 77), lambda: lib.lua_pushlightuserdata(state, lib.xlua_tag()), lambda: lib.lua_createtable(state, 0, 0),
+                 lambda: push_userdata(state, 8)]:
+        push()
+        assert lib.xlua_gettypeid(state, 1) == -1 and lib.xlua_gettypeid(state, 2) == -1
+        lib.lua_settop(state, 0)
     # xlua_is_eq_str compares the bytes of a string only, embedded NULs included.
     push_results(state, 'return "ab\\0c", "ab", 12, "12"', 4)
     assert lib.xlua_is_eq_str(state, 1, b"ab\0c", 4) == 1
@@ -2253,6 +2275,41 @@ number, word = 5, "a string"
         assert write(table, text, path, 1, 1) == 0, (table, text)
     assert calls() == before
     run(state, "assert(plain.missing == nil and rawget(object, 'hp') == nil and rawget(computed, 'fresh') == nil and plain.a.fresh == nil and plain['a\\0b'] == 13)")
+
+    # Without a key the number is the key: the array part, the hash part, __index, as xlua_getref_get reads them.
+    lib.xlua_getref_get.argtypes, lib.xlua_getref_get.restype = [P, C.c_int, I], C.c_int
+    run(state, """
+list = {10, 20.5, "30", true, false, nil, 70, [100] = 1000, [-3] = 5, [0] = 6, [2^31 - 1] = 7, ["1"] = "text", [2.5] = 8}
+sublist = setmetatable({[2] = 2}, {__index = list})
+fakelist = setmetatable({}, {__index = function(t, k) calls = calls + 1 return k end})
+""")
+    for name in ["list", "sublist", "fakelist"]:
+        push_results(state, "return " + name, 1)
+        refs[name] = lib.luaL_ref(state, REGISTRY)
+        lib.lua_settop(state, 1)
+    for table in ["list", "sublist"]:
+        for number in [1, 2, 3, 4, 5, 6, 7, 8, 100, -3, 0, 2**31 - 1, -2**31, 99]:
+            for conv in (-1, 0, 1, 2, 3):
+                here = (table, number, conv)
+                kind = lib.xlua_ref_getfield(state, refs[table], None, number, 0, conv, C.byref(value), C.byref(valid))
+                assert kind >= 0 and lib.lua_gettop(state) == (2 if conv == 0 else 1), (here, kind)
+                lib.xlua_pushinteger(state, number)
+                assert lib.xlua_getref_get(state, refs[table], C.byref(top)) == kind, here
+                if conv == 0:
+                    assert value.value == 1 and lib.lua_tonumber(state, 2) == lib.lua_tonumber(state, 3), here
+                elif conv > 0:
+                    want, ok = converted(conv)
+                    assert ((struct.pack("<q", value.value) if conv == 2 else value.value), valid.value) == (want, ok), here
+                lib.lua_settop(state, 1)
+    before = calls()
+    assert lib.xlua_ref_getfield(state, refs["fakelist"], None, 1, 0, 1, C.byref(value), C.byref(valid)) == -2
+    for table, number, done in [("list", 1, 1), ("list", 100, 1), ("list", -3, 1), ("list", 6, 0), ("list", 8, 0), ("list", 101, 0), ("sublist", 1, 0), ("sublist", 2, 1),
+                                ("fakelist", 1, 0)]:
+        assert lib.xlua_ref_setfield(state, refs[table], None, number, 0, 1, 77) == done, (table, number)
+    assert calls() == before and lib.lua_gettop(state) == 1
+    run(state, """assert(list[1] == 77 and list[100] == 77 and list[-3] == 77 and list[2] == 20.5 and list["1"] == "text" and list[6] == nil and list[8] == nil
+        and list[101] == nil and rawget(sublist, 1) == nil and sublist[2] == 77 and next(fakelist) == nil)
+    list, sublist, fakelist = nil""")
 
     # Keys that Lua has not seen are garbage of these calls alone: the collector still runs.
     run(state, "collectgarbage()")
