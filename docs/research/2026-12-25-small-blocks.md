@@ -5,7 +5,8 @@ string and vector. A trial on 2026-12-24 took 20 to 30 ns off every new vector w
 glibc ([table reads](2026-12-24-table-reads.md)). Android does not have glibc: version 11
 and later use Scudo on most phones, older ones jemalloc [S].
 
-This is a trial. The library is unchanged. What it would take is on one page:
+This is a trial: `build/xlua_small_blocks.c`, which only CMake's `XLUA_SMALL_BLOCKS=ON`
+compiles, off in every preset. The design is on one page:
 [design/small-blocks.md](../design/small-blocks.md).
 
 Marks: [C] confirmed by a run here, [S] secondary, [U] unconfirmed.
@@ -60,6 +61,30 @@ collector, malloc and arena [C]:
 
 Lines without a new object are within a few ns of each other in both directions.
 
+### Whole programs
+
+The nine programs of `Test/MobileSmoke/games.lua`, the arena against malloc. The first
+three columns compare one program that has both allocators; the last one, two builds of the
+library, with glibc, Scudo and jemalloc [C]:
+
+| Program | glibc | Scudo | jemalloc | Two libraries |
+|---|---:|---:|---:|---:|
+| entities | -2% | -3% | -2% | -4%, -4%, -6% |
+| vectors | -14% | -37% | -12% | -13%, -36%, -12% |
+| particles | -1% | +0% | +0% | -12%, -12%, -13% |
+| path | -12% | -16% | -5% | -11%, -15%, -6% |
+| events | +0% | +0% | +0% | -4%, -4%, -2% |
+| inventory | -5% | -25% | -5% | -5%, -23%, -8% |
+| results | +0% | +0% | +0% | -3%, -1%, -2% |
+| behaviour | +0% | -4% | +0% | -4%, -2%, -2% |
+| parse | -2% | -19% | -3% | +1%, -14%, +1% |
+
+- vectors, path and inventory make objects all the time: 5 to 14% faster, with Scudo 16 to
+  37%. parse gains 19% with Scudo.
+- The others change little inside one program. The 12% of particles between two libraries
+  are therefore not the pool's; the likely reason is where the linker puts Lua's loop [U].
+  Do not count them, nor the 2 to 4% of the others.
+
 ## Memory
 
 MB that the process holds: 400,000 tables with a text each, 84.5 MB by Lua's count, then
@@ -73,6 +98,9 @@ all of them dropped, or 49 of 50, and collected [C].
 | simple, with glibc | 86 | 77 | 80 |
 | arena, with glibc; Scudo; jemalloc | 87; 88; 90 | 5; 7; 8 | 81; 82; 84 |
 
+- At the start, with Lua's libraries open, the process holds the same within 0.1 MB.
+- The library grows by 32 bytes on 5.5.1 and 8 KB on 5.4.9 (stripped, x64): the code is
+  2.4 KB, and the file grows in pages.
 - The arena holds less at the peak than glibc and Scudo: no header for each block.
 - If a few objects survive on every page, no page gets empty, with any allocator.
 - Android's own settings give free memory back after a while. This Scudo has Linux's, so
@@ -86,9 +114,23 @@ glibc. As many now wait as are in use.
 
 ## How it was checked
 
-A library whose states each have an arena passed `native_regression.py` and the managed
-suite (585 tests, by reflection and generated) on 5.5.1 [C].
+- `Test/Native/small_blocks_check.py`: random blocks beside a list of what each holds, every
+  request for memory refused in turn, nothing left after `lua_close`, four threads. It
+  passes on 5.5.1 and 5.4.9 with the undefined-behaviour sanitizer, and 5.5.1 as ARM64 code
+  under QEMU. Four planted faults (a byte not copied, a chunk kept, a second free, no page
+  given back) each fail it [C].
+- With the address and thread sanitizers the state uses malloc [C].
+- Libraries with the option pass `native_regression.py`, `check_exports.py` and the managed
+  suite (585 tests in both modes) on 5.5.1 and 5.4.9, and on 5.5.1 with the source
+  generator [C].
 
-Not measured [U]: a phone, ARM64, Apple's and Windows' malloc, Android's own build of Scudo
-with memory tagging, Lua 5.3 and 5.4. LuaJIT brings an allocator of its own, and nothing
-changes for it.
+That test found that **Lua 5.3 cannot have the pool**. A block that shrinks to 128 bytes moves
+into the pool, so shrinking can fail. Lua 5.3 relies on it never failing
+(`lmem.c:88`): `luaH_resize` has changed the table's size by then (`ltable.c:364`), and the
+block would later go back to the wrong place. Lua 5.4 allows the failure (its
+`doc/readme.html`, changes since 5.3) [C]. CMake refuses the option on 5.3.
+
+Not measured [U]: a phone, the speed on ARM64, Apple's and Windows' malloc, Android's own
+build of Scudo with memory tagging. The Windows code compiles with MinGW and has not run;
+Apple's has not been compiled. LuaJIT brings an allocator of its own, and nothing changes
+for it.

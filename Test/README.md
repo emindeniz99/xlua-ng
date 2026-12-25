@@ -709,6 +709,9 @@ three defects that LuaJIT b82d612f fixed (nested ternary operators, `%f` of tiny
 values, `table.foreach` after the JIT compiler gives up on it) and the rule for
 a chunk's first line ([LUA_PATCHES.md](../build/LUA_PATCHES.md#the-update-to-b82d612f-2026-12-23)).
 
+`python3 Test/Native/small_blocks_check.py` tests the trial pool of `XLUA_SMALL_BLOCKS`
+([the design](../docs/design/small-blocks.md)) and compiles what it needs. It is not in the CI.
+
 The checks from `numeric_for_nan` to `hex_float_exponent` (2026-12-23) cover
 the fixes from Lua's development branch, one check per upstream commit
 ([LUA_PATCHES.md](../build/LUA_PATCHES.md#fixes-from-luas-development-branch)
