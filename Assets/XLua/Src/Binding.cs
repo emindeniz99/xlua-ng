@@ -239,6 +239,21 @@ namespace XLua.Binding
             return oldTop;
         }
 
+        // Sets a property that is a number or a boolean: conv 1 an int, 2 the bits of
+        // a double, 3 a boolean.
+        public static unsafe void SetProperty(LuaBase bridge, RealStatePtr L, string name, int conv, long value)
+        {
+            fixed (char* text = name)
+            {
+                if (LuaAPI.xlua_ref_setfield(L, bridge.LuaReference, text, name.Length, 0, conv, value) != 0) return;
+            }
+            LuaAPI.xlua_pushasciistring(L, name);
+            if (conv == 1) LuaAPI.xlua_pushinteger(L, (int)value);
+            else if (conv == 2) LuaAPI.lua_pushnumber(L, BitConverter.Int64BitsToDouble(value));
+            else LuaAPI.lua_pushboolean(L, value != 0);
+            SetProperty(bridge, L);
+        }
+
         // Sets the property whose name and value are on the top.
         public static void SetProperty(LuaBase bridge, RealStatePtr L)
         {
