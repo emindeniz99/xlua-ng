@@ -956,7 +956,7 @@ static void hold_table(lua_State *L, field_table *t) {
 
 /* The name of the len characters at key, or NULL. It is on no stack: the caller uses it
  * before anything can collect garbage. */
-static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int path) {
+static field_name *field_name_of(lua_State *L, const uint16_t *key, int len) {
 	char bytes[FIELD_KEY];
 	unsigned int all = 0;
 	int i, nul = 0;
@@ -968,8 +968,8 @@ static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int
 		nul |= key[i] == 0;
 		bytes[i] = (char)key[i];
 	}
-	/* The other way refuses a path with a NUL. */
-	return all < 0x80 && !(path && nul) ? new_name(L, bytes, (size_t)len) : NULL;
+	/* The other way refuses a path with a NUL, and C# built with NATIVE_LUA_PUSHSTRING ends a key there. */
+	return all < 0x80 && !nul ? new_name(L, bytes, (size_t)len) : NULL;
 }
 
 /* Goes along the names of a path up to its last one, *key and *len. Returns 1 with the
@@ -986,7 +986,7 @@ XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t
 			i++;
 			continue;
 		}
-		name = field_name_of(L, *key, i, 1);
+		name = field_name_of(L, *key, i);
 		if (name == NULL || !plain_field(L, *t, name, 0, &value)) {
 			lua_pop(L, 1);
 			return OTHER_WAY;
@@ -1029,7 +1029,7 @@ LUA_API int xlua_ref_getfield(lua_State *L, int ref, const uint16_t *key, int le
 		setnilvalue(&found);
 #endif
 	} else {
-		field_name *name = key != NULL ? field_name_of(L, key, len, path) : NULL;
+		field_name *name = key != NULL ? field_name_of(L, key, len) : NULL;
 		const int plain = (key == NULL || name != NULL) && plain_field(L, t, name, len, &found);
 		if (path) {
 			lua_pop(L, 1); /* walk_path's; nothing collects before found is used or pushed */
@@ -1090,7 +1090,7 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 		return 0;
 	}
 	if (key != NULL) {
-		name = field_name_of(L, key, len, path);
+		name = field_name_of(L, key, len);
 	}
 	if (path) {
 		lua_pop(L, 1); /* walk_path's; nothing below collects */

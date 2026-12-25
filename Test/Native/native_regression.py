@@ -2224,7 +2224,7 @@ number, word = 5, "a string"
                     continue
                 plain += 1
                 assert lib.lua_gettop(state) == (2 if conv == 0 else 1), here
-                assert "\0" not in text or not path, here  # C# refuses such a path
+                assert "\0" not in text, here  # C# refuses such a path, and may end such a key at the NUL
                 old = push_old(table, text, path)
                 assert old == kind, (here, kind, old)
                 if conv == 0:
@@ -2243,11 +2243,11 @@ number, word = 5, "a string"
     def takes(table, text, path=0):
         key, length = wide(text)
         return lib.xlua_ref_getfield(state, refs[table], key, length, path, -1, C.byref(value), C.byref(valid)) != -2
-    for table, text, path in [("plain", "hp", 0), ("plain", "s" * 40, 0), ("plain", "missing", 0), ("plain", "a\0b", 0), ("object", "hp", 0), ("middle", "kind", 0),
+    for table, text, path in [("plain", "hp", 0), ("plain", "s" * 40, 0), ("plain", "missing", 0), ("object", "hp", 0), ("middle", "kind", 0),
                               ("object", "missing", 0), ("bare", "missing", 0), ("computed", "hp", 0), ("holder", "middle.stats.str", 1), ("plain", "a.n.x", 1)]:
         assert takes(table, text, path), (table, text)
     for table, text, path in [("plain", "n" * 41, 0), ("plain", "\u00e9", 0), ("computed", "missing", 0), ("through", "x", 0), ("cycle", "x", 0), ("short", "len", 0),
-                              ("number", "x", 0), ("word", "len", 0), ("plain", "a\0b", 1), ("holder", "computed.other.x", 1), ("plain", "n" * 41 + ".x", 1)]:
+                              ("number", "x", 0), ("word", "len", 0), ("plain", "a\0b", 0), ("plain", "a\0b", 1), ("holder", "computed.other.x", 1), ("plain", "n" * 41 + ".x", 1)]:
         assert not takes(table, text, path), (table, text)
     assert plain > 2000 and other > 500, (plain, other)
 
