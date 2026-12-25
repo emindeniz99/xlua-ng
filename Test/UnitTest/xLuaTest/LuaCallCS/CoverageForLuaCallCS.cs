@@ -3757,7 +3757,7 @@ namespace Coverage
 
     // Lists, whose int is a position: generated, emitted and, as it is internal, reflected.
     [LuaCallCSharp]
-    public class ListGenerated : List<int> { public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
+    public class ListGenerated : List<int> { public ListGenerated() { Add(4); } public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
     public class ListEmitted : List<int> { public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
     internal class ListReflected : List<int> { public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
 

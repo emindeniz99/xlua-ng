@@ -2396,8 +2396,9 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
             expectError("number has no integer representation", function() return a[i] end)
             expectError("number has no integer representation", function() a[i] = a[1] end)
         end
-        ASSERT_EQ(a[0], first)
-        ASSERT_EQ(a[1.0], a[1])
+        -- as text: a build without reflection has no == for System.Decimal
+        ASSERT_EQ(tostring(a[0]), tostring(first))
+        ASSERT_EQ(tostring(a[1.0]), tostring(a[1]))
         expectError("", function() return a[-1] end)
     end
     -- pairs of an array: a control value that no element has ends the loop.
@@ -2415,7 +2416,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
         lists[2], lists[3], lists[4] = C.ListEmitted(), C.Keyed.Reflected(), C.ReflectedCalls.Ints()
     end
     for _, o in ipairs(lists) do
-        if o.Count == 0 then o:Add(4) end
+        if reflection and o.Count == 0 then o:Add(4) end -- List<int> has no bindings of its own
         o[0] = 5
         for _, i in ipairs(outside) do
             local text = "index " .. string.format("%.0f", i) .. " is outside the range of int"
