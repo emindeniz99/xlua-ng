@@ -1,7 +1,14 @@
 /* Lua's allocations with malloc and with the two pools of pool.h (run.py).
  *   bench malloc|simple|arena          ns of lines that make objects, the best of 40 loops
+ *   bench malloc|simple|arena FILE.lua  the same of the nine programs of Test/MobileSmoke/games.lua, in us
  *   bench malloc|simple|arena all|most what the process holds after a peak whose objects all go, or 49 of 50 */
+#if defined(LIBRARY) /* the Lua of a libxlua.so and its luaL_newstate */
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#else
 #include "pool.h"
+#endif
 #include <malloc.h>
 #include <stdio.h>
 #include <time.h>
@@ -61,21 +68,58 @@ static const char *const rows[][2] = {
 	{ "one of 100,000 replaced", "local k = random(100000) old[k] = {x = k}" },
 };
 
+/* The programs with the counts that games.lua names. */
+static const struct { const char *name; int n; } programs[] = {
+	{ "game_entities", 40 }, { "game_vectors", 500 }, { "game_particles", 30 }, { "game_path", 2 }, { "game_events", 300 },
+	{ "game_inventory", 30 }, { "game_results", 500 }, { "game_behaviour", 200 }, { "game_parse", 100 },
+};
+
+static void time_programs(lua_State *L, const char *file) {
+	int r, k;
+	if (luaL_dofile(L, file)) {
+		puts(lua_tostring(L, -1));
+		exit(1);
+	}
+	for (r = 0; r < (int)(sizeof programs / sizeof *programs); r++) {
+		double best = 1e18;
+		for (k = 0; k < 40; k++) {
+			double t = now();
+			int i;
+			for (i = 0; i < 10; i++) {
+				lua_getfield(L, -1, programs[r].name);
+				lua_pushinteger(L, programs[r].n);
+				lua_call(L, 1, 0);
+			}
+			t = (now() - t) / 1000 / (10 * programs[r].n);
+			if (t < best) best = t;
+		}
+		printf("%s|%.3f\n", programs[r].name, best);
+	}
+}
+
 #define PEAK "peak = {} for i = 1, 400000 do peak[i] = {x = i, y = i, name = 'n' .. i} end"
 
 int main(int argc, char **argv) {
+#if defined(LIBRARY)
+	lua_State *L = luaL_newstate();
+#else
 	static simple a_simple;
 	static arena an_arena;
 	const char *kind = argc > 1 ? argv[1] : "malloc";
 	const int is_simple = strcmp(kind, "simple") == 0, is_arena = strcmp(kind, "arena") == 0;
 	lua_State *L = lua_newstate(is_simple ? simple_alloc : is_arena ? arena_alloc : malloc_alloc,
 		is_simple ? (void *)&a_simple : is_arena ? (void *)&an_arena : NULL, 1);
+#endif
 	int r, k;
 	luaL_openlibs(L);
 	lua_register(L, "vec", vec);
 	lua_newtable(L);
 	meta = luaL_ref(L, LUA_REGISTRYINDEX);
 	run(L, "class = {} class.__index = class live = {} format, wrap, random = string.format, coroutine.wrap, math.random math.randomseed(1) function nop() end");
+	if (argc > 2 && strstr(argv[2], ".lua") != NULL) {
+		time_programs(L, argv[2]);
+		return 0;
+	}
 	if (argc > 2) {
 		double t;
 		printf("start %.1f", resident());

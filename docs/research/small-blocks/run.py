@@ -27,16 +27,23 @@ def bench(library, *arguments, **settings):
                           stdout=subprocess.PIPE, text=True, timeout=300).stdout
 
 
-times = {}
-for _ in range(5):
-    for name, library in SYSTEM.items():
-        for kind in KINDS:
-            for line in bench(library, kind).splitlines():
-                row, ns = line.split("|")
-                times.setdefault(row, {}).setdefault((name, kind), []).append(float(ns))
-print("%-24s" % "ns" + "".join("%27s" % name for name in SYSTEM) + "\n" + " " * 24 + "".join("%9s" % kind for kind in KINDS) * len(SYSTEM))
-for row, found in times.items():
-    print("%-24s" % row + "".join("%9.0f" % min(found[name, kind]) for name in SYSTEM for kind in KINDS))
+def table(unit, form, *arguments):
+    times = {}
+    for _ in range(5):
+        for name, library in SYSTEM.items():
+            for kind in KINDS:
+                for line in bench(library, kind, *arguments).splitlines():
+                    row, time = line.split("|")
+                    times.setdefault(row, {}).setdefault((name, kind), []).append(float(time))
+    print("%-24s" % unit + "".join("%27s" % name for name in SYSTEM) + "\n" + " " * 24 + "".join("%9s" % kind for kind in KINDS) * len(SYSTEM))
+    for row, found in times.items():
+        print("%-24s" % row + "".join(form % min(found[name, kind]) for name in SYSTEM for kind in KINDS))
+
+
+table("us", "%9.2f", str(here.parents[2] / "Test/MobileSmoke/games.lua"))
+if "--programs" in sys.argv:
+    sys.exit()
+table("ns", "%9.0f")
 for what in ("all", "most"):
     for name, library in SYSTEM.items():
         for kind in KINDS:
