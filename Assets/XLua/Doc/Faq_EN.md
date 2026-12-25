@@ -576,6 +576,18 @@ Leave the collector's settings as they are with Lua 5.5: its default works in sm
 
 At a suitable point such as a scene transition, request a full Lua collection with `LuaEnv.FullGc()` or `collectgarbage('collect')`. Measure the pause before putting full collections on a frequently executed path.
 
+A delegate that C# made from a Lua function needs both collectors: the Lua function stays until Lua has let the delegate go, C# has collected it and `LuaEnv.Tick()` has run. `Tick()` alone does not collect. If your scripts read such delegates back from C# often (`local f = button.onClick`), do this in a loading screen:
+
+```csharp
+luaEnv.FullGc();                    // Lua lets go of the C# objects
+GC.Collect();                       // C# finds the delegates
+GC.WaitForPendingFinalizers();
+luaEnv.Tick();                      // their Lua functions are released
+luaEnv.FullGc();                    // and collected
+```
+
+It keeps their number level, also on LuaJIT, where it otherwise climbs ([measured](../../../docs/research/2026-12-25-dropped-objects.md#delegates)). A script avoids the case by keeping its own function in a variable instead of reading the delegate back.
+
 ## Why does `tostring` of a C# object print a comma as the decimal separator?
 
 `tostring(obj)` on a C# object returns `obj.ToString()` followed by `: ` and the object's hash code, for debugging. `ToString()` formats numbers and dates with the thread's current culture, as it does everywhere in .NET, so a `decimal` or `DateTime` prints `1,5` on a device set to Turkish or German. Lua numbers are not affected: a C# `float`, `double` or `int` becomes a Lua number, which Lua formats the same on every device.
