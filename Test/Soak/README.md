@@ -23,6 +23,7 @@ about five minutes together; the second only two parts.
 | `values` | `LuaTable` and `LuaFunction` with and without `Dispose`, an interface over a Lua table, collections, bytes, paths, new string keys all the time |
 | `reload` | One `LuaEnv` loads a file again, code that is new each time and a module through `require` |
 | `envs` | Every 500 frames a `LuaEnv` is made, used and disposed; one that a delegate still holds, which IL2CPP's collector can cause, later |
+| `dropped` | Lua makes 50 C# objects, and 5 delegates of new Lua functions, and drops them. The run fails when the env holds 20,000 of them at any time, not only after a full collection |
 | `scripts` | `LuaScript`: host functions, handles, coroutines that are disposed while they wait, an instruction limit that ends a loop, loads, and every 200 frames a script that is made and disposed. .NET only: `mcs` does not compile `LuaScript` |
 
 Every `LuaEnv` is ticked once per frame. Every sample is taken after full
@@ -38,6 +39,10 @@ the first quarter, and by 128 KB (`malloc` 256 KB) in all: a run of 60,000
 frames sees 3 bytes per frame (6 for `malloc`), one of 1,000,000 sees 1. The slope is the median over all pairs of samples. The time
 per frame is printed for a reader and fails nothing. .NET runs without tiered
 compilation, whose compiler allocates for minutes.
+
+`dropped` needs Lua 5.3 to 5.5: on LuaJIT the delegates of new Lua functions still pile up
+([why](../../docs/research/2026-12-25-dropped-objects.md)). On Lua 5.3.6 a run of 24,000 frames can end with
+`SOAK_GROWS` for it, 11 bytes per frame, while Lua's tables reach their size.
 
 When something grows: run the parts one by one, then make the smallest program
 of the part. The results of 2026-12-24 are in
