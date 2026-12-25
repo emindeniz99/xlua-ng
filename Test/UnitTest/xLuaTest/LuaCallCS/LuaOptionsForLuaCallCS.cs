@@ -233,11 +233,12 @@ namespace Coverage
                 // allocation is a table's array, which grows through Lua's
                 // allocation path; string.rep's buffer calls the allocator
                 // directly and gets no emergency collection.
+                // The garbage fits luaL_Buffer's own space, which is 512 bytes on 32-bit.
                 env.FullGc();
                 r = env.DoString(@"
                     collectgarbage('stop')
                     local limit = " + env.MemoryLimit + @"
-                    local function garbage() local s = ('g'):rep(1000) .. collectgarbage('count') end
+                    local function garbage() local s = ('g'):rep(400) .. collectgarbage('count') end
                     while collectgarbage('count') * 1024 < limit - 96 * 1024 do garbage() end
                     local before = collectgarbage('count')
                     local big = {}
