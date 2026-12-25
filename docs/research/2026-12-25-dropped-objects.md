@@ -1,7 +1,7 @@
 # What grows in a LuaEnv that lives for hours
 
 Date: 2026-12-25. Tree: `main` 13e5988b and the branch `fix/dropped-objects`. Linux x64, .NET 10 and Mono 6.8, reflection and emitted wrappers unless noted.
-**No phone and no IL2CPP player was measured.** Marks: [C] confirmed by a run here or read in the code, [U] not confirmed.
+**No phone was measured; as IL2CPP code only one frame benchmark on Linux ([below](#as-il2cpp-code)).** Marks: [C] confirmed by a run here or read in the code, [U] not confirmed.
 
 ## Answer
 
@@ -99,6 +99,18 @@ How many dead objects wait grows with the heap: about a thousand in a small scri
 
 A weight only while dead objects pile up was not built: the cost does not ask for it.
 
+### As IL2CPP code
+
+A similar script in a program of Unity 6000.0.85f1, Linux x64, incremental collector with 3 ms: 60,000 frames with 50 dropped C# objects each, Lua 5.5.1,
+medians of five interleaved runs. "Without" is the same library with a weight of 0. [C]
+
+| | Mean, µs | Median, µs | Longest, ms | Frames over 5 ms | Lua at its peak, MB | C# heap, MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Without | 61.9 | 46.7 | 62.8 | 18 | 239 | 202 |
+| 512 | 72.0 | 44.5 | 46.3 | 33 | 97 | 46 |
+
+The same picture as on .NET: 10 µs more in the mean, a shorter longest frame, and less than half of the Lua memory. C#'s heap shrinks to a quarter.
+
 ## What stays
 
 - **Tables keep the size of their peak**: Lua's registry and xLua's cache, C#'s table of objects (32 bytes and more for each place). They are reused, and freed
@@ -109,4 +121,4 @@ A weight only while dead objects pile up was not built: the cost does not ask fo
 ## Tests
 
 `check_dropped_objects` in `Test/Native/native_regression.py`, the part `dropped` of `Test/Soak`, and `CaseMethodFunctionsAreKeptOnce`. Each failed before the change.
-Not run: IL2CPP, phones, Windows and macOS, LeakSanitizer over a long run.
+Not run: phones, Windows and macOS, LeakSanitizer over a long run.

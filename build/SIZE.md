@@ -2146,5 +2146,6 @@ KB of 1,024 bytes. "Data" is IL2CPP's metadata.
 - **ARM64:** the generated C++ compiled for both, as objects before linking: +68.3 KB against +62.3 on x64 for the
   chosen list, +102.0 against +91.7 for the long one. So a phone's code grows by about a tenth more than the table says.
 - A project with `[LuaCallCSharp]` for `Vector3` pays less, since its bindings keep most members already. Not measured.
+- **`System.String` too** would add 39.3 KB at Minimal and 40.1 at High to the seven. Not chosen: together that is 139 KB.
 - The default list was chosen to stay at about 100 KB. For the other types a project writes
   `[assembly: XLua.ReflectionUse(typeof(UnityEngine.Color))]`.
