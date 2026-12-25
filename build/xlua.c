@@ -3298,10 +3298,17 @@ LUA_API void* xlua_gl(lua_State *L) {
 	return G(L); // NOLINT(bugprone-casting-through-void,performance-no-int-to-ptr): LuaJIT's G() decodes its own pointer encoding
 }
 
+#if defined(XLUA_SMALL_BLOCKS)
+int xlua_small_blocks_usage(lua_State *L); /* xlua_small_blocks.c */
+#endif
+
 static const luaL_Reg xlualib[] = {
 	{"sethook", profiler_set_hook},
 	{"genaccessor", gen_css_access},
 	{"structclone", css_clone},
+#if defined(XLUA_SMALL_BLOCKS)
+	{"small_blocks", xlua_small_blocks_usage},
+#endif
 	{NULL, NULL}
 };
 

@@ -624,6 +624,19 @@ Validation (2026-10-18):
 - **Not run:** a Unity Editor or player with these libraries, Windows,
   Linux x86_64, OpenHarmony and WebGL builds.
 
+## Small blocks
+
+`-DXLUA_SMALL_BLOCKS=ON` (or the environment variable of that name) gives the state of a
+`LuaEnv` a pool for its blocks of up to 128 bytes. New tables, closures and vectors get
+faster, most of all with Android's allocator. It is off in every preset until phones have
+measured it: read [the design](../docs/design/small-blocks.md) and
+[the numbers](../docs/research/2026-12-25-small-blocks.md) first. Lua 5.4 and 5.5 with a bridge preset, on Windows, Apple's systems, Android and Linux. States with
+limits (`LuaOptions`, `LuaScript`) and sanitizer builds keep malloc.
+
+`xlua_build_info()` then ends with `small_blocks=on`. In Lua, `xlua.small_blocks()` gives two
+numbers: the bytes that the state's pool holds, and those of the blocks that live in it. It gives
+nothing in a state that uses malloc, and does not exist in a library without the option.
+
 ## Bytecode options
 
 Two CMake options, decided on 2026-10-17

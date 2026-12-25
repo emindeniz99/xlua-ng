@@ -5542,9 +5542,25 @@ def check_core_state(state):
         assert (options[name] == "on") == (lib.lua_type(state, -1) == 6), (name, info)
         lib.lua_settop(state, 0)
     lib.xlua_core_close.argtypes = [P]
+    lib.luaL_openlibs.argtypes = [P]
+    # CMake XLUA_SMALL_BLOCKS: the pool's numbers in Lua (Test/Native/small_blocks_check.py tests the pool).
+    lib.luaopen_xlua.argtypes = [P]
+    lib.luaopen_xlua(state)
+    lib.lua_settop(state, 0)
+    if "small_blocks" in options:
+        push_results(state, """local held, live = xlua.small_blocks() local t = {} for i = 1, 10000 do t[i] = {i, i} end
+            local held2, live2 = xlua.small_blocks() assert(live > 0 and live <= held and live2 >= live + 640000 and held2 >= live2) return true""", 1)
+        # A state with limits, as LuaScript's: malloc through the allocator that counts.
+        limited, _ = core_newstate(limit=1 << 26)
+        lib.luaL_openlibs(limited)
+        lib.luaopen_xlua(limited)
+        push_results(limited, "assert(select('#', xlua.small_blocks()) == 0) return true", 1)
+        lib.xlua_core_close(limited)
+    else:
+        push_results(state, "assert(xlua.small_blocks == nil) return true", 1)
+    lib.lua_settop(state, 0)
     lib.xlua_core_set_memory_limit.argtypes = [P, C.c_int64]
     lib.xlua_core_set_memory_limit.restype = C.c_int
-    lib.luaL_openlibs.argtypes = [P]
     # A state that luaL_newstate created has no core state.
     found, stats = core_stats(state)
     assert found == 0 and stats.memory_used == 0

@@ -43,10 +43,10 @@ def start():
     if not crashed:
         failed = 1 if bad.get("crash") or bad.get("fail") else 0
         lines[1] = "XLUA_PHONE_DEVICE Fake1,1 | Fake OS 9 | 16 KB pages | seen from " + os.environ["HOME"]
-        times = {"on": 10, "off": 20, "luajit": 5}[build.split("-")[1]]
+        times = {"on": 10, "off": 20, "luajit": 5, "pool": 8}[build.split("-")[1]]
         lines += ["BENCH Lua: static %%.1f ns (1.0 to 99.0)" %% times, "BENCH Lua: C# calls Lua with 2 numbers 50.0 ns (1.0 to 99.0)",
                   "BENCH Lua: game_a %%.1f ns (1.0 to 99.0)" %% times, "BENCH Lua: game_b %%.1f ns (1.0 to 99.0)" %% (4 * times),
-                  "FRAMES Lua, as usual: garbage 1.2 KB in a frame"]
+                  "FRAMES Lua, as usual: garbage 1.2 KB in a frame", "MEMORY Lua, at the start 1.0 MB"]
         lines += ["FAIL Structs: x" if failed else "PASS Structs", "XLUA_PHONE_RESULT %%s: 1 passed, %%d failed" %% ("FAIL" if failed else "PASS", failed)]
     if "clock" in bad:
         import time
@@ -76,7 +76,7 @@ if name == "Unity":
     assert build[1] == os.environ["XLUA_SMOKE_STRIPPING"], build
     assert build[2] == {"1": "on", "0": "off"}[os.environ["XLUA_SMOKE_INCREMENTAL_GC"]], build
     library = next((project / "Assets/Plugins").rglob("libxlua.*")).read_text()
-    assert library == ("luajit" if "-luajit-" in build[0] else "lua55"), library
+    assert library == {"luajit": "luajit", "pool": "lua55-pool"}.get(build[0].split("-")[1], "lua55"), library
     assert os.environ["XLUA_SMOKE_DEFINES"] == ("" if library == "luajit" else "XLUA_LUASCRIPT")
     if value("-buildTarget") == "iOS":
         (out / "unity-ios-smoke").mkdir()
@@ -209,7 +209,7 @@ class PhoneTests(unittest.TestCase):
         library = self.work / p / "Assets" / phone.LIBRARY[p]
         library.parent.mkdir(parents=True, exist_ok=True)
         library.write_text("lua55")
-        for engine in ["lua55", "luajit"]:
+        for engine in ["lua55", "luajit", "lua55-pool"]:
             kept = self.work / "libraries" / p / engine / library.name
             kept.parent.mkdir(parents=True, exist_ok=True)
             kept.write_text(engine)
@@ -325,6 +325,18 @@ class PhoneTests(unittest.TestCase):
         self.project("android", luascript={"lua55": True}, luajit_tried=False)
         self.assertIn("XLUA_PHONE_RESULT PASS", self.phone("android", "--app", "on"))
         self.problem("cmake is missing", "android", "--app", "luajit", "--unity", str(self.editor), path=str(self.bin))
+
+    def test_the_pool_only_when_named(self):
+        self.assertNotIn("XLUA_SMALL_BLOCKS", self.phone("android") + self.report("android"))
+        # The first project has no library with the pool; the results of the others stay beside the new one.
+        self.problem("cmake is missing", "android", "--app", "pool", "--unity", str(self.editor), path=str(self.bin))
+        self.project("android", luascript={"lua55": True, "luajit": False, "lua55-pool": True})
+        self.assertEqual(1, self.phone("android", "--app", "pool").count("XLUA_PHONE_RESULT PASS"))
+        text = self.report("android")
+        table = text[text.index("SPEED."):].splitlines()
+        self.assertEqual("nanoseconds collector on collector off ratio LuaJIT ratio pool ratio".split(), table[1].split())
+        self.assertEqual("static 10.0 20.0 2.00 5.0 0.50 8.0 0.80".split(), table[3].split())
+        self.assertIn("pool: MEMORY Lua, at the start 1.0 MB", text)
 
     def test_another_phone_runs_the_apps_again(self):
         self.phone("ios", "--app", "on")
@@ -616,8 +628,9 @@ class PhoneTests(unittest.TestCase):
         self.assertNotIn("Xcode", found)
 
     def test_dry_run_needs_nothing(self):
-        for command, line in [("prepare", "make_ios_lua55.sh"), ("ios", "devicectl device install app"), ("android", "make_android_luajit.sh"), ("android", "monkey -p org.xluang.phone.luajit")]:
-            self.assertIn(line, self.phone(command, "--dry-run", path=str(self.root / "nowhere")))
+        for command, line in [("prepare", "make_ios_lua55.sh"), ("ios", "devicectl device install app"), ("android", "make_android_luajit.sh"), ("android", "monkey -p org.xluang.phone.luajit"),
+                              ("android --app pool", "monkey -p org.xluang.phone.pool")]:
+            self.assertIn(line, self.phone(*command.split(), "--dry-run", path=str(self.root / "nowhere")))
 
 
 if __name__ == "__main__":

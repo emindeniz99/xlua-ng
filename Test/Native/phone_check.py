@@ -180,7 +180,7 @@ for name, command, framework, defines in hosts:
             sys.exit("%s: %s\n%s" % (name, "; ".join(problems), output[-6000:]))
         if not crashed:
             print("%s: %s" % (name, lines_of(text, "XLUA_PHONE_RESULT")[0]), flush=True)
-            print("\n".join("  " + l for l in lines_of(text, "BENCH ") + lines_of(text, "FRAMES ") + [l for l in lines_of(text, "PASS ") if "(" in l]), flush=True)
+            print("\n".join("  " + l for l in lines_of(text, "BENCH ") + lines_of(text, "FRAMES ") + lines_of(text, "MEMORY ") + [l for l in lines_of(text, "PASS ") if "(" in l]), flush=True)
     # A step that fails, in the bench and in the first game: its message is in the file, and its LuaEnv closes, which runs __gc.
     says = "\nlocal function gc() print('closed %s') end\nif newproxy then kept = newproxy(true) getmetatable(kept).__gc = gc " \
            "else kept = setmetatable({}, { __gc = gc }) end\n"
