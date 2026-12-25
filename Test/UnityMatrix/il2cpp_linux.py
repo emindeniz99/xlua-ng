@@ -168,6 +168,10 @@ for folder in generated:
         xml = re.search(r'const string Xml = @"(.*)";', f.read_text(encoding="utf-8"), re.S).group(1).replace('""', '"')
         xmls.append(out / ("link%d.xml" % len(xmls)))
         xmls[-1].write_text(xml, encoding="utf-8")
+# What xLua keeps in every game (KeyIndexerXml there).
+xmls.append(out / "xlua.xml")
+xmls[-1].write_text(re.search(r'const string KeyIndexerXml = @"(.*)";', (repo / "Assets/XLua/Src/Editor/SourceGenChecks.cs").read_text(encoding="utf-8"))
+                    .group(1).replace('""', '"'), encoding="utf-8")
 linked = fresh("linked")
 args = ["--out=%s" % linked, "--search-directory=%s" % dlls, "--include-directory=%s" % dlls, "--dotnetruntime=il2cpp",
         "--dotnetprofile=unityaot-linux", "--use-editor-options", "--rule-set=" + RULE_SETS[a.stripping],
