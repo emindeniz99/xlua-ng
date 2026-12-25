@@ -323,7 +323,7 @@ namespace XLua
 
         public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
         {
-            if (!SourceGenChecks.GeneratorInstalled()) return null;
+            // Also without the source generator: KeyIndexerXml is for every game.
             string path = Path.GetFullPath(Path.Combine("Temp", "XLuaSourceGen", "link.xml"));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, SourceGenChecks.MergedLinkXml(), new System.Text.UTF8Encoding(false));
