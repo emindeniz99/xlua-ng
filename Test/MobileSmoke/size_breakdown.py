@@ -274,6 +274,7 @@ CS_FILES = {
     "LuaDLL.cs": "P/Invoke declarations of the Lua C API and the core layer (XLua.LuaDLL.Lua, Assets/XLua/Core), UTF-8 string decoding",
     "LuaDLLBridge.cs": "P/Invoke declarations of the bridge's native functions (XLua.LuaDLL.Bridge), StackToString",
     "ObjectCasters.cs": "per-type check and cast functions from Lua values to C# parameters",
+    "OverloadCounts.cs": "the message about stripped overloads, in development players only",
     "MethodWarpsCache.cs": "overload resolution and call wrappers for reflected methods, constructors, events",
     "LuaEnv.cs": "the Lua state: creation, init_xlua script, searchers, DoString, GC control, Tick, Dispose",
     "TemplateEngine.cs": "Lua template engine (the 'template' library every LuaEnv opens unless XLUA_NO_TEMPLATE); the code generator uses it",

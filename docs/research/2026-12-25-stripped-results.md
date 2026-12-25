@@ -128,15 +128,31 @@ overloads, in players of Unity 6000.0.85f1 [C]:
 
 | | Methods called by reflection | With fewer overloads than before stripping |
 |---|---:|---:|
-| the five examples that need no engine, Minimal | 3 | 0 |
+| the five examples that need no engine, Minimal | 3 | 0 (read in the source: each has one overload) |
 | the phone checks, High | 9 | 0 |
 | the suite of 587 tests, Minimal, .NET and engine types only | 43 | at most 13 |
 
 The 13 count overloads that xLua may not offer to Lua in any build, such as those that take a `Span`; the list has to leave out what xLua leaves out,
 or it reports them. Properties, fields and operators were not traced.
 
-So neither answer speaks against it: the list is small, and ordinary scripts would see no line. The samples are thin, though: the
+So neither answer spoke against it: the list is small, and ordinary scripts would see no line. The samples are thin, though: the
 examples and the phone checks hardly use types without bindings.
+
+## The message, as built
+
+`Assets/XLua/Src/OverloadCounts.cs`, development players only; `XLUA_NO_STRIPPED_WARNING` turns it off.
+
+- **The source generator writes the list, not the Editor before the build.** The Editor's assemblies have members that no player has, and
+  each would have been a false message. The compiler of the player's scripts sees the right ones, before the linker. A project
+  without the generator gets no message.
+- **What it covers:** methods, constructors and operators with more than one overload, and one that hides a base's. Not: properties, fields, `==`,
+  and a hiding method when the first call is for an object of the base class.
+- **Size:** 3,902 names of .NET, the engine and a small game, 8 bytes each: 31 KB. It has 59 bits of hash, as 27 gave 4 false messages
+  in 91,312 names. The compilation of `XLua.dll` takes 0.4 s longer (1.5 to 1.9 s), and the player 0.6 ms at its start. [C]
+- **False messages:** none for 86,994 names of 5,707 types, asked in the assemblies before stripping, on Mono. [C]
+- **The suite** at Minimal passes and brings three messages, all true: `Dictionary..ctor` 6 of 8, `Delegate.CreateDelegate` 8 of 10,
+  `Type.GetMethod` 6 of 10. [C]
+- Not run: a player that Unity itself built, a phone.
 
 Not covered [U]: Low, which was not run; Unity 2021.3 and 2022.3; events; generic methods; fields that C# fills from a
 Lua table.

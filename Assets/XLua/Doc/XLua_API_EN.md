@@ -590,6 +590,10 @@ Extra arguments are still ignored, and a value of the wrong kind for a class, st
 
 Leaves out the `link.xml` entry that keeps `System.Math`, `Mathf`, `Vector2`, `Vector3`, `Vector4`, `Vector2Int` and `Vector3Int` whole in IL2CPP players. The entry costs about 100 KB of a player, 31 KB when compressed ([SIZE.md](../../../build/SIZE.md#math-mathf-and-the-vectors-kept-whole-2026-12-25)). Without it a call from Lua can give [another result than in the Editor](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor), as the linker removes the overloads that no C# calls. The minimal preset has no entry: Lua reaches only generated bindings there, whose members stay.
 
+#### XLUA_NO_STRIPPED_WARNING
+
+A development player says when Lua calls a method, constructor or operator by reflection of which the linker removed an overload, once for each type, with the line that keeps the type ([FAQ](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor)). This define turns that off. The source generator writes the counts it needs, about 31 KB, into development players; other players and the Editor have none of it. Projects without the source generator get no message, nor does the minimal preset, in which Lua uses no reflection.
+
 #### XLUA_NO_SIGNATURE_LOADER
 
 Leaves `SignatureLoader` out of the build. Without it the RSA and SHA-256 code from `System.Security.Cryptography` is not linked: on Android with Minimal managed stripping that is 239,384 bytes of APK; Medium stripping already removes it when nothing calls it. Projects that sign their Lua sources need `SignatureLoader`; see [Source Code Signatures](signature.md).
