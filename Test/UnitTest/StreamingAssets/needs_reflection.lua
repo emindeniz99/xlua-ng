@@ -112,6 +112,7 @@ return {
     ["CMyTestCaseLuaCallCSCoverage.CaseLuaEnvAlias"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseLuaOptionsBasics"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseLuaTableApi"] = true,
+    ["CMyTestCaseLuaCallCSCoverage.CaseMethodFunctionsAreKeptOnce"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseMultiTypeLists"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseNarrowResultsAndRefs"] = true,
     ["CMyTestCaseLuaCallCSCoverage.CaseNoBridgeActions"] = true,
