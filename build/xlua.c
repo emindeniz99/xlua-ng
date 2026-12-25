@@ -1116,7 +1116,7 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 	{
 		TValue *slot = (TValue *)(uintptr_t)(name != NULL ? lj_tab_getstr(t, name) : lj_tab_getint(t, len));
 		if (conv == 1) {
-			setintptrV(&v, (lua_Integer)value);
+			setint64V(&v, value); /* a lua_Integer has 32 bits on a 32-bit LuaJIT */
 		} else if (conv == 2) {
 			setnumV(&v, number);
 			if (tvisnan(&v)) {
