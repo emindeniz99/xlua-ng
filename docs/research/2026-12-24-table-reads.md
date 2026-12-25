@@ -35,8 +35,8 @@ The same read with a number as the key, which has no text to convert, took 65.
   read used to need a protected call.
 - `GetPlain<TValue>` in `LuaTable.cs` is generic in the value's type alone, so IL2CPP
   compiles it for `int` with nothing to look up.
-- Everything else goes the way it went: a key that is not ASCII or has more than 40
-  characters, an `__index` or `__newindex` function, a value that is no table, a write
+- Everything else goes the way it went: a key that is not ASCII, has a NUL or has more
+  than 40 characters, an `__index` or `__newindex` function, a value that is no table, a write
   of a field that is not there.
 
 | Line | Before | After |
