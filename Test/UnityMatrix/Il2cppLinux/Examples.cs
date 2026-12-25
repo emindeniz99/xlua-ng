@@ -1,5 +1,5 @@
 // The examples of the package that need no engine object, for il2cpp_linux.py --main Il2cppLinux/Examples.cs with the
-// examples' files as more --main and --keep-game, as the scenes of a game keep the methods that the engine calls. The engine would create the components; here Start and Update are called.
+// examples' files and their XLuaConfig.cs as more --main and --keep-game, as the scenes of a game keep the methods that the engine calls. The engine would create the components; here Start and Update are called.
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;

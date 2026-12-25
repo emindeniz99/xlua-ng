@@ -109,6 +109,9 @@ CASES = [
     ("other types", "reload", "WARNING: ", ["Cfg.One ([LuaCallCSharp], 1 type: Old.Hero)", "Cfg.Array ([CSharpCallLua], 1 type: Old.Sum)", "Cfg.Any ([GCOptimize], 1 type: Old.Pair)"]),
     ("throws", "reload", "WARNING: ", ["Cfg.L ([CSharpCallLua], cannot be read: InvalidOperationException: no such assembly)"]),
     ("throws", "il2cpp", "WARNING: ", ["cannot be read"]),
+    # What the player's linker gets: an indexer that only Lua may call (SourceGenChecks.KeyIndexerXml).
+    ("attributes", "linkxml", "LINKXML: <linker>", ['<assembly fullname="mscorlib">', '<type fullname="System.Collections.ObjectModel.KeyedCollection`2" required="0">',
+                                                    '<property name="Item" />']),
 ]
 for name, code in GAMES.items():
     folder = out / "run" / name.replace(" ", "-")

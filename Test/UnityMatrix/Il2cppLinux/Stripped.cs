@@ -16,6 +16,12 @@ static class Game
         public static string Kind(object value) { return value.GetType().Name; }
     }
 
+    // No C# reads items[key].
+    public class Items : System.Collections.ObjectModel.KeyedCollection<int, string>
+    {
+        protected override int GetKeyForItem(string item) { return item.Length; }
+    }
+
     static int failures;
 
     static void Check(string what, object actual, object expected)
@@ -40,6 +46,11 @@ static class Game
             var cast = env.Global.Get<LuaTable>("t").Cast<FromCast>();
             Check("Cast<class>", cast == null ? (object)null : cast.x, 5);
             Check("results of a method with in parameters", env.DoString("return select('#', R.Sum(1, 2))")[0], 1L);
+            var items = new Items();
+            items.Add("a"); // its key is 1, its position 0
+            items.Add("four");
+            env.Global.Set("items", items);
+            Check("the key of a KeyedCollection", env.DoString("local ok, item = pcall(function() return items[1] end) return item")[0], "a");
             foreach (var type in "Byte SByte Int16 UInt16 Int32 UInt32 Int64 UInt64 Char Float".Split(' '))
                 Check("CS.XLua.Cast." + type, env.DoString("local ok, r = pcall(function() return R.Kind(CS.XLua.Cast." + type + "(65)) end) return ok and r")[0],
                     type == "Float" ? "Single" : type);

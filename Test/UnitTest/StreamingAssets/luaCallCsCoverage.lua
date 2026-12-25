@@ -2373,6 +2373,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexerByInteger(self)
     end
     ASSERT_EQ(C.ByIntChild().Own, 1)
     ASSERT_EQ(C.ByByte()[200], 200)
+    if not debug.getmetatable then return end -- release players reduce debug (XLUA_REDUCED_DEBUG)
     local index = debug.getmetatable(C.ByInt()).__index
     ASSERT_EQ(pcall(index, C.ByByte(), 1) and index(C.ByByte(), 1) or nil, nil)
     ASSERT_EQ(pcall(index, {}, 1) and index({}, 1) or nil, nil)
@@ -2441,6 +2442,10 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
             local keyed = C.Keyed()
             keyed:Add(string.format("%.0f", signed))
             ASSERT_EQ(keyed[colour], string.format("%.0f", signed))
+            -- Its int is the key, also where the linker saw no C# that calls this indexer (KeyIndexerXml).
+            keyed:Add("5")
+            ASSERT_EQ(keyed[5], "5")
+            expectError("", function() return keyed[1] end)
         end
     end
 end
@@ -2539,6 +2544,7 @@ function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)
         ASSERT_EQ(s.Y, 1)
     end
 
+    if not debug.getmetatable then return end -- release players reduce debug (XLUA_REDUCED_DEBUG)
     -- A getter must not take another type's userdata for the struct.
     local index = debug.getmetatable(struct).__index
     ASSERT_EQ(index(struct, "I4"), 7)

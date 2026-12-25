@@ -196,12 +196,19 @@ namespace XLua
             };
         }
 
+        // KeyedCollection<int, T> has two indexers with an int: its own takes a key, and that of
+        // its base class a position. The linker removes the first, at every stripping level, when
+        // no C# code calls it, and list[5] in Lua then gave the sixth element. required="0" keeps it
+        // only in a game that has such a type. Test/UnityMatrix/il2cpp_linux.py reads this text.
+        internal const string KeyIndexerXml = @"<linker><assembly fullname=""mscorlib""><type fullname=""System.Collections.ObjectModel.KeyedCollection`2"" required=""0""><property name=""Item""/></type></assembly></linker>";
+
         // The fragments the generator wrote (LinkXml.Xml in each assembly's
         // generated namespace), merged by assembly.
         public static string MergedLinkXml()
         {
             var merged = new SortedDictionary<string, SortedDictionary<string, XmlElement>>(StringComparer.Ordinal);
             var document = new XmlDocument();
+            var fragments = new List<string>();
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
                 if (assembly.IsDynamic) continue;
@@ -220,32 +227,37 @@ namespace XLua
                     var holder = assembly.GetType(marker.Bindings.Namespace + ".LinkXml", false);
                     var field = holder == null ? null : holder.GetField("Xml", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
                     var xml = field == null ? null : field.GetRawConstantValue() as string;
-                    if (string.IsNullOrEmpty(xml)) continue;
-                    var fragment = new XmlDocument();
-                    fragment.LoadXml(xml);
-                    foreach (XmlElement a in fragment.DocumentElement.SelectNodes("assembly"))
+                    if (!string.IsNullOrEmpty(xml)) fragments.Add(xml);
+                }
+            }
+            // Last: what a project says about the same type stays as it says it.
+            fragments.Add(KeyIndexerXml);
+            foreach (var xml in fragments)
+            {
+                var fragment = new XmlDocument();
+                fragment.LoadXml(xml);
+                foreach (XmlElement a in fragment.DocumentElement.SelectNodes("assembly"))
+                {
+                    string name = a.GetAttribute("fullname");
+                    SortedDictionary<string, XmlElement> types;
+                    if (!merged.TryGetValue(name, out types)) merged.Add(name, types = new SortedDictionary<string, XmlElement>(StringComparer.Ordinal));
+                    foreach (XmlElement t in a.SelectNodes("type"))
                     {
-                        string name = a.GetAttribute("fullname");
-                        SortedDictionary<string, XmlElement> types;
-                        if (!merged.TryGetValue(name, out types)) merged.Add(name, types = new SortedDictionary<string, XmlElement>(StringComparer.Ordinal));
-                        foreach (XmlElement t in a.SelectNodes("type"))
+                        string typeName = t.GetAttribute("fullname");
+                        XmlElement existing;
+                        if (!types.TryGetValue(typeName, out existing))
                         {
-                            string typeName = t.GetAttribute("fullname");
-                            XmlElement existing;
-                            if (!types.TryGetValue(typeName, out existing))
+                            types.Add(typeName, (XmlElement)document.ImportNode(t, true));
+                        }
+                        else if (existing.GetAttribute("preserve") != "all")
+                        {
+                            if (t.GetAttribute("preserve") == "all")
                             {
-                                types.Add(typeName, (XmlElement)document.ImportNode(t, true));
+                                types[typeName] = (XmlElement)document.ImportNode(t, true);
                             }
-                            else if (existing.GetAttribute("preserve") != "all")
+                            else
                             {
-                                if (t.GetAttribute("preserve") == "all")
-                                {
-                                    types[typeName] = (XmlElement)document.ImportNode(t, true);
-                                }
-                                else
-                                {
-                                    foreach (XmlElement m in t.ChildNodes.OfType<XmlElement>()) existing.AppendChild(document.ImportNode(m, true));
-                                }
+                                foreach (XmlElement m in t.ChildNodes.OfType<XmlElement>()) existing.AppendChild(document.ImportNode(m, true));
                             }
                         }
                     }
