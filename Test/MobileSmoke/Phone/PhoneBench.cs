@@ -132,6 +132,26 @@ public sealed class PhoneBench : IDisposable
         return lines;
     }
 
+    // A peak of 100,000 small tables and what stays after it, by Lua's count and, in the app
+    // with the pool (xlua.small_blocks, CMake XLUA_SMALL_BLOCKS), what the pool holds.
+    public string Memory()
+    {
+        return (string)env.DoString(@"
+            local function now()
+                local text = string.format('%.1f MB', collectgarbage('count') / 1024)
+                local held, live
+                if xlua.small_blocks then held, live = xlua.small_blocks() end
+                return held and string.format('%s, the pool holds %.1f MB for %.1f', text, held / 1048576, live / 1048576) or text
+            end
+            collectgarbage() collectgarbage()
+            local before, t = now(), {}
+            for i = 1, 100000 do t[i] = {x = i, name = 'n' .. i} end
+            local peak = now()
+            t = nil
+            collectgarbage() collectgarbage()
+            return 'at the start ' .. before .. '; at the peak ' .. peak .. '; after it ' .. now()", "memory")[0];
+    }
+
     public void Dispose()
     {
         Array.Clear(loops, 0, loops.Length);
