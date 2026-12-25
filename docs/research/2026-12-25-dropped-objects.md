@@ -44,9 +44,31 @@ o.cb = function() return i end   local f = o.cb   o.cb = nil
 
 Such a delegate holds its Lua function until Lua's collector has let the handle go, C#'s has let the delegate go and `Tick` has released the function. With
 256 it still grew: 112,281 objects after 1.8 million rounds on 5.5.1. With 512: 1,039, and with a method that returns its delegate 1,040 after 4.8 million
-rounds (5.3.6: up to 5,400). That needs C# collections: here one in 500 rounds. .NET alone collects old objects seldom, and then **the number still
+rounds (5.3.6: up to 5,400). That needs C# collections: here `GC.Collect(0)`, of the youngest objects only, once in 500 rounds. .NET alone collects old objects seldom, and then **the number still
 climbs slowly on 5.5.1**, here after 3.6 million rounds: 1,907,079 before, 438,921 with 256, 176,002 with 512, and 840,430 on LuaJIT, whose pace is unchanged. [C]
 Unity's collector looks at every object each time, so 512 should do there. [U]
+
+**What a game does about it.** `LuaEnv.Tick` alone is not enough: it ran after every 100 rounds in all these runs, and lets go only of what C#'s collector
+has found. A scene change should collect on both sides, in this order:
+
+```csharp
+luaEnv.FullGc();                    // Lua lets go of the handles
+GC.Collect();                       // C# finds the delegates
+GC.WaitForPendingFinalizers();
+luaEnv.Tick();                      // their Lua functions are released
+luaEnv.FullGc();                    // and collected
+```
+
+Once in 300,000 rounds, the most objects held at one time in 3.6 million rounds (runs differ a little): [C]
+
+| | 5.5.1 | LuaJIT |
+|---|---:|---:|
+| the five lines | 107,564, level from the fifth scene on | 213,008, level from the fifth on |
+| `GC.Collect()` and `Tick` only | 145,161, level from the sixth on | 260,565, level from the third on |
+| nothing | 157,721 and 176,015, climbing slowly | 840,430 and 876,179, climbing |
+
+A script avoids it by keeping the function instead of reading the delegate back.
+
 Without the read back (`o.cb = f`) nothing grows on any version.
 
 ## What the weight costs
