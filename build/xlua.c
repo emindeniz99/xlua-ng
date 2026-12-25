@@ -139,9 +139,19 @@ LUA_API int xlua_tocsobj_safe(lua_State *L,int index) {
 }
 
 LUA_API int xlua_tocsobj_fast (lua_State *L,int index) {
+	int *udata;
+#if !defined(USING_LUAJIT)
+	if (index > 0) { /* an argument: every call of an instance method asks for the first */
+		const TValue *value = running_value(L, index);
+		if (value == NULL || !ttisfulluserdata(value) || object_of(Udata, value)->len < sizeof(int)) {
+			return -1;
+		}
+		return *(int *)(void *)getudatamem(object_of(Udata, value));
+	}
+#endif
 	/* lua_touserdata is NULL for anything but userdata, and the length of a
 	 * light userdata is 0: two calls instead of three with lua_type. */
-	int *udata = (int *)lua_touserdata(L, index);
+	udata = (int *)lua_touserdata(L, index);
 	if (udata != NULL && userdata_size(L, index) >= sizeof(int))
 		return *udata;
 	return -1;
@@ -1440,33 +1450,46 @@ static void find_base_func(lua_State *L, int base, int funcs, int found) {
 	lua_replace(L, base);
 }
 
-/* A member lookup's first question: pushes what the table in upvalue n holds for
- * the name (argument 2), as lua_gettable gives it, and returns 1; or returns 0
- * for nil, or when there is no table. PUC Lua finds a name, a short string, in
- * the table itself: the API takes six calls, about 150 instructions, for it.
- * Lua gives a C function LUA_MINSTACK free slots, so there is room for the one. */
-static int push_member(lua_State *L, int n) {
 #if !defined(USING_LUAJIT)
-	const TValue *members = &running_closure(L)->upvalue[n - 1];
-	const TValue *name = running_value(L, 2);
-	if (name != NULL && ttisshrstring(name) && ttistable(members)) {
+/* Looks for a name, a short string, in a table of members, without the API, which takes
+ * six calls, about 150 instructions, for it. Returns 1 with the value in the free slot
+ * above the stack, 0 when it is not there or the table is nil, and -1 when only the API can
+ * tell: another value, or a table with a metatable (unless raw). Lua gives a C function
+ * LUA_MINSTACK free slots, so there is room for the one. */
+static inline int read_member(lua_State *L, const TValue *members, const TValue *name, int raw) {
+	if (!ttistable(members)) {
+		return ttisnil(members) ? 0 : -1;
+	}
 #if LUA_VERSION_NUM >= 505
-		if (!tagisempty(luaH_getshortstr(object_of(Table, members), object_of(TString, name), running_free(L)))) {
-			running_top(L)++;
-			return 1;
-		}
+	if (!tagisempty(luaH_getshortstr(object_of(Table, members), object_of(TString, name), running_free(L)))) {
+		return 1;
+	}
 #else
+	{
 		const TValue *value = luaH_getshortstr(object_of(Table, members), object_of(TString, name));
 		if (!ttisnil(value)) {
 			TValue *slot = running_free(L);
 			slot->value_ = value->value_;
 			slot->tt_ = value->tt_;
-			running_top(L)++;
 			return 1;
 		}
+	}
 #endif
-		if (object_of(Table, members)->metatable == NULL) {
-			return 0;
+	return raw || object_of(Table, members)->metatable == NULL ? 0 : -1;
+}
+#endif
+
+/* A member lookup's first question: pushes what the table in upvalue n holds for
+ * the name (argument 2), as lua_gettable gives it, and returns 1; or returns 0
+ * for nil, or when there is no table. */
+static int push_member(lua_State *L, int n) {
+#if !defined(USING_LUAJIT)
+	const TValue *name = running_value(L, 2);
+	if (name != NULL && ttisshrstring(name)) {
+		int found = read_member(L, &running_closure(L)->upvalue[n - 1], name, 0);
+		if (found >= 0) {
+			running_top(L) += found;
+			return found;
 		}
 	}
 #endif
@@ -1480,6 +1503,60 @@ static int push_member(lua_State *L, int n) {
 		return 0;
 	}
 	return 1;
+}
+
+/* The upvalues of an indexer closure, counted from 1: first the tables of members, one of
+ * which may hold the values themselves (0: none) and the others functions; then up to
+ * 'base' what makes the class special while it is not nil, a C# indexer and a base type
+ * that find_base_func has yet to look up; and in 'next' the indexer of the base class. */
+typedef struct {
+	lua_CFunction indexer;
+	int tables, values, base, next;
+} indexer_layout;
+
+/* The last question of an indexer: which base class has the member? Pushes it and returns the
+ * number of its table, or pushes the indexer to call with the same arguments and returns 0.
+ * Without this each class calls the indexer of its base as a Lua function, 570 instructions
+ * for each, and most members that a script uses of a component are inherited
+ * (docs/research/2026-12-25-inherited-members.md). It only passes classes that surely have
+ * nothing for the name. Any other class gets the call, and so does the last one, whose
+ * indexer knows what to do for an unknown name. Nothing is kept from one lookup to the next.
+ * debug.setupvalue can make a cycle, so the walk has an end. LuaJIT always calls. */
+static int push_inherited(lua_State *L, const indexer_layout *k) {
+#if defined(USING_LUAJIT)
+	lua_pushvalue(L, lua_upvalueindex(k->next));
+	return 0;
+#else
+	const TValue *next = &running_closure(L)->upvalue[k->next - 1];
+	const TValue *name = running_slot(L, 2);
+	int depth;
+	for (depth = 0; ttisshrstring(name) && depth < XLUA_MAX_BASE_TYPES; depth++) {
+		const TValue *upvalue;
+		int i, found = 0;
+		if (!ttisCclosure(next) || object_of(CClosure, next)->f != k->indexer) {
+			break;
+		}
+		upvalue = object_of(CClosure, next)->upvalue;
+		for (i = 0; i < k->tables && found == 0; i++) {
+			found = read_member(L, &upvalue[i], name, i == 1 && k->values == 2);
+		}
+		if (found > 0 && (i == k->values || ttisfunction(running_free(L)))) {
+			running_top(L)++;
+			return i;
+		}
+		for (; i < k->base && found == 0; i++) {
+			found = !ttisnil(&upvalue[i]);
+		}
+		if (found != 0 || ttisnil(&upvalue[k->next - 1])) {
+			break;
+		}
+		next = &upvalue[k->next - 1];
+	}
+	running_free(L)->value_ = next->value_;
+	running_free(L)->tt_ = next->tt_;
+	running_top(L)++;
+	return 0;
+#endif
 }
 
 /* A field of a packed struct ([GCOptimize]) that obj_indexer and obj_newindexer
@@ -1794,10 +1871,18 @@ LUA_API int obj_indexer(lua_State *L) {
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(7))) {
+		static const indexer_layout layout = { obj_indexer, 2, 1, 4, 7 };
+		int table;
 		lua_settop(L, 2);
-		lua_pushvalue(L, lua_upvalueindex(7));
-		lua_insert(L, 1);
-		lua_call(L, 2, 1);
+		table = push_inherited(L, &layout);
+		if (table == 1) {//a method
+			return 1;
+		}
+		lua_pushvalue(L, 1);
+		if (table == 0) {
+			lua_pushvalue(L, 2);
+		}
+		lua_call(L, table == 0 ? 2 : 1, 1);
 		return 1;
 	} else {
 		return 0;
@@ -1875,10 +1960,16 @@ LUA_API int obj_newindexer(lua_State *L) {
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(6))) {
+		static const indexer_layout layout = { obj_newindexer, 1, 0, 3, 6 };
+		int table;
 		lua_settop(L, 3);
-		lua_pushvalue(L, lua_upvalueindex(6));
-		lua_insert(L, 1);
-		lua_call(L, 3, 0);
+		table = push_inherited(L, &layout);
+		lua_pushvalue(L, 1);
+		if (table == 0) {
+			lua_pushvalue(L, 2);
+		}
+		lua_pushvalue(L, 3);
+		lua_call(L, table == 0 ? 3 : 2, 0);
 		return 0;
 	} else {
 		return no_such_field(L);
@@ -1913,10 +2004,18 @@ LUA_API int cls_indexer(lua_State *L) {
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(5))) {
+		static const indexer_layout layout = { cls_indexer, 2, 2, 3, 5 };
+		int table;
 		lua_settop(L, 2);
-		lua_pushvalue(L, lua_upvalueindex(5));
-		lua_insert(L, 1);
-		lua_call(L, 2, 1);
+		table = push_inherited(L, &layout);
+		if (table == 2) {//a field or a method
+			return 1;
+		}
+		if (table == 0) {
+			lua_pushvalue(L, 1);
+			lua_pushvalue(L, 2);
+		}
+		lua_call(L, table == 0 ? 2 : 0, 1);
 		return 1;
 	} else {
 		lua_pushnil(L);
@@ -1944,10 +2043,16 @@ LUA_API int cls_newindexer(lua_State *L) {
 	}
 	
 	if (!lua_isnil(L, lua_upvalueindex(4))) {
+		static const indexer_layout layout = { cls_newindexer, 1, 0, 2, 4 };
+		int table;
 		lua_settop(L, 3);
-		lua_pushvalue(L, lua_upvalueindex(4));
-		lua_insert(L, 1);
-		lua_call(L, 3, 0);
+		table = push_inherited(L, &layout);
+		if (table == 0) {
+			lua_pushvalue(L, 1);
+			lua_pushvalue(L, 2);
+		}
+		lua_pushvalue(L, 3);
+		lua_call(L, table == 0 ? 3 : 1, 0);
 		return 0;
 	} else {
 		return luaL_error(L, "no static field %s", lua_tostring(L, 2));

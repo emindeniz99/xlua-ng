@@ -4397,7 +4397,8 @@ relative change per case and size; positive means slower or larger.
   struct with `[GCOptimize]` and the same struct without it (boxed);
   returning an object Lua already holds (a userdata cache hit), the
   `xlua.genaccessor` getter and setter on a decimal, and reading a field of
-  the global `xlua` table. `--define NAME` (repeatable) builds xLua and the
+  the global `xlua` table; a method, a property and a static method that are
+  declared three classes up (`inherited_*`). `--define NAME` (repeatable) builds xLua and the
   cases with a C# define, such as one of the bridge hardening defines.
 - `cs_lua`: a `[CSharpCallLua]` delegate, `LuaFunction.Call` (boxes and returns
   `object[]`), `LuaFunction.Func<,,>`, string arguments and struct round trips.

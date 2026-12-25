@@ -55,6 +55,11 @@ public class PhoneApi
     public static object Call(LuaFunction f, object arg) { var r = f.Call(arg); return r == null || r.Length == 0 ? null : r[0]; }
 }
 
+// The members of PhoneApi three classes up, as transform is for a MonoBehaviour's script.
+[LuaCallCSharp] public class PhoneBehaviour : PhoneApi { }
+[LuaCallCSharp] public class PhoneMono : PhoneBehaviour { }
+[LuaCallCSharp] public class PhoneScript : PhoneMono { }
+
 [LuaCallCSharp]
 public static class PhoneExtensions
 {

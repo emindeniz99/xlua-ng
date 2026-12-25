@@ -4,11 +4,11 @@
 component's `self.transform.position` pays for two members. Where do they go, and can a third
 of it go away without a risk?
 
-**In short.** For `self.transform.position`, yes: 587 ns can be 364, and `s.transform` alone 376 can be 163, with a change
-in `xlua.c` only. More than half of `s.transform` is the way through the base classes, 80 ns
-for each. For `o:Nop()`, no: 62 can be 58, or 52 with a patch of Lua that makes other lines slower.
+**In short.** For `self.transform.position`, yes: 588 ns became 364, and `s.transform` alone 375 became 164, with a change
+in `xlua.c` only. More than half of `s.transform` was the way through the base classes, 80 ns
+for each. For `o:Nop()`, no: 62 became 59; 52 would need a patch of Lua that makes other lines slower.
 
-This is a measurement. The prototypes are not in the repository.
+The first sections are the count before the change. [What was built](#what-was-built) is at the end.
 
 ## Method
 
@@ -81,12 +81,42 @@ Nearly every member that a script uses of a component is inherited: `transform`,
 ## Advice
 
 Do 1 and 2, and leave 3: a patch of Lua's hottest file, and scripts read properties as often as they
-call methods. The same walk belongs into `obj_newindexer` (`s.enabled = true`) and `cls_indexer` (inherited
-static members), which were not measured. With 1 and 2 the bridge version and C# stay as they are.
+call methods. The same walk belongs into `obj_newindexer` (`s.enabled = true`) and into `cls_indexer` and
+`cls_newindexer` (inherited static members).
 
-What it needs: tests with a class that has an indexer in the middle of the chain, a table with a
-metatable, a base whose bindings load late, a collected object, a property that throws and a
-coroutine; Lua 5.3 and 5.4; LuaJIT keeps today's way, or gets one of its own.
+## What was built
 
-Not measured [U]: a phone, ARM64, Mono, Lua 5.3 and 5.4, LuaJIT, Unity's real classes, whose
-getters also call the engine. The prototypes ran only these programs, no test suite.
+1 and 2, in `push_inherited` and `xlua_tocsobj_fast` of `xlua.c`, for reading and writing, of objects and of
+classes, on Lua 5.3 to 5.5. ns before and after, by the same method [C]:
+
+| Line | Before | After |
+|---|---:|---:|
+| `o:Nop()` | 62 | 59 |
+| `x = o.Hp` | 88 | 79 |
+| `s:Nop3()`, three classes up | 219 | 111 |
+| `x = s.enabled`, two up | 226 | 110 |
+| `s.enabled = true` | 213 | 98 |
+| `x = s.transform` | 375 | 164 |
+| `x = s.transform.position` | 588 | 364 |
+| `s.transform.position = v` | 501 | 276 |
+| `S.SNop3()`, a static method three up | 228 | 95 |
+| `x = S.count`, a static property three up | 285 | 98 |
+| `S.count = i` | 219 | 73 |
+| `x = v.x`; `x = v + w` | 36; 115 | 37; 110 |
+
+- **Which classes it passes:** those whose indexer is xLua's own, with plain tables that do not have the
+  name, no C# indexer (`this[...]`), and a base that has been found before. At any other class it calls the
+  indexer, as before. That covers a base class whose bindings load late, an indexer in the middle and an
+  `__index` that a script put there.
+- **Nothing is kept** between two lookups, so what a script, `xlua.hotfix` or `xlua.private_accessible`
+  changes counts at once.
+- **How it was compared:** `check_inherited_members` in `native_regression.py` builds 1,500 random trees of
+  up to 8 classes and does 90,000 lookups, with members added and removed, classes registered late,
+  collections, coroutines, errors and a collected object between them. The result, the error and which
+  functions ran with what have to be those of the old lookup, written in Lua. A library from before the
+  change passes the same test, so that text of the old lookup is right [C].
+- **LuaJIT** keeps the way with a call for each class: the walk reads Lua's own tables, which LuaJIT has in
+  another form.
+- A traceback loses one line `[C]: in ?` for each class.
+
+Not measured [U]: a phone, ARM64, and Unity's real classes, whose getters also call the engine.

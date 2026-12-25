@@ -24,6 +24,8 @@ public sealed class PhoneBench : IDisposable
         { "static", "local f = CS.PhoneApi.Add return function(n) for i = 1, n do f(i, 1) end end" },
         { "instance", "local o = CS.PhoneApi() return function(n) for i = 1, n do o:Plus(1) end end" },
         { "property", "local o = CS.PhoneApi() return function(n) for i = 1, n do local x = o.Prop end end" },
+        { "inherited method", "local o = CS.PhoneScript() return function(n) for i = 1, n do o:Plus(1) end end" },
+        { "inherited property", "local o = CS.PhoneScript() return function(n) for i = 1, n do local x = o.Prop end end" },
         { "struct", "local f, v = CS.PhoneApi.Scale, CS.PhoneApi.Scale({x = 1, y = 2, z = 3}, 1) return function(n) for i = 1, n do f(v, 1) end end" },
         { "instance through reflection", "local o = CS.PhoneReflected() return function(n) for i = 1, n do o:Plus(1) end end" },
     };
