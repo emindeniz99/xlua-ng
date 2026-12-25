@@ -24,6 +24,8 @@ public sealed class PhoneBench : IDisposable
         { "static", "local f = CS.PhoneApi.Add return function(n) for i = 1, n do f(i, 1) end end" },
         { "instance", "local o = CS.PhoneApi() return function(n) for i = 1, n do o:Plus(1) end end" },
         { "property", "local o = CS.PhoneApi() return function(n) for i = 1, n do local x = o.Prop end end" },
+        { "inherited method", "local o = CS.PhoneScript() return function(n) for i = 1, n do o:Plus(1) end end" },
+        { "inherited property", "local o = CS.PhoneScript() return function(n) for i = 1, n do local x = o.Prop end end" },
         { "struct", "local f, v = CS.PhoneApi.Scale, CS.PhoneApi.Scale({x = 1, y = 2, z = 3}, 1) return function(n) for i = 1, n do f(v, 1) end end" },
         { "instance through reflection", "local o = CS.PhoneReflected() return function(n) for i = 1, n do o:Plus(1) end end" },
     };
@@ -130,6 +132,26 @@ public sealed class PhoneBench : IDisposable
             lines.Add(string.Format(CultureInfo.InvariantCulture, "{0} {1:F1} ns ({2:F1} to {3:F1})", names[c], median, sorted[0], sorted[sorted.Count - 1]));
         }
         return lines;
+    }
+
+    // A peak of 100,000 small tables and what stays after it, by Lua's count and, in the app
+    // with the pool (xlua.small_blocks, CMake XLUA_SMALL_BLOCKS), what the pool holds.
+    public string Memory()
+    {
+        return (string)env.DoString(@"
+            local function now()
+                local text = string.format('%.1f MB', collectgarbage('count') / 1024)
+                local held, live
+                if xlua.small_blocks then held, live = xlua.small_blocks() end
+                return held and string.format('%s, the pool holds %.1f MB for %.1f', text, held / 1048576, live / 1048576) or text
+            end
+            collectgarbage() collectgarbage()
+            local before, t = now(), {}
+            for i = 1, 100000 do t[i] = {x = i, name = 'n' .. i} end
+            local peak = now()
+            t = nil
+            collectgarbage() collectgarbage()
+            return 'at the start ' .. before .. '; at the peak ' .. peak .. '; after it ' .. now()", "memory")[0];
     }
 
     public void Dispose()

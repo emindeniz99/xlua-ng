@@ -74,6 +74,11 @@ namespace XLuaBench
     // Not configured: its wrapper comes from reflection or CodeEmit.
     public class BenchDerived : BenchTarget { }
 
+    // Three classes above the members, as a script's class is above UnityEngine.Component.
+    [LuaCallCSharp] public class BenchBehaviour : BenchTarget { }
+    [LuaCallCSharp] public class BenchMono : BenchBehaviour { }
+    [LuaCallCSharp] public class BenchScript : BenchMono { public int Own() { return 1; } }
+
     [CSharpCallLua] public delegate void RunN(int n);
     [CSharpCallLua] public delegate double NumFn();
     [CSharpCallLua] public delegate int IntBinOp(int a, int b);
@@ -158,6 +163,10 @@ namespace XLuaBench
             add("lua_cs", "overload_num_float", B, () => LuaLoop("local f = T.Num\nreturn function(n) for i = 1, n do f(i + 0.5) end end"));
             add("lua_cs", "overload_obj_class", B, () => LuaLoop("local f, o = T.Obj, T()\nreturn function(n) for i = 1, n do f(o) end end"));
             add("lua_cs", "overload_obj_derived", B, () => LuaLoop("local f, o = T.Obj, T.NewDerived()\nreturn function(n) for i = 1, n do f(o) end end"));
+            add("lua_cs", "inherited_call", B, () => LuaLoop("local o = CS.XLuaBench.BenchScript()\nreturn function(n) for i = 1, n do o:Add(i) end end"));
+            add("lua_cs", "inherited_property_get", B, () => LuaLoop("local o = CS.XLuaBench.BenchScript()\nreturn function(n) local s = 0 for i = 1, n do s = s + o.Prop end return s end"));
+            add("lua_cs", "inherited_property_set", B, () => LuaLoop("local o = CS.XLuaBench.BenchScript()\nreturn function(n) for i = 1, n do o.Prop = i end end"));
+            add("lua_cs", "inherited_static_call", B, () => LuaLoop("local C = CS.XLuaBench.BenchScript\nreturn function(n) for i = 1, n do C.StaticAdd(i, 1) end end"));
             add("lua_cs", "xlua_field_lookup", B, () => LuaLoop("return function(n) local f for i = 1, n do f = xlua.cast end return f end"));
 
             // C# -> Lua

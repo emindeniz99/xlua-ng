@@ -113,6 +113,8 @@ public class PhoneTest : MonoBehaviour
         if (benchError == null)
         {
             foreach (var line in bench.Results()) Show("BENCH " + Engine() + ": " + line, White);
+            try { Show("MEMORY " + Engine() + ", " + bench.Memory(), White); }
+            catch (Exception e) { benchError = "memory: " + e.Message; }
         }
         // Also after an error: what follows is measured without this LuaEnv.
         try { if (bench != null) bench.Dispose(); }

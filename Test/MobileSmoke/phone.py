@@ -10,7 +10,8 @@ doctor    looks for everything that the other commands need, the phones included
           leaves its server running.
 ios       builds xLua's native libraries (or takes them from --run ID, a run of
 android   native-build.yml, or --artifacts DIR) and a Unity project in --work, then
-          three apps with IL2CPP in release mode (APPS below). It installs each on
+          three apps with IL2CPP in release mode (APPS below; --app pool is a
+          fourth, only when named). It installs each on
           the connected phone, starts it and waits for its result. All results are
           in one text file, which the last line names; it is written again after
           each step, so it is there whatever ends the command. The same command
@@ -46,7 +47,9 @@ LIBRARY = {"ios": "Plugins/iOS/libxlua.a", "android": "Plugins/Android/libs/arm6
 App = collections.namedtuple("App", "name engine incremental stripping title")
 APPS = [App("on", "lua55", True, "High", "Lua 5.5, incremental collector on, High stripping (Unity's defaults)"),
         App("off", "lua55", False, "Medium", "Lua 5.5, incremental collector off, Medium stripping"),
-        App("luajit", "luajit", True, "High", "LuaJIT, incremental collector on, High stripping")]
+        App("luajit", "luajit", True, "High", "LuaJIT, incremental collector on, High stripping"),
+        # Only when named: "on" with a pool for Lua's small blocks in the place of the phone's malloc.
+        App("pool", "lua55-pool", True, "High", "Lua 5.5 with XLUA_SMALL_BLOCKS, incremental collector on, High stripping")]
 MODULES = {"ios": ("iOSSupport", "iOS Build Support"), "android": ("AndroidPlayer", "Android Build Support, with its SDK, NDK and OpenJDK")}
 
 
@@ -282,6 +285,10 @@ def wants_luajit(a):
     return any(app.engine == "luajit" for app in a.apps)
 
 
+def wants_pool(a):
+    return any(app.engine == "lua55-pool" for app in a.apps)
+
+
 def libraries(a, c, platform, engines):
     """{engine: library file}, built here or taken from an artifact. LuaJIT may be missing: its app is then left out."""
     if a.run or a.artifacts:
@@ -314,6 +321,13 @@ def libraries(a, c, platform, engines):
                              "sudo xcode-select -s /Applications/Xcode.app"),
                             (r"CMake [\d.]+ or higher is required", "cmake is too old: brew upgrade cmake")], "The native build for " + platform)
     found = {"lua55": a.work / "native/plugin_lua55" / LIBRARY[platform]}
+    if wants_pool(a):
+        say("Building the same with a pool for small blocks")
+        log = a.work / "logs" / ("native-%s-pool.log" % platform)
+        if c.run([REPO / "build" / ("make_%s_lua55.sh" % platform)], log, 1800,
+                 dict(env, XLUA_BUILD_ROOT=str(a.work / "native-pool"), XLUA_LUASCRIPT="ON", XLUA_SMALL_BLOCKS="ON")):
+            raise explain(log, [], "The native build with XLUA_SMALL_BLOCKS for " + platform)
+        found["lua55-pool"] = a.work / "native-pool/plugin_lua55" / LIBRARY[platform]
     if wants_luajit(a):
         say("Building the same with LuaJIT")
         log = a.work / "logs" / ("native-%s-luajit.log" % platform)
@@ -391,7 +405,8 @@ def prepared(a, platform):
     file = a.work / platform / "phone.json"
     state = json.loads(file.read_text()) if file.is_file() else {}
     return state if state.get("source") == source() and state.get("libraries") == libraries_from(a) \
-        and (state.get("luajit_tried") or not wants_luajit(a)) else None
+        and (state.get("luajit_tried") or not wants_luajit(a)) \
+        and ("lua55-pool" in state["luascript"] or not wants_pool(a) or a.run or a.artifacts) else None
 
 
 # ---------------------------------------------------------------- iPhone
@@ -748,6 +763,8 @@ class Report:
         lines += ["Phone: " + (", ".join(device[:3]) if device else "no app has run"), ""]
         for app in APPS:
             r = self.results.get(app.name, {})
+            if app.name == "pool" and app not in self.a.apps and not r.get("text"):
+                continue
             last = next((l for l in r.get("text", "").splitlines() if l.startswith("XLUA_PHONE_RESULT ")), None)
             lines += [app.title + ":", "  %s" % (last[18:] if last else "no result"),
                       "  %d seconds on the phone. %s" % (r["seconds"], r["pages"]) if last else ""]
@@ -761,7 +778,7 @@ class Report:
 
 
 def speed(texts):
-    """The BENCH and FRAMES lines of the apps side by side; the ratio is to the first app."""
+    """The BENCH, FRAMES and MEMORY lines of the apps side by side; the ratio is to the first app."""
     if not texts:
         return ["(no app has run)"]
     times, names = [], []
@@ -779,7 +796,7 @@ def speed(texts):
         have = [found[n] for n in games if found.get(n)]
         if games and len(have) == len(games):
             found[mean] = math.exp(sum(math.log(v) for v in have) / len(have))
-    heads = {"on": "collector on", "off": "collector off", "luajit": "LuaJIT"}
+    heads = {"on": "collector on", "off": "collector off", "luajit": "LuaJIT", "pool": "pool"}
     head = "%-30s %14s" % ("nanoseconds", heads[texts[0][0].name]) + "".join(" %14s %6s" % (heads[app.name], "ratio") for app, _ in texts[1:])
     rows = [head]
     for name in ([mean] if games else []) + names:
@@ -790,7 +807,7 @@ def speed(texts):
             row += " %14s %6s" % ("%.1f" % value if value else "-", "%.2f" % (value / first) if value and first else "-")
         rows.append(row)
     for app, text in texts:
-        rows += ["%s: %s" % (heads[app.name], l) for l in text.splitlines() if l.startswith("FRAMES ")]
+        rows += ["%s: %s" % (heads[app.name], l) for l in text.splitlines() if l.startswith(("FRAMES ", "MEMORY "))]
     return rows
 
 
@@ -843,7 +860,7 @@ def run_apps(a, c, platform, report):
         state = prepared(a, platform)
     else:
         prepare(a, c, [platform])
-        state["luascript"]["luajit"] = False
+        state["luascript"].update({"luajit": False, "lua55-pool": True})
     if a.unity is None and state.get("editor"):
         a.unity = editor_home(Path(state["editor"]))
     version, exe, engines = unity(a, [platform])
@@ -1041,7 +1058,7 @@ def main():
     p.add_argument("--team", help="ios: the signing team's id (default: the one in the keychain)")
     p.add_argument("--app-id", help="the start of the app identifiers; the app's name is added")
     p.add_argument("--device", help="the phone's id, when several are connected")
-    p.add_argument("--app", choices=[app.name for app in APPS], action="append", help="one app only: the collector on or off, or LuaJIT (default: all)")
+    p.add_argument("--app", choices=[app.name for app in APPS], action="append", help="one app only: the collector on or off, LuaJIT, or the pool for small blocks (default: all but the pool)")
     p.add_argument("--again", action="store_true", help="ios and android: forget the results so far")
     p.add_argument("--wait", type=float, default=15, help="minutes to wait for one app's result")
     p.add_argument("--stall", type=float, default=45, help=argparse.SUPPRESS)
@@ -1052,7 +1069,7 @@ def main():
     if a.command == "doctor" and a.dry_run:
         p.error("doctor builds, installs and changes nothing; it has no --dry-run")
     a.work = a.work.resolve()
-    a.apps = [app for app in APPS if not a.app or app.name in a.app]
+    a.apps = [app for app in APPS if (app.name in a.app if a.app else app.name != "pool")]
     a.private = []   # what the report leaves out: added where it is read, since the next line may already fail and name it
     c = Commands(a.dry_run)
     try:

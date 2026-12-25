@@ -31,6 +31,7 @@ public static class Game
         {
             while (bench.Step()) { }
             foreach (var line in bench.Results()) Console.WriteLine("BENCH " + line);
+            Console.WriteLine("MEMORY " + bench.Memory());
         }
         foreach (string script in new[] { "normal", "careful" })
         {

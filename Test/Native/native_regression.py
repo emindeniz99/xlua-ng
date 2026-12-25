@@ -523,24 +523,34 @@ def check_value_helpers(state):
     C.c_int.from_address(push_userdata(state, 4)).value = 12
     lib.xlua_rawgeti(state, REGISTRY, obj_meta)
     lib.lua_setmetatable(state, -2)
+    # The fast reader takes an argument, a positive index, without Lua's API.
+    def fast():
+        value = lib.xlua_tocsobj_fast(state, lib.lua_gettop(state))
+        assert value == lib.xlua_tocsobj_fast(state, -1)
+        return value
+
+    assert lib.xlua_tocsobj_fast(state, 1000) == -1  # no such argument
+    C.c_int.from_address(push_userdata(state, 4, 1)).value = 14  # a user value moves the block (Lua 5.4+)
+    assert fast() == 14
+    lib.lua_settop(state, -2)
     assert lib.xlua_tocsobj_safe(state, -1) == 12
-    assert lib.xlua_tocsobj_fast(state, -1) == 12
+    assert fast() == 12
     # Without a metatable, or with one that lacks the tag, it is not a C# object.
     C.c_int.from_address(push_userdata(state, 4)).value = 13
     assert lib.xlua_tocsobj_safe(state, -1) == -1
-    assert lib.xlua_tocsobj_fast(state, -1) == 13
+    assert fast() == 13
     lib.lua_createtable(state, 0, 0)
     lib.lua_setmetatable(state, -2)
     assert lib.xlua_tocsobj_safe(state, -1) == -1
     lib.xlua_pushinteger(state, 12)
     assert lib.xlua_tocsobj_safe(state, -1) == -1
-    assert lib.xlua_tocsobj_fast(state, -1) == -1
+    assert fast() == -1
     # A light userdata is an address, not a block: obj.Method(ptr) with a C# IntPtr
     # made the fast reader read the int at ptr. Neither reader takes one, also not
     # with the bridge tag in the metatable that all light userdata share.
     index_box = C.c_int(12)
     lib.lua_pushlightuserdata(state, C.addressof(index_box))
-    assert lib.xlua_tocsobj_fast(state, -1) == -1
+    assert fast() == -1
     assert lib.xlua_tocsobj_safe(state, -1) == -1
     lib.xlua_rawgeti(state, REGISTRY, obj_meta)
     lib.lua_setmetatable(state, -2)
@@ -550,7 +560,7 @@ def check_value_helpers(state):
     # A userdata too small for the index (LuaJIT's newproxy() has 0 bytes).
     for size in (0, 3):
         push_userdata(state, size)
-        assert lib.xlua_tocsobj_fast(state, -1) == -1, size
+        assert fast() == -1, size
     lib.lua_settop(state, 0)
     # xlua_gettypeid: [1] of the metatable of a userdata, else -1.
     lib.xlua_pushstruct(state, 8, tagged_meta(state, 77))
@@ -1085,7 +1095,9 @@ def check_struct_fields(state):
     run(state, "assert(type(getters.x) == 'userdata' and type(getters.y) == 'userdata' and type(setters.x) == 'userdata' and type(setters.y) == 'function')")
 
     for name, generator, code, n in [(b"read", lib.gen_obj_indexer, "return {}, getters, nil, nil, {}, nil", 6),
-                                     (b"write", lib.gen_obj_newindexer, "return setters, nil, nil, {}, nil", 5)]:
+                                     (b"write", lib.gen_obj_newindexer, "return setters, nil, nil, {}, nil", 5),
+                                     (b"read_base", lib.gen_obj_indexer, "return nil, nil, nil, nil, {}, nil", 6),
+                                     (b"write_base", lib.gen_obj_newindexer, "return nil, nil, nil, {}, nil", 5)]:
         push_results(state, code, n)
         generator(state)
         lib.lua_setglobal(state, name)
@@ -1112,6 +1124,12 @@ for _, call in ipairs({{read, short, "y"}, {read, other, "x"}, {read, {}, "x"}, 
     assert(ok == (call[2] == 1) and (ok or message:find("number expected")), message)
 end
 assert(read(real, "x") == 4 and read(real, "y") == -2.5)
+-- The same descriptors in the base class of another indexer (upvalue 7 and 6).
+debug.setupvalue(read_base, 7, read) debug.setupvalue(write_base, 6, write)
+write_base(real, "x", 6)
+assert(read_base(real, "x") == 6 and read_base(real, "y") == -2.5)
+assert(not pcall(read_base, other, "x") and not pcall(write_base, other, "x", 5))
+read_base, write_base = nil
 real, short, other, plain, read, write, getters, setters = nil
 """)
     lib.lua_settop(state, 0)
@@ -1817,6 +1835,254 @@ oi, oi_keys, long, oi_empty, oi_none, on, on_empty, on_none, ci, ci_empty, cn, c
 """)
 
 
+INHERITED_MEMBERS = r"""
+local make, collected, trees = ...
+local random, unpack = math.random, table.unpack or unpack
+math.randomseed(11)
+local log
+local function note(...)
+    local t = {...}
+    for i = 1, select("#", ...) do t[i] = tostring(t[i]) end
+    log[#log + 1] = table.concat(t, " ")
+end
+
+-- What the four closures of xlua.c did when each class called the indexer of its base: the
+-- lookups in their order, written in Lua. Checked against a library from before 2026-12-25.
+local function find(up)
+    if up.base == nil then return end
+    local t = up.base
+    while t ~= nil do
+        local f = up.funcs[t]
+        if f ~= nil then up.next = f break end
+        t = t.BaseType
+    end
+    up.base = nil
+end
+local function check(obj)
+    if obj == collected then error("attempt to use a C# object after Lua collected it (a __gc handler kept its userdata)", 0) end
+end
+local function text(key) return (type(key) == "string" or type(key) == "number") and tostring(key) or "(null)" end
+local old = {}
+function old.index(up) return function(obj, key)
+    local v
+    if up.values ~= nil then v = up.values[key] end
+    if v ~= nil then check(obj) return v end
+    if up.getters ~= nil then v = up.getters[key] end
+    if v ~= nil then check(obj) return (v(obj)) end
+    check(obj)
+    if up.array ~= nil and type(key) == "number" then return (up.array(obj, key)) end
+    if up.cs ~= nil then
+        local ok, value = up.cs(obj, key)
+        if ok then return value end
+    end
+    find(up)
+    if up.next ~= nil then return (up.next(obj, key)) end
+end end
+function old.newindex(up) return function(obj, key, value)
+    local v
+    if up.setters ~= nil then v = up.setters[key] end
+    check(obj)
+    if v ~= nil then v(obj, value) return end
+    if up.newcs ~= nil and up.newcs(obj, key, value) then return end
+    if up.newarray ~= nil and type(key) == "number" then up.newarray(obj, key, value) return end
+    find(up)
+    if up.next == nil then error("cannot set " .. text(key) .. ", no such field", 0) end
+    up.next(obj, key, value)
+end end
+function old.class_index(up) return function(cls, key)
+    local v
+    if up.statics ~= nil then v = up.statics[key] end
+    if v ~= nil then return (v()) end
+    if up.fields ~= nil and key ~= nil then v = rawget(up.fields, key) end
+    if v ~= nil then return v end
+    find(up)
+    if up.next ~= nil then return (up.next(cls, key)) end
+    return nil
+end end
+function old.class_newindex(up) return function(cls, key, value)
+    local v
+    if up.setstatics ~= nil then v = up.setstatics[key] end
+    if v ~= nil then v(value) return end
+    find(up)
+    if up.next == nil then error("no static field " .. text(key), 0) end
+    up.next(cls, key, value)
+end end
+local kinds = {"index", "newindex", "class_index", "class_newindex"}
+-- The upvalues that C# pushes for them.
+local function new(kind, c, funcs, base)
+    if kind == 1 then return make(0, c.values, c.getters, c.cs, base, funcs, c.array) end
+    if kind == 2 then return make(1, c.setters, c.newcs, base, funcs, c.newarray, nil) end
+    if kind == 3 then return make(2, c.statics, c.fields, base, funcs, nil, nil) end
+    return make(3, c.setstatics, base, funcs, nil, nil, nil)
+end
+
+local long = ("name"):rep(20)
+local keys = {"a", "b", "c", "d", "e", "f", "absent", long, 2, 2.5, true, 7}
+local function key() return keys[random(#keys)] end
+local function accessor(label)
+    local r = random(30)
+    if r == 1 then return "no function" end
+    if r == 2 then return setmetatable({}, {__call = function(_, ...) note(label, "callable", ...) return label end}) end
+    if r == 3 then return function() note(label, "raises") error("raised by " .. label) end end
+    if r == 4 then return function() note(label, "raises a table") error({label}) end end
+    if r == 5 then return function(...) note(label, ...) end end
+    if r == 6 then return function(...) note(label, ...) collectgarbage() return {label}, 2 end end
+    return function(...) note(label, ...) return label end
+end
+local tables = {"values", "getters", "setters", "statics", "fields", "setstatics"}
+local function value(name, label)
+    if name == "values" or name == "fields" then return random(8) > 1 and label or random(2) == 1 end
+    return accessor(label)
+end
+local function members(name, label)
+    local r = random(20)
+    if r == 1 then return nil end
+    local t = {}
+    for i = 1, random(0, 3) do t[key()] = value(name, label .. i) end
+    if r == 2 or name == "fields" then
+        local late = value(name, label .. "meta")
+        setmetatable(t, {__index = function(_, k) note(label, "__index", k) if k == "e" then return late end end})
+    end
+    return t
+end
+local function plain(message)
+    message = message:gsub("^[^:]+:%d+: ", ""):gsub(" %(%l+ '.-'%)$", "")
+    return (message:gsub("^(attempt to %l+) %l+ '.-' %((.*)%)$", "%1 %2"))  -- LuaJIT
+end
+local function same(a, b)
+    if type(a) == "table" and type(b) == "table" and a ~= b then a, b = a[1], b[1] end  -- a table of its own for each
+    if type(a) == "string" and type(b) == "string" then
+        -- Lua names the variable in its errors, and the line where Lua code calls.
+        a, b = plain(a), plain(b)
+    end
+    return a == b
+end
+local lookups, deepest = 0, 0
+for tree = 1, trees do
+    local depth, types, classes = random(8), {}, {}
+    local funcs = {}
+    for kind = 1, 4 do funcs[kind] = {now = {}, old = {}} end
+    local function register(i)
+        local c = classes[i]
+        c.registered = true
+        for kind = 1, 4 do
+            local f = funcs[kind]
+            if random(15) == 1 then  -- the class's function is a script's own
+                local label = "own" .. i .. kinds[kind]
+                f.now[types[i]] = function(...) note(label, ...) return label end
+                f.old[types[i]] = f.now[types[i]]
+            elseif random(15) == 1 then  -- a C function with upvalues of its own meaning, the lookup of another kind
+                local label = "other" .. i
+                if kind == 3 then
+                    f.now[types[i]] = make(0, {a = label}, {b = function(...) note(label, ...) return label end}, nil, nil, {}, nil)
+                else
+                    f.now[types[i]] = make(2, {a = function(...) note(label, ...) return label end}, {b = label}, nil, {}, nil, nil)
+                end
+                f.old[types[i]] = f.now[types[i]]
+            else
+                local up = {base = types[i - 1], funcs = f.old}
+                for k, v in pairs(c) do up[k] = v end
+                f.now[types[i]], f.old[types[i]] = new(kind, c, f.now, types[i - 1]), old[kinds[kind]](up)
+            end
+        end
+    end
+    for i = 1, depth do
+        types[i] = {BaseType = types[i - 1]}
+        local c = {}
+        for _, name in ipairs(tables) do c[name] = members(name, name .. i .. "_") end
+        if random(12) == 1 then c.cs = function(o, k) note("cs" .. i, o, k) return k == "d" or k == 2, "cs" .. i end end
+        if random(12) == 1 then c.newcs = function(o, k, v) note("newcs" .. i, o, k, v) return k == "d" or k == 2 end end
+        if random(12) == 1 then c.array = function(o, k) note("array" .. i, o, k) return k * 10 end end
+        if random(12) == 1 then c.newarray = function(o, k, v) note("newarray" .. i, o, k, v) end end
+        classes[i] = c
+        if i == depth or random(6) > 1 then register(i) end  -- the others are registered later, or never
+    end
+    for lookup = 1, 60 do
+        local i, kind, k, v = random(depth), random(4), key(), random(100)
+        if not classes[i].registered then i = depth end
+        local obj = kind < 3 and random(25) == 1 and collected or "object"
+        local results = {}
+        for n, world in ipairs({"now", "old"}) do
+            log = {}
+            local f = funcs[kind][world][types[i]]
+            local function call()
+                if kind % 2 == 1 then return pcall(f, obj, k) end
+                return pcall(f, obj, k, v)
+            end
+            if lookup % 7 == 0 then call = coroutine.wrap(call) end
+            local r = {call()}
+            r.n, r.log = #r, table.concat(log, "; ")
+            results[n] = r
+        end
+        local a, b = results[1], results[2]
+        if not (a[1] == b[1] and a.n == b.n and same(a[2], b[2]) and a.log == b.log) then
+            error(("tree %d, class %d of %d, %s of %s: %s, %s (%s) in place of %s, %s (%s)"):format(tree, i, depth, kinds[kind], tostring(k),
+                tostring(a[1]), tostring(a[2]), a.log, tostring(b[1]), tostring(b[2]), b.log))
+        end
+        lookups = lookups + 1
+        -- A hotfix, a script or a type that loads late changes a class between two lookups.
+        local change, c = random(12), classes[random(depth)]
+        if change == 1 then
+            local name = tables[random(#tables)]
+            if c[name] then c[name][key()] = value(name, "new" .. lookup) end
+        elseif change == 2 then
+            local name = tables[random(#tables)]
+            if c[name] then c[name][key()] = nil end
+        elseif change == 3 then
+            for j = 1, depth do if not classes[j].registered then register(j) break end end
+        elseif change == 4 then
+            collectgarbage(random(5) == 1 and "collect" or "step")
+        end
+    end
+end
+return lookups
+"""
+
+
+def check_inherited_members(state):
+    """push_inherited of xlua.c: random trees of up to 8 classes, each lookup compared with what the chain
+    of calls did before: the result, the error, and which functions ran in which order with what."""
+    generators = [lib.gen_obj_indexer, lib.gen_obj_newindexer, lib.gen_cls_indexer, lib.gen_cls_newindexer]
+    for generator in generators:
+        generator.argtypes = [P]
+
+    @C.CFUNCTYPE(C.c_int, P)
+    def make(L):
+        kind = int(lib.lua_tonumberx(L, 1, None)) if hasattr(lib, "lua_tonumberx") else int(lib.lua_tonumber(L, 1))
+        lib.lua_settop(L, 1 + [6, 5, 4, 3][kind])
+        generators[kind](L)
+        return 1
+
+    lib.lua_pushcclosure.argtypes = [P, P, C.c_int]
+    if hasattr(lib, "lua_tonumberx"):
+        lib.lua_tonumberx.argtypes, lib.lua_tonumberx.restype = [P, C.c_int, P], C.c_double
+    else:
+        lib.lua_tonumber.argtypes, lib.lua_tonumber.restype = [P, C.c_int], C.c_double
+    code = INHERITED_MEMBERS.encode()
+    assert lib.luaL_loadstring(state, code) == 0, lib.lua_tolstring(state, -1, None)
+    lib.lua_pushcclosure(state, C.cast(make, P), 0)
+    C.cast(push_userdata(state, 4), C.POINTER(C.c_int))[0] = -2  # XLUA_COLLECTED
+    lib.lua_pushinteger.argtypes = [P, C.c_ssize_t]
+    lib.lua_pushinteger(state, 1500)
+    assert lib.lua_pcall(state, 3, 1, 0) == 0, lib.lua_tolstring(state, -1, None).decode()
+    # debug.setupvalue can make the chain a cycle: an error, as before, and not a loop that no hook stops.
+    names = [(b"oi", 0, 7, "'x'"), (b"on", 1, 6, "'x', 1"), (b"ci", 2, 5, "'x'"), (b"cn", 3, 4, "'x', 1")]
+    lookups = lib.lua_tolstring(state, -1, None).decode()
+    lib.lua_settop(state, 0)
+    for name, kind, last, arguments in names:
+        lib.lua_pushcclosure(state, C.cast(make, P), 0)
+        lib.lua_setglobal(state, b"make")
+        run(state, """
+local a, b = make(%d), make(%d)
+debug.setupvalue(a, %d, b) debug.setupvalue(b, %d, a)
+local ok, err = pcall(a, {}, %s)
+assert(not ok and tostring(err):find("overflow", 1, true), tostring(err))
+make = nil
+""" % (kind, kind, last, last, arguments))
+    print("inherited members: %s lookups as before" % lookups)
+    lib.lua_settop(state, 0)
+
+
 def check_indexer_base_walk(state):
     # The BaseType walk of the four indexer closures stops with an error after
     # 1000 types (XLUA_MAX_BASE_TYPES in xlua.c). Real System.Type chains end
@@ -2306,6 +2572,11 @@ fakelist = setmetatable({}, {__index = function(t, k) calls = calls + 1 return k
     for table, number, done in [("list", 1, 1), ("list", 100, 1), ("list", -3, 1), ("list", 6, 0), ("list", 8, 0), ("list", 101, 0), ("sublist", 1, 0), ("sublist", 2, 1),
                                 ("fakelist", 1, 0)]:
         assert lib.xlua_ref_setfield(state, refs[table], None, number, 0, 1, 77) == done, (table, number)
+    # An integer wider than 32 bits: a 32-bit LuaJIT kept its low half.
+    for number in (2**40 + 1, -2**53, 2**31, 77):
+        assert lib.xlua_ref_setfield(state, refs["list"], None, 100, 0, 1, number) == 1
+        assert lib.xlua_ref_getfield(state, refs["list"], None, 100, 0, 1, C.byref(value), C.byref(valid)) == 3
+        assert (value.value, valid.value) == (number, 1), (value.value, number)
     assert calls() == before and lib.lua_gettop(state) == 1
     run(state, """assert(list[1] == 77 and list[100] == 77 and list[-3] == 77 and list[2] == 20.5 and list["1"] == "text" and list[6] == nil and list[8] == nil
         and list[101] == nil and rawget(sublist, 1) == nil and sublist[2] == 77 and next(fakelist) == nil)
@@ -5276,9 +5547,25 @@ def check_core_state(state):
         assert (options[name] == "on") == (lib.lua_type(state, -1) == 6), (name, info)
         lib.lua_settop(state, 0)
     lib.xlua_core_close.argtypes = [P]
+    lib.luaL_openlibs.argtypes = [P]
+    # CMake XLUA_SMALL_BLOCKS: the pool's numbers in Lua (Test/Native/small_blocks_check.py tests the pool).
+    lib.luaopen_xlua.argtypes = [P]
+    lib.luaopen_xlua(state)
+    lib.lua_settop(state, 0)
+    if "small_blocks" in options:
+        push_results(state, """local held, live = xlua.small_blocks() local t = {} for i = 1, 10000 do t[i] = {i, i} end
+            local held2, live2 = xlua.small_blocks() assert(live > 0 and live <= held and live2 >= live + 640000 and held2 >= live2) return true""", 1)
+        # A state with limits, as LuaScript's: malloc through the allocator that counts.
+        limited, _ = core_newstate(limit=1 << 26)
+        lib.luaL_openlibs(limited)
+        lib.luaopen_xlua(limited)
+        push_results(limited, "assert(select('#', xlua.small_blocks()) == 0) return true", 1)
+        lib.xlua_core_close(limited)
+    else:
+        push_results(state, "assert(xlua.small_blocks == nil) return true", 1)
+    lib.lua_settop(state, 0)
     lib.xlua_core_set_memory_limit.argtypes = [P, C.c_int64]
     lib.xlua_core_set_memory_limit.restype = C.c_int
-    lib.luaL_openlibs.argtypes = [P]
     # A state that luaL_newstate created has no core state.
     found, stats = core_stats(state)
     assert found == 0 and stats.memory_used == 0
@@ -6118,7 +6405,7 @@ try:
     if not uint64_built():
         run(state, UINT64_STAND_IN)
     CHECKS = ["uint64_table", "std_libraries", "library_parts", "parse", "struct_offsets", "struct_alignment", "global_state_key", "exported_helpers", "value_helpers",
-                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_absent_nil", "ref_path_weak", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
+                                    "struct_accessors", "struct_clone", "struct_finalizer", "c_function_result", "struct_bounds", "struct_fields", "struct_maths", "indexers", "inherited_members", "indexer_base_walk", "path_access", "ref_table_access", "ref_table_values", "ref_fields", "ref_absent_nil", "ref_path_weak", "call_values", "protected_helpers", "error_handler", "weak_table_metatable", "traceback_levels", "shift_overflow", "gc_errors", "call_chain", "numeric_for_nan", "minus_zero_constant", "getlocal_overflow", "close_without_metamethod", "call_extraargs", "vararg_overflow", "type_error_name", "read_closed_file", "inspect_thread", "weak_resize", "hook_table_oom", "error_message_oom", "close_running_coroutine", "gc_while_closing", "generational_shrink", "undump_string_size", "hex_float_exponent", "csharp_functions", "csharp_resumes_coroutine", "csharp_wrapper_error", "open_selected_libs", "hook_tail_calls", "hook_end_in_coroutine", "nested_c_calls", "foreign_stack",
                                     "setfenv", "uint_conversion", "integer_conversion", "argerror", "native_modules", "luajit_int64", "luajit_int64_helpers", "luajit_int64_header", "luajit_upstream_fixes",
                                     "checked_accessors", "checked_cache", "registry_checks", "core_state", "core_host_oom",
                                     "memory_snapshot_tables", "memory_snapshot_userdata", "memory_snapshot_functions",
