@@ -898,7 +898,8 @@ static void raw_field(field_table *t, field_name *name, int number, TValue *valu
 #else
 	const TValue *o = name != NULL ? luaH_getshortstr(t, name) : luaH_getint(t, number);
 	value->value_ = o->value_;
-	value->tt_ = o->tt_;
+	/* Lua 5.4 has a kind of nil for an absent key, which no script may see: it is not equal to nil */
+	value->tt_ = ttisnil(o) ? LUA_TNIL : o->tt_;
 #endif
 }
 
@@ -914,7 +915,11 @@ static int plain_field(lua_State *L, field_table *t, field_name *name, int numbe
 			return 1;
 		}
 #if defined(USING_LUAJIT)
-		index = lj_meta_fast(L, tabref(t->metatable), MM_index);
+		{ /* lj_meta_fast, which adds two kinds of enum: an error in some builds */
+			GCtab *meta = tabref(t->metatable);
+			index = meta == NULL || (meta->nomm & (1u << MM_index)) != 0 ? NULL
+				: lj_meta_cache(meta, MM_index, strref(G(L)->gcroot[(int)GCROOT_MMNAME + (int)MM_index]));
+		}
 #else
 		index = fasttm(L, t->metatable, TM_INDEX);
 #endif
@@ -929,13 +934,33 @@ static int plain_field(lua_State *L, field_table *t, field_name *name, int numbe
 	return 0;
 }
 
+/* Puts t into the top slot of the stack. A path needs it: making its next name can start
+ * an emergency collection (an allocation that the system refused), which frees a table
+ * that only a weak table on the way holds. */
+static void hold_table(lua_State *L, field_table *t) {
+#if defined(USING_LUAJIT)
+	settabV(L, L->top - 1, t);
+#else
+	/* sethvalue, whose cast from Table * asks for more alignment on 32-bit ARM */
+#if LUA_VERSION_NUM >= 504
+	TValue *slot = s2v(running_top(L) - 1);
+	slot->tt_ = ctb(LUA_VTABLE);
+#else
+	TValue *slot = running_top(L) - 1;
+	slot->tt_ = ctb(LUA_TTABLE);
+#endif
+	slot->value_.gc = (GCObject *)(void *)t;
+	lua_assert(ttistable(slot));
+#endif
+}
+
 /* The name of the len characters at key, or NULL. It is on no stack: the caller uses it
  * before anything can collect garbage. */
 static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int path) {
 	char bytes[FIELD_KEY];
 	unsigned int all = 0;
 	int i, nul = 0;
-	if (len > FIELD_KEY) {
+	if (len < 0 || len > FIELD_KEY) {
 		return NULL;
 	}
 	for (i = 0; i < len; i++) {
@@ -948,9 +973,12 @@ static field_name *field_name_of(lua_State *L, const uint16_t *key, int len, int
 }
 
 /* Goes along the names of a path up to its last one, *key and *len. Returns 1 with the
- * table that has it, 0 when a value on the way is no table, or OTHER_WAY. */
+ * table that has it, also on the top of the stack, 0 when a value on the way is no table,
+ * or OTHER_WAY, both with nothing pushed. */
 XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t **key, int *len) {
 	int i = 0;
+	lua_pushnil(L);
+	hold_table(L, *t);
 	while (i < *len) {
 		TValue value;
 		field_name *name;
@@ -960,12 +988,15 @@ XLUA_NOINLINE static int walk_path(lua_State *L, field_table **t, const uint16_t
 		}
 		name = field_name_of(L, *key, i, 1);
 		if (name == NULL || !plain_field(L, *t, name, 0, &value)) {
+			lua_pop(L, 1);
 			return OTHER_WAY;
 		}
 		*t = field_table_of(&value);
 		if (*t == NULL) {
+			lua_pop(L, 1);
 			return 0;
 		}
+		hold_table(L, *t);
 		*key += i + 1;
 		*len -= i + 1;
 		i = 0;
@@ -999,7 +1030,11 @@ LUA_API int xlua_ref_getfield(lua_State *L, int ref, const uint16_t *key, int le
 #endif
 	} else {
 		field_name *name = key != NULL ? field_name_of(L, key, len, path) : NULL;
-		if ((key != NULL && name == NULL) || !plain_field(L, t, name, len, &found)) {
+		const int plain = (key == NULL || name != NULL) && plain_field(L, t, name, len, &found);
+		if (path) {
+			lua_pop(L, 1); /* walk_path's; nothing collects before found is used or pushed */
+		}
+		if (!plain) {
 			return OTHER_WAY;
 		}
 	}
@@ -1051,8 +1086,16 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 	TValue v, old;
 	memcpy(&number, &value, sizeof number);
 	memset(&v, 0, sizeof v);
-	if (t == NULL || (path && walk_path(L, &t, &key, &len) != 1)
-			|| (key != NULL && (name = field_name_of(L, key, len, path)) == NULL)) {
+	if (t == NULL || (path && walk_path(L, &t, &key, &len) != 1)) {
+		return 0;
+	}
+	if (key != NULL) {
+		name = field_name_of(L, key, len, path);
+	}
+	if (path) {
+		lua_pop(L, 1); /* walk_path's; nothing below collects */
+	}
+	if (key != NULL && name == NULL) {
 		return 0;
 	}
 	raw_field(t, name, len, &old);
@@ -1092,15 +1135,15 @@ LUA_API int xlua_ref_setfield(lua_State *L, int ref, const uint16_t *key, int le
 	}
 #endif
 #if LUA_VERSION_NUM >= 505
-	{ /* the key is there: luaH_psetshortstr would put a new one into a table without a metatable */
-		int done;
-		if (name != NULL) {
-			done = luaH_psetshortstr(t, name, &v);
-		} else {
-			luaH_fastseti(t, len, &v, done);
-		}
-		return done == HOK;
+	/* HOK from both, as the key has a value: they would put a new one into a table without a metatable. */
+	if (name != NULL) {
+		luaH_psetshortstr(t, name, &v);
+	} else {
+		TValue number_key;
+		setivalue(&number_key, len);
+		luaH_pset(t, &number_key, &v);
 	}
+	return 1;
 #else
 	{
 		TValue *slot = (TValue *)(uintptr_t)(name != NULL ? luaH_getshortstr(t, name) : luaH_getint(t, len));
@@ -1463,8 +1506,14 @@ static struct_field *top_struct_field(lua_State *L) {
 	return field != NULL && userdata_size(L, -1) >= sizeof(struct_field) && field->tag == STRUCT_FIELD_TAG ? field : NULL;
 }
 
-/* Pushes the C# function that the descriptor stands for. */
+/* Pushes the C# function that the descriptor stands for, or nil, which the caller
+ * then fails to call: debug.setupvalue can put any value in the place of the members,
+ * and one with an __index can give a descriptor without being a table. */
 static void struct_field_function(lua_State *L, struct_field *field, int members) {
+	if (!lua_istable(L, members)) {
+		lua_pushnil(L);
+		return;
+	}
 	lua_pushlightuserdata(L, field);
 	lua_rawget(L, members);
 }
@@ -2314,7 +2363,8 @@ static const char *maths_operand(lua_State *L, int idx, int size, int upvalue) {
 	}
 	udata = object_of(Udata, value);
 	if (udata->len < offsetof(CSharpStruct, data) + (size_t)size * sizeof(float)
-			|| (upvalue != 0 && udata->metatable != object_of(Table, &running_closure(L)->upvalue[upvalue - 1]))) {
+			/* an address only: debug.setupvalue can put any value there */
+			|| (upvalue != 0 && (const void *)udata->metatable != (const void *)running_closure(L)->upvalue[upvalue - 1].value_.gc)) {
 		return NULL;
 	}
 	css = (const CSharpStruct *)(const void *)getudatamem(udata);
@@ -2322,7 +2372,7 @@ static const char *maths_operand(lua_State *L, int idx, int size, int upvalue) {
 	return css->fake_id == -1 && css->len == (size_t)size * sizeof(float) ? css->data : NULL;
 }
 
-/* Pushes a struct with the metatable at idx. */
+/* Pushes a struct with the metatable at idx, a table or nil. */
 static void push_floats(lua_State *L, const float *values, int size, int idx) {
 	const unsigned int length = (unsigned int)size * (unsigned int)sizeof(float);
 	CSharpStruct *css = (CSharpStruct *)new_struct(L, length + sizeof(int) + sizeof(unsigned int));
@@ -2335,35 +2385,77 @@ static void push_floats(lua_State *L, const float *values, int size, int idx) {
 
 /* The same for the result of an operation. xlua.setmetatable may have given the type
  * another metatable since the operation's first use, whose one is at idx: the registry
- * has the present one under the type's id, at idx_id. Leaves it below the struct. */
+ * has the present one under the type's id, at idx_id. Leaves it below the struct.
+ * debug.setupvalue can put any value at both: lua_setmetatable would take it for a
+ * table, so the struct then has none. */
 static void push_result(lua_State *L, const float *values, int size, int idx, int idx_id) {
 	lua_rawgeti(L, LUA_REGISTRYINDEX, (int)lua_tointeger(L, idx_id));
-	push_floats(L, values, size, lua_istable(L, -1) ? lua_gettop(L) : idx);
+	if (!lua_istable(L, -1)) {
+		lua_pop(L, 1);
+		if (lua_istable(L, idx)) {
+			lua_pushvalue(L, idx);
+		} else {
+			lua_pushnil(L);
+		}
+	}
+	push_floats(L, values, size, lua_gettop(L));
 }
 
-/* Upvalue 1 is the C# function, 2 the operation. 3 and 4 belong to the first form
+/* Upvalue 1 is the C# function, 2 the operation: MATHS_CODE, whose parts cannot be
+ * larger than what the arrays here hold, whatever debug.setupvalue puts there. 3 and 4 belong to the first form
  * of the operation, 5 and 6 to the second: the metatables of the two operands
  * (without operands, the one of the result), nil before the samples were tried, or
  * false when C# calculates otherwise. 7 and 8 are the ids of the types of 4 and 6. */
 #define MATHS_UPVALUES 8
+#define MATHS_CODE(op, size) ((op) | ((size) - 1) << 4)
+#define maths_code_op(code) ((code) & 15)
+#define maths_code_size(code) ((((code) >> 4) & 3) + 1) /* 1 to 4 */
+_Static_assert(MATHS_OPS <= 16, "an operation has four bits in MATHS_CODE");
+
+/* The id of the type whose metatable is at idx, when the registry has this metatable
+ * under it; 0, where it never has a table, when it has none there; -1 when it has
+ * another table: xlua.setmetatable replaced the metatable of the type, or a script wrote
+ * another number into the metatable, and results would get that table as theirs. */
+static int maths_type_id(lua_State *L, int idx) {
+	int id = 0;
+	if (lua_istable(L, idx)) {
+		lua_rawgeti(L, idx, 1); /* a float from C# */
+		id = (int)lua_tointeger(L, -1);
+		lua_rawgeti(L, LUA_REGISTRYINDEX, id);
+		if (!lua_rawequal(L, -1, idx)) {
+			id = lua_istable(L, -1) ? -1 : 0;
+		}
+		lua_pop(L, 2);
+	}
+	return id;
+}
 
 /* Tries the samples with the metatables of the operands at a and b. */
 XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, int b) {
 	const int state = 3 + 2 * s->second, base = lua_gettop(L);
 	size_t k;
-	int i;
+	int i, id;
 	luaL_checkstack(L, 12, NULL);
 	/* base + 1 and base + 2: the metatables */
-	if (s->structs == 0 || !lua_getmetatable(L, a)) {
+	if (s->structs == 0) {
 		lua_pushnil(L);
+	} else {
+		lua_getmetatable(L, a); /* maths_structs saw that they have one */
 	}
-	if (s->structs < 2 || !lua_getmetatable(L, b)) {
+	if (s->structs < 2) {
 		lua_pushvalue(L, base + 1);
+	} else {
+		lua_getmetatable(L, b);
+	}
+	id = maths_type_id(L, base + 2);
+	if (id < 0) {
+		lua_settop(L, base); /* C# knows the present metatable; tried again with a new struct */
+		return;
 	}
 	for (k = 0; k < sizeof(maths_samples) / sizeof(maths_samples[0]); k++) {
 		const float *sample = maths_samples[k];
 		const double number = (double)sample[8] * 1.00000001; /* no float: C# rounds it */
-		float numbers[4], expected[4], given[4];
+		float numbers[4], expected[4] = { 0.0f }, given[4];
 		const char *data;
 		int same;
 		lua_pushvalue(L, lua_upvalueindex(1));
@@ -2408,6 +2500,11 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 					lua_replace(L, base + 1);
 					lua_pushvalue(L, base + 1);
 					lua_replace(L, base + 2);
+					id = maths_type_id(L, base + 2);
+					if (id < 0) {
+						lua_settop(L, base);
+						return;
+					}
 				}
 			}
 		}
@@ -2419,14 +2516,18 @@ XLUA_NOINLINE static void maths_try(lua_State *L, const maths_shape *s, int a, i
 		}
 		lua_pop(L, 1);
 	}
-	if (lua_istable(L, -1)) {
-		lua_rawgeti(L, -1, 1); /* a float from C# */
-		lua_pushinteger(L, lua_tointeger(L, -1));
-		lua_replace(L, lua_upvalueindex(7 + s->second));
-		lua_pop(L, 1);
-	}
+	lua_pushinteger(L, id);
+	lua_replace(L, lua_upvalueindex(7 + s->second));
 	lua_replace(L, lua_upvalueindex(state + 1));
 	lua_replace(L, lua_upvalueindex(state));
+}
+
+/* Whether the operands are structs that xLua pushed. The samples get their metatables, so
+ * an operand of another kind must not reach maths_try: `file + vector` gave the samples
+ * the metatable of io's files, and its __gc took their floats for a function to call. */
+static int maths_structs(lua_State *L, const maths_shape *s, int first) {
+	return (s->structs < 1 || (maths_operand(L, first, s->size, 0) != NULL && is_cs_data(L, first)))
+		&& (s->structs < 2 || (maths_operand(L, 2, s->size_b, 0) != NULL && is_cs_data(L, 2)));
 }
 
 static int maths_in_csharp(lua_State *L) {
@@ -2439,8 +2540,8 @@ static int maths_in_csharp(lua_State *L) {
 static int struct_maths(lua_State *L) {
 	const int code = (int)lua_tointeger(L, lua_upvalueindex(2));
 	const int top = lua_gettop(L);
-	maths_shape s = shape_of(code & 0xff, code >> 8, 0);
-	float a[4], b[4], out[4], number = 0.0f;
+	maths_shape s = shape_of(maths_code_op(code), maths_code_size(code), 0);
+	float a[4] = { 0.0f }, b[4] = { 0.0f }, out[4] = { 0.0f }, number = 0.0f;
 	const char *data;
 	int first = 1, state, i;
 	if (s.op == MATHS_MUL && lua_type(L, 1) == LUA_TNUMBER) {
@@ -2454,7 +2555,7 @@ static int struct_maths(lua_State *L) {
 	if (top != (s.op == MATHS_UNM ? 2 : s.op == MATHS_NEW ? 1 + s.numbers : s.structs + s.numbers)) {
 		return maths_in_csharp(L);
 	}
-	if (lua_isnil(L, lua_upvalueindex(state))) {
+	if (lua_isnil(L, lua_upvalueindex(state)) && maths_structs(L, &s, first)) {
 		maths_try(L, &s, first, 2);
 	}
 	if (!lua_istable(L, lua_upvalueindex(state))) {
@@ -2509,11 +2610,11 @@ LUA_API void xlua_struct_maths(lua_State *L, int idx, const char *list) {
 		lua_pushlstring(L, list, (size_t)(space - list));
 		lua_pushvalue(L, -1);
 		lua_rawget(L, table);
-		if (letter == NULL || !lua_iscfunction(L, -1)) {
+		if (letter == NULL || space[2] < '1' || space[2] > '4' || !lua_iscfunction(L, -1)) {
 			lua_pop(L, 2);
 			continue;
 		}
-		lua_pushinteger(L, (lua_Integer)((letter - maths_letters) | ((space[2] - '0') << 8)));
+		lua_pushinteger(L, (lua_Integer)MATHS_CODE(letter - maths_letters, space[2] - '0'));
 		for (i = 2; i < MATHS_UPVALUES; i++) {
 			lua_pushnil(L);
 		}
@@ -2542,41 +2643,19 @@ LUA_API void *xlua_newstruct(lua_State *L, int size, int meta_ref) {
 	return css->data;
 }
 
-LUA_API void *xlua_tostruct(lua_State *L, int idx, int meta_ref) {
-	CSharpStruct *css = (CSharpStruct *)lua_touserdata(L, idx);
-	if (NULL != css) {
-		if (lua_getmetatable (L, idx)) {
-			lua_rawgeti(L, -1, 1);
-			if (lua_type(L, -1) == LUA_TNUMBER && (int)lua_tointeger(L, -1) == meta_ref) {
-				lua_pop(L, 2);
-				return css->data; 
-			}
-			lua_pop(L, 2);
-		}
-	}
-	return NULL;
-}
-
 LUA_API int xlua_gettypeid(lua_State *L, int idx) {
 	int type_id = -1;
 #if !defined(USING_LUAJIT)
-	/* An argument, as C# asks for it: without seven calls of the API. */
+	/* An argument, as C# asks for it: without seven calls of the API. The others go below. */
 	const TValue *value = idx > 0 ? running_value(L, idx) : NULL;
-	if (value != NULL) {
-		Table *meta = ttisfulluserdata(value) ? object_of(Udata, value)->metatable : NULL;
+	if (value != NULL && ttisfulluserdata(value) && object_of(Udata, value)->metatable != NULL) {
 		TValue id;
-		if (meta != NULL) {
-			raw_field(meta, NULL, 1, &id);
-			if (ttisfloat(&id) && fltvalue(&id) >= 0 && fltvalue(&id) <= INT_MAX) { /* as C# stores it */
-				int found = (int)fltvalue(&id);
-				if ((lua_Number)found == fltvalue(&id)) {
-					return found;
-				}
-			} else if (ttisinteger(&id)) {
-				return (int)ivalue(&id);
+		raw_field(object_of(Udata, value)->metatable, NULL, 1, &id);
+		if (ttisfloat(&id) && fltvalue(&id) >= 0 && fltvalue(&id) <= INT_MAX) { /* as C# stores it */
+			const int found = (int)fltvalue(&id);
+			if ((lua_Number)found == fltvalue(&id)) {
+				return found;
 			}
-		} else if (ttisfulluserdata(value)) {
-			return -1;
 		}
 	}
 #endif
@@ -2602,6 +2681,13 @@ static CSharpStruct *struct_block(lua_State *L, int idx) {
 		return NULL;
 	}
 	return css;
+}
+
+/* The data of the struct at idx whose metatable has meta_ref at [1], for native plugins;
+ * NULL for any other value, also for a userdata with that metatable that is no struct. */
+LUA_API void *xlua_tostruct(lua_State *L, int idx, int meta_ref) {
+	CSharpStruct *css = xlua_gettypeid(L, idx) == meta_ref ? struct_block(L, idx) : NULL;
+	return css != NULL ? css->data : NULL;
 }
 
 /* The struct userdata at idx for the pack and unpack helpers below, or NULL

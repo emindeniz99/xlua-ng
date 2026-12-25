@@ -1,6 +1,6 @@
 # Native plugin compatibility
 
-The managed sources require native bridge version **117**. The repository
+The managed sources require one native bridge version, `LIB_VERSION_EXPECT` in `Assets/XLua/Src/LuaEnv.cs`. The repository
 does not ship prebuilt plugins: the upstream binaries were version 105 and
 failed the version check, so they were removed. Build the plugin from this
 directory, or download the `xlua-lua-<version>-<platform>` artifact from the

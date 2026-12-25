@@ -12,7 +12,7 @@ The repository ships no prebuilt plugin binaries; build them per runtime.
 
 ## Managed compatibility
 
-The native bridge version is 117. What each version added is in
+The native bridge version is `LIB_VERSION_EXPECT` in `Assets/XLua/Src/LuaEnv.cs`. What each version added is in
 [MIGRATING.md](../docs/MIGRATING.md#native-plugins). Native adaptation handles the
 following differences without changing signatures:
 
