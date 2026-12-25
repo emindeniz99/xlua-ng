@@ -100,13 +100,43 @@ are from before it.
    > Lua may get another result than in the Editor. Keep the type: [assembly: ReflectionUse(typeof(UnityEngine.Mathf))]
 
    The same list tells a stripped name from a misspelt one, which xLua cannot do today: nil could say so
-   too. A release build has neither the list nor the code. To find out first: the size of the list, and whether the
-   message comes too often to be read, since only the names that Lua uses count.
+   too. A release build has neither the list nor the code. What the two open questions gave is
+   [below](#before-the-message-is-built).
 
 3. **In the Editor**, without a player: xLua knows each type that Lua reached through reflection in Play Mode. A menu
    item could write `ReflectionUse` for them. It costs a player nothing beyond the members it keeps, but sees only what was played.
 
 Advice: 1 with the first two rows of the table, for every game; then 2, which also covers a game's own types.
+
+## Before the message is built
+
+**How large is the list?** Names that more than one public member of a type can answer (overloads, a member that hides one
+of its base, `op_Equality`), counted by reflection in the assemblies before stripping [C]:
+
+| | Types | Names | In the list |
+|---|---:|---:|---:|
+| `mscorlib` | 1,660 | 15,809 | 1,946 |
+| all `UnityEngine` modules | 2,765 | 30,438 | 2,281 |
+| the test suite's game assembly | 433 | 2,753 | 138 |
+| every `System*.dll` | 8,522 | 96,278 | 9,515 |
+
+At five bytes for each, a hash and a count, `mscorlib`, the engine and a game of 200 types like those of the suite are about 21 KB. With
+every `System*.dll` it is about 69 KB. That is for a development build only.
+
+**How often would it speak?** A temporary trace wrote each method that Lua called through reflection, with the number of its
+overloads, in players of Unity 6000.0.85f1 [C]:
+
+| | Methods called by reflection | With fewer overloads than before stripping |
+|---|---:|---:|
+| the five examples that need no engine, Minimal | 3 | 0 |
+| the phone checks, High | 9 | 0 |
+| the suite of 587 tests, Minimal, .NET and engine types only | 43 | at most 13 |
+
+The 13 count overloads that xLua may not offer to Lua in any build, such as those that take a `Span`; the list has to leave out what xLua leaves out,
+or it reports them. Properties, fields and operators were not traced.
+
+So neither answer speaks against it: the list is small, and ordinary scripts would see no line. The samples are thin, though: the
+examples and the phone checks hardly use types without bindings.
 
 Not covered [U]: Low, which was not run; Unity 2021.3 and 2022.3; events; generic methods; fields that C# fills from a
 Lua table.
