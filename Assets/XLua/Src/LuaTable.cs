@@ -62,13 +62,19 @@ namespace XLua
         internal abstract class ScalarRead<T>
         {
             internal readonly int conv;
+            // conv and Write for LuaTable.Set over a number or a boolean
+            // (xlua_ref_setfield), for the types that Lua takes as they are:
+            // int, float, double, bool; 0 for the others.
+            internal readonly int writeConv;
 
-            protected ScalarRead(int conv)
+            protected ScalarRead(int conv, bool writes)
             {
                 this.conv = conv;
+                writeConv = writes ? conv : 0;
             }
 
             internal abstract T Read(long value, int valid);
+            internal virtual long Write(T value) { throw new NotSupportedException(); }
         }
 
         static class ScalarReaders
@@ -90,43 +96,47 @@ namespace XLua
             // rule, double and float through lua_tonumber, bool lua_toboolean.
             sealed class Int32Read : ScalarRead<int>
             {
-                internal Int32Read() : base(1) { }
+                internal Int32Read() : base(1, true) { }
+                internal override long Write(int value) { return value; }
                 internal override int Read(long value, int valid) { return LuaAPI.int32Value(value, valid); }
             }
 
             sealed class Int64Read : ScalarRead<long>
             {
-                internal Int64Read() : base(1) { }
+                internal Int64Read() : base(1, false) { }
                 internal override long Read(long value, int valid) { return LuaAPI.int64Value(value, valid); }
             }
 
             sealed class UInt32Read : ScalarRead<uint>
             {
-                internal UInt32Read() : base(1) { }
+                internal UInt32Read() : base(1, false) { }
                 internal override uint Read(long value, int valid) { return LuaAPI.uint32Value(value, valid); }
             }
 
             sealed class UInt64Read : ScalarRead<ulong>
             {
-                internal UInt64Read() : base(1) { }
+                internal UInt64Read() : base(1, false) { }
                 internal override ulong Read(long value, int valid) { return LuaAPI.uint64Value(value, valid); }
             }
 
             sealed class DoubleRead : ScalarRead<double>
             {
-                internal DoubleRead() : base(2) { }
+                internal DoubleRead() : base(2, true) { }
+                internal override long Write(double value) { return BitConverter.DoubleToInt64Bits(value); }
                 internal override double Read(long value, int valid) { return BitConverter.Int64BitsToDouble(value); }
             }
 
             sealed class SingleRead : ScalarRead<float>
             {
-                internal SingleRead() : base(2) { }
+                internal SingleRead() : base(2, true) { }
+                internal override long Write(float value) { return BitConverter.DoubleToInt64Bits(value); }
                 internal override float Read(long value, int valid) { return (float)BitConverter.Int64BitsToDouble(value); }
             }
 
             sealed class BooleanRead : ScalarRead<bool>
             {
-                internal BooleanRead() : base(3) { }
+                internal BooleanRead() : base(3, true) { }
+                internal override long Write(bool value) { return value ? 1 : 0; }
                 internal override bool Read(long value, int valid) { return value != 0; }
             }
         }
@@ -186,6 +196,65 @@ namespace XLua
                 + "'. Check the name and that the Lua code that sets it has run; if it may be missing, use ContainsKey first or read it as object");
         }
 
+        // Get, or with path 1 GetInPath, when no metamethod can run
+        // (xlua_ref_getfield): one native call that reads the table itself.
+        // False with nothing done for the other cases. Generic in the value's
+        // type alone, which IL2CPP compiles for each number type, where a method
+        // with a string key type is shared code that looks its types up.
+        unsafe bool GetPlain<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(string key, int path, out TValue value)
+        {
+            var L = State;
+            ScalarRead<TValue> scalar = ValueOf<TValue>.Scalar;
+            if (key == null)
+            {
+                value = default(TValue);
+                return false;
+            }
+            long raw;
+            int valid, type;
+            fixed (char* text = key)
+            {
+                type = LuaAPI.xlua_ref_getfield(L, luaReference, text, key.Length, path, scalar != null ? scalar.conv : 0, out raw, out valid);
+            }
+            if (type < 0)
+            {
+                value = default(TValue);
+                return false;
+            }
+            if (type == (int)LuaTypes.LUA_TNIL && ValueOf<TValue>.NilRefused)
+            {
+                if (scalar == null) LuaAPI.lua_settop(L, (int)raw);
+                throw NilRefused(typeof(TValue), key);
+            }
+            if (scalar != null)
+            {
+                value = scalar.Read(raw, valid);
+                return true;
+            }
+            try
+            {
+                luaEnv.translator.Get(L, -1, out value);
+            }
+            finally
+            {
+                LuaAPI.lua_settop(L, (int)raw);
+            }
+            return true;
+        }
+
+        // Set or SetInPath of a number or a boolean over a value that is there
+        // (xlua_ref_setfield); false with nothing done for the other cases.
+        unsafe bool SetPlain<TValue>(string key, int path, TValue value)
+        {
+            var L = State;
+            ScalarRead<TValue> scalar = ValueOf<TValue>.Scalar;
+            if (scalar == null || scalar.writeConv == 0 || key == null) return false;
+            fixed (char* text = key)
+            {
+                return LuaAPI.xlua_ref_setfield(L, luaReference, text, key.Length, path, scalar.writeConv, scalar.Write(value)) != 0;
+            }
+        }
+
         // no boxing version get
         public void Get<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(TKey key, out TValue value)
         {
@@ -194,6 +263,10 @@ namespace XLua
             {
 #endif
                 var L = State;
+                if (StringKey<TKey>.Value && GetPlain((string)(object)key, 0, out value))
+                {
+                    return;
+                }
                 var translator = luaEnv.translator;
                 int oldTop;
                 int type;
@@ -258,6 +331,20 @@ namespace XLua
                 var L = State;
                 var translator = luaEnv.translator;
                 int oldTop;
+                string name = StringKey<TKey>.Value ? (string)(object)key : null;
+                if (name != null)
+                {
+                    unsafe
+                    {
+                        long raw;
+                        int valid, plain;
+                        fixed (char* text = name)
+                        {
+                            plain = LuaAPI.xlua_ref_getfield(L, luaReference, text, name.Length, 0, -1, out raw, out valid);
+                        }
+                        if (plain >= 0) return plain != (int)LuaTypes.LUA_TNIL;
+                    }
+                }
                 // Fetch and lua_settop: a type-only mode of xlua_getref_getvalue
                 // measured 2 to 3 ns slower on the xlua16k emulator
                 // (2026-10-31), its out values and call costing more than the
@@ -287,6 +374,10 @@ namespace XLua
             lock (luaEnv.luaEnvLock)
             {
 #endif
+                if (StringKey<TKey>.Value && SetPlain((string)(object)key, 0, value))
+                {
+                    return;
+                }
                 var L = State;
                 int oldTop;
                 int status;
@@ -334,6 +425,11 @@ namespace XLua
             lock (luaEnv.luaEnvLock)
             {
 #endif
+                T plain;
+                if (GetPlain(path, 1, out plain))
+                {
+                    return plain;
+                }
                 var L = State;
                 var translator = luaEnv.translator;
                 int oldTop = LuaAPI.lua_gettop(L);
@@ -375,6 +471,10 @@ namespace XLua
             lock (luaEnv.luaEnvLock)
             {
 #endif
+                if (SetPlain(path, 1, val))
+                {
+                    return;
+                }
                 var L = State;
                 int oldTop = LuaAPI.lua_gettop(L);
                 LuaAPI.lua_getref(L, luaReference);
@@ -608,6 +708,9 @@ namespace XLua
         public TValue Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(string key)
         {
             TValue ret;
+#if !THREAD_SAFE && !HOTFIX_ENABLE // else under the lock, in Get
+            if (GetPlain(key, 0, out ret)) return ret;
+#endif
             Get(key, out ret);
             return ret;
         }

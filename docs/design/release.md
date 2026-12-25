@@ -82,7 +82,7 @@ The version, the package name and Unity 2021.3 are settled
    **Done 2026-12-22, and needed again:** run 51135058714 took 18 minutes and
    all 15 build and check jobs passed; `release` and `upm-branch` were
    skipped, as they should be. `SHA256SUMS.txt` matched the downloaded files.
-   Since then pull requests #13 to #28 changed the three Lua trees (fixes
+   Since then pull requests #13 to #42 changed the three Lua trees (fixes
    from Lua's development branch), LuaJIT (now `b82d612f`), LuaSocket's
    `tcp.c`, `xlua.c`, `xlua_core.c`, the runtime C# and the source generator,
    so every plugin and the package differ from that run's.
@@ -113,7 +113,8 @@ The version, the package name and Unity 2021.3 are settled
 
      The strict-arguments block of step 1 stays. Two later lines belong to the old step: "run `git -C xlua-ng fetch`" in the
      paragraph on updating (now: download and extract again) and "`--plugins` then names" under the native libraries.
-   - `docs/QUICKSTART_ZH.md`, line 11, says that nothing is released.
+   - `docs/QUICKSTART_ZH.md`, line 11, says that nothing is released, and so does
+     `Assets/XLua/Doc/Faq_EN.md` under "How do I install xLua?".
    - `SECURITY.md` (first line), `Assets/XLua/Doc/Security.md` ("Supported
      versions") and `Assets/XLua/Doc/LuaScript.md` ("The API can still change
      before the first release").

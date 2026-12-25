@@ -7,8 +7,8 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | Message | Fix |
 | --- | --- |
 | `cannot load the native library xlua: it is missing, built for another platform or CPU` | Build or download the plugin for this platform and check its import settings ([native plugins](#where-is-the-native-plugin-source-and-how-do-i-build-it)). |
-| `wrong lib version expect:117 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
-| `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-delegateinterface-must-add-to-csharpcalllua-xxx)). |
+| `wrong lib version expect:118 but got:105`, `the native library xlua was found, but it lacks a function that this xLua needs` | The plugin is Tencent/xLua's or from another version: replace it with one built from this version's `build` folder and restart the editor. |
+| `This type must add to CSharpCallLua: T` | Mark the delegate or interface `[CSharpCallLua]` ([details](#how-do-i-fix-this-type-must-add-to-csharpcalllua-t)). |
 | `No such type: T` | Check the namespace, spelling and case after `CS.`. Reading `CS.Foo.Baz` alone gives a namespace table, not an error, and `typeof` of it gives nil. A stripped type: [IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it). |
 | `attempt to call a nil value (method 'M')` or `(field 'M')` | The class has no public `M`: check the spelling, and that `M` is not static when called with `:` or an instance method when called on the class. Only in a player: `M` was stripped ([IL2CPP](#why-is-a-c-member-nil-in-an-il2cpp-player-when-the-editor-has-it)). |
 | `attempt to index a nil value (field 'X')` | The value before the next `.` is nil: a misspelt member or enum value, or an object that is null. |
@@ -20,7 +20,7 @@ The start of the message, as printed (`T`, `M` and numbers stand for yours), and
 | `attempt to index a boolean value (upvalue 'shop')` | `require 'shop'` gives `true` when the file does not end in `return shop`. |
 | `System.ArgumentOutOfRangeException: Index was out of range` | C# lists and arrays count from 0: `for i = 0, list.Count - 1 do`, or `for i, item in pairs(list) do`. `ipairs` and `#` are for Lua tables. |
 | `attempt to yield from outside a coroutine` | Start the function with `StartCoroutine` and `util.cs_generator` ([waiting](XLua_Tutorial_EN.md#wait-in-a-script-coroutines)). |
-| `xlua.access, no field __Hotfix0_M` | The method was not injected. In the Editor run **XLua > Hotfix Inject In Editor** after each compilation ([details](#how-do-i-diagnose-xluaaccess-no-field-__hitfix0_update)). |
+| `xlua.access, no field __Hotfix0_M` | The method was not injected. In the Editor run **XLua > Hotfix Inject In Editor** after each compilation ([details](#how-do-i-diagnose-xluaaccess-no-field-__hotfix0_update)). |
 | `cannot set X, no such field` | The class has no public field or settable property `X`. An event is not assigned: call it (next row). |
 | `#3 need System.Action!` | Events are called: `obj:Changed('+', handler)` adds a handler and `obj:Changed('-', handler)` removes it. |
 | `can not assign nil to int: the table has no value for 'hp'` | `Get<int>` found nothing: check the name and that the script ran, or ask `ContainsKey("hp")` first. |
@@ -39,9 +39,9 @@ Some mistakes give no error. A C# method with one overload converts its argument
 
 An env that is never disposed keeps its memory, and without regular `LuaEnv.Tick()` calls (in `Update`) the Lua values that C# no longer uses are not released, so memory grows.
 
-## How do I use an xLua distribution package?
+## How do I install xLua?
 
-Extract the distribution zip into your Unity project directory. For this fork, also follow the repository README and native plugin compatibility instructions in [build/README.md](../../../build/README.md); this repository ships no prebuilt native plugins, so build or download one for your runtime and platform.
+There is no release yet. The [quick start](../../../README.md#1-put-the-package-into-your-project) makes a package from the repository and the libraries of its last CI run. Coming from Tencent's xLua, follow [Upgrading a project](../../../docs/UPGRADING.md).
 
 ## Can I place xLua in another directory?
 
@@ -53,7 +53,7 @@ xLua compiles into its own assemblies (`XLua`, `XLua.Core` and their Editor asse
 
 ## Can I keep xLua in Assembly-CSharp, as upstream?
 
-Yes: **XLua > Project Layout > Use Assembly-CSharp (no asmdefs)** moves xLua's four `.asmdef` files, with their `.meta` files, into `Assets/XLua/Asmdef~`, which Unity does not import; **Use asmdefs** moves them back. Code that uses xLua's internal members or extends its classes with `partial` declarations needs that layout. Asmdefs of yours cannot use xLua there. The source generator keeps working: with no asmdef to scope it, Unity runs it in every assembly, and Assembly-CSharp, which then holds xLua, gets the bindings (checked with host compilers; a run in a Unity editor is pending). See [MIGRATING.md](../../../docs/MIGRATING.md#the-way-back-everything-in-assembly-csharp).
+Yes: **XLua > Project Layout > Use Assembly-CSharp (no asmdefs)** moves xLua's four `.asmdef` files, with their `.meta` files, into `Assets/XLua/Asmdef~`, which Unity does not import; **Use asmdefs** moves them back. Code that uses xLua's internal members or extends its classes with `partial` declarations needs that layout. Asmdefs of yours cannot use xLua there. The source generator keeps working: with no asmdef to scope it, Unity runs it in every assembly, and Assembly-CSharp, which then holds xLua, gets the bindings (passed in Unity 2021.3.45f2 and 6000.3.21f1 on macOS, October 2026). See [MIGRATING.md](../../../docs/MIGRATING.md#the-way-back-everything-in-assembly-csharp).
 
 ## How should I configure xLua?
 
@@ -99,15 +99,6 @@ xLua cannot tell a stripped member from a misspelt one, so it gives no warning; 
 
 **A Lua table gives null for a class in C#** for the same reason, from Medium stripping up: xLua creates the object through reflection, and the linker removed a constructor that no C# code calls. `LuaTable.Get<T>`, `GetInPath<T>`, `Cast<T>` and `LuaFunction.Func` keep the constructor of the class you name there. For a class that a table reaches another way (the type of a field, the elements of a list, a delegate's result), put `[Preserve]` on its constructor or `[ReflectionUse]` on the class.
 
-## What are the historical Unity 2018 compatibility issues?
-
-The upstream guide recommends upgrading versions older than xLua 2.1.14 to at least 2.1.14. It documents two Unity 2018 issues:
-
-1. The .NET Standard 2.0 compatibility profile has no Reflection.Emit, so xLua compiles its emit code (`CodeEmit`) out under that profile; without generated code, delegates and interfaces then fail with "This type must add to CSharpCallLua" and types fall back to reflection. The historical workaround was to use .NET 4.x during editor development. Unity 2021.2 replaced that profile with .NET Standard 2.1, which has the emit APIs: in Unity 2021.3 and later the editor emits wrappers and bridges under both .NET Standard 2.1 and .NET Framework.
-2. Unity 2018's .NET 4.x Equivalent runtime and compiler reference assemblies exposed different APIs. The documented Windows installation paths were `Editor/Data/MonoBleedingEdge/lib/mono/unityjit/mscorlib.dll` at runtime and `Editor/Data/MonoBleedingEdge/lib/mono/4.7.1-api/mscorlib.dll` at compilation. Generated wrappers could reference methods absent from the compiler's assembly.
-
-Exclude those methods with `BlackList`. Before August 6, 2019, generic blacklist entries had to be repeated for each closed type, such as `Dictionary<int, int>` and `Dictionary<float, int>`. Later upstream versions supported predicate filters for this. xlua-ng's source generator reads the reference assemblies that the scripts compile against, so it does not wrap members that are missing from them.
-
 ## Where is the native plugin source, and how do I build it?
 
 Native sources and build scripts are under [`build`](../../../build). Read [native plugin compatibility and build instructions](../../../build/README.md) first. This fork provides Lua 5.3, 5.4, 5.5, and LuaJIT scripts; choose the runtime explicitly and use a separate output directory for each runtime.
@@ -120,29 +111,25 @@ Lua 5.5.1 is the default build, and new projects can use it. For conservative pr
 
 ## How do I make an IL2CPP player smaller?
 
-Besides the native build options ([presets and size flags](../../../build/README.md#native-layers-and-presets)), Unity's **Player Settings > Other Settings > IL2CPP Code Generation** affects what xLua costs. With **Faster (smaller) builds** instead of the default **Faster runtime**, IL2CPP compiles one shared body for each generic method instead of one per value-type instantiation. In the 2026-10-17 measurement (Unity 6000.3.21f1, Android ARM64, release IL2CPP, managed stripping Minimal, Lua 5.5.1, no generated code), what xLua adds to the APK went from 1,397,146 to 1,280,734 bytes, 116,412 bytes less, and the empty project itself was 375,832 bytes smaller. Almost all of the saving is in the class library generics that xLua uses (collections, LINQ, delegates); xLua's own code changes by about 7 KB. The run time cost of fully shared generics was not measured, so measure your game on a device before you switch. xlua-ng does not change the setting for you; it is a project-wide choice. Details: [UNITY_SPIKE.md](../../../build/UNITY_SPIKE.md#q2-il2cpp-generic-sharing).
+Besides the native build options ([presets and size flags](../../../build/README.md#native-layers-and-presets)), Unity's **Player Settings > Other Settings > IL2CPP Code Generation** affects what xLua costs. With **Faster (smaller) builds** instead of the default **Faster runtime**, IL2CPP compiles one shared body for each generic method instead of one per value-type instantiation. In the 2026-10-17 measurement (Unity 6000.3.21f1, Android ARM64, release IL2CPP, managed stripping Minimal, Lua 5.5.1, no generated code), what xLua adds to the APK went from 1,397,146 to 1,280,734 bytes, 116,412 bytes less, and the empty project itself was 375,832 bytes smaller. (Since 2026-10-29 the legacy preset adds about 560 KB less than both.) Almost all of the saving is in the class library generics that xLua uses (collections, LINQ, delegates); xLua's own code changes by about 7 KB. The run time cost of fully shared generics was not measured, so measure your game on a device before you switch. xlua-ng does not change the setting for you; it is a project-wide choice. Details: [UNITY_SPIKE.md](../../../build/UNITY_SPIKE.md#q2-il2cpp-generic-sharing).
 
-The generated wrappers have a smaller form, GCM (`GEN_CODE_MINIMIZE`): each wrapped member becomes a C# method behind one shared native entry. The **minimal preset turns it on by default**; in the legacy preset define `GEN_CODE_MINIMIZE` yourself. With 264 wrapped engine types (Unity 6000.3.21f1, Android ARM64 release) GCM made the APK about 628 KB smaller, and on a moto g play 2024 phone each Lua-to-C# call costs about 19 ns more over a mix of common calls (about 4%; it was 24 ns before the change of 2026-10-29, which made both kinds of wrappers faster) ([descriptor-wrappers.md](../../../docs/research/descriptor-wrappers.md#per-call-overhead-on-the-phone-2026-10-29)). To keep the plain, faster wrappers in the minimal preset, define **`XLUA_NO_GCM`** next to `XLUA_PRESET_MINIMAL` ([Presets](Configure_EN.md#presets)).
+The generated wrappers have a smaller form too, GCM: 628 KB less APK for 264 engine types, and calls a little slower. The define `GEN_CODE_MINIMIZE` selects it, and the **minimal preset has it on**, among other savings. The numbers, and how to keep the faster wrappers there, are under [Presets](Configure_EN.md#presets).
 
-## How do I diagnose "xlua.access, no field __Hitfix0_Update"?
+## How do I diagnose "xlua.access, no field __Hotfix0_Update"?
 
 This means the method in the assembly actually being run was not instrumented. Follow every step and precaution in the [Hotfix Guide](Hotfix_EN.md).
 
 Possible causes include failed injection, a type missing from the `Hotfix` configuration, or a build script recompiling an assembly after successful injection and overwriting the result. Find and fix that underlying cause. Even a successful injection message does not prove that the final packaged assembly retained the injected code. The upstream [issue #850](https://github.com/Tencent/xLua/issues/850) provides additional troubleshooting context.
 
-## What did the Visual Studio 2017 UWP build require?
+## How do I fix "XLuaHotfixInject.exe is missing"?
 
-The historical UWP instructions require the **Universal Windows Platform development** workload and the individual components for Visual C++ compilers and libraries for ARM and ARM64, plus the C++ Universal Windows Platform tools for ARM64. These are instructions for the legacy VS 2017 setup; use the requirements of the selected UWP script for other toolchains.
+(Tencent's xLua says "please install the Tools".) Hotfix injection needs `XLuaHotfixInject.exe`. A released UPM package has it. The repository, and a package built without `--hotfix-tools`, do not: [step 0 of the hotfix guide](Hotfix_EN.md#usage) puts it into a `Tools` folder next to `Assets`.
 
-## How do I fix "please install the Tools"?
-
-Hotfix injection needs `XLuaHotfixInject.exe`. A released UPM package has it in `Tools~`. The repository, and a package built without `--hotfix-tools`, do not: then it belongs into a `Tools` directory next to `Assets`, at the Unity project root. Extract the release file `xlua-tools_<tag>.tgz` into the project folder, or run `python3 Tools/build_tools.py` (it needs Mono) in a clone and copy its `Tools` folder. **XLua > Validate Setup** reports a missing tool.
-
-## How do I fix "This delegate/interface must add to CSharpCallLua: XXX"?
+## How do I fix "This type must add to CSharpCallLua: T"?
 
 Configure the named delegate or interface type as `CSharpCallLua`. With the source generator, the next compilation adds its bridge.
 
-In the editor without generated bindings, xLua emits the bridges for `CSharpCallLua` types at run time (Unity 2021.3 and later), except in the minimal preset, where the editor needs the generated bridges as players do. An IL2CPP player cannot emit them: if the editor works but the player fails, check with **XLua > Validate Setup** that the source generator ran for the assembly that declares the configuration, and that the configuration is not in an `Editor` folder, whose assembly is not in the player. An IL2CPP build with `CSharpCallLua` configuration in an assembly without generated bindings fails. See the historical Unity 2018 compatibility notes above where applicable.
+In the editor without generated bindings, xLua emits the bridges for `CSharpCallLua` types at run time (Unity 2021.3 and later), except in the minimal preset, where the editor needs the generated bridges as players do. An IL2CPP player cannot emit them: if the editor works but the player fails, check with **XLua > Validate Setup** that the source generator ran for the assembly that declares the configuration, and that the configuration is not in an `Editor` folder, whose assembly is not in the player. An IL2CPP build with `CSharpCallLua` configuration in an assembly without generated bindings fails.
 
 ## What does "T has no generated bindings" mean?
 
@@ -159,12 +146,6 @@ The preset does not bind `System.Object` and `System.Type` for you, so `obj:ToSt
 ## What does "T has no generated table converter" mean?
 
 The project uses the minimal preset without `XLUA_REFLECTION`, and Lua passed a table where C# expects a class or struct `T`: a parameter, a field or property, `LuaTable.Get<T>` or `Cast<T>`, a delegate's or interface's result, or an element of a list. Upstream filled the object's public fields from the table through reflection; the preset does that only through code the source generator writes, which it writes for `[GCOptimize]` types: structs, and classes with a public parameterless constructor. Mark `T` `[GCOptimize]` (or add `[assembly: XLua.GCOptimize(typeof(T))]`), pass a `T` made in C# instead of a table, or define `XLUA_REFLECTION`. A `[GCOptimize]` struct whose fields Lua reads needs `[LuaCallCSharp]` too (warning XLSG014). See [MIGRATING.md](../../../docs/MIGRATING.md#reflection-off-in-the-minimal-preset).
-
-## What does the Unity 5.5 .NET runtime warning mean?
-
-The historical message `WARNING: The runtime version supported by this application is unavailable.` came from running the .NET 3.5 injection tool under Unity 5.5's MonoBleedingEdge environment. Upstream reported that backward compatibility allowed injection despite the warning.
-
-The older `INJECT_WITHOUT_TOOL` embedded mode could avoid that warning, but was intended for debugging and could introduce library conflicts. Do not select it merely to suppress the message; see the [historical tooling notes](Hotfix_EN.md#historical-tooling-notes).
 
 ## How do I trigger an event from a hotfix?
 
@@ -202,7 +183,7 @@ Types load lazily. For example, `UnityEngine.GameObject` members are loaded when
 
 Follow the direction of the call. To call `GameObject.Find` or access a GameObject's methods and properties from Lua, configure `GameObject` as `LuaCallCSharp`. To use a Lua function as a C# UI callback, configure the callback's delegate type as `CSharpCallLua`.
 
-For `List<int>.Find(Predicate<int> match)`, `List<int>` belongs in `LuaCallCSharp`, while `Predicate<int>` belongs in `CSharpCallLua`: the list implementation calls the Lua predicate from C#. `LuaCallSharp` in older prose is a typo; the attribute is `LuaCallCSharp`.
+For `List<int>.Find(Predicate<int> match)`, `List<int>` belongs in `LuaCallCSharp`, while `Predicate<int>` belongs in `CSharpCallLua`: the list implementation calls the Lua predicate from C#.
 
 ## Does transferring value types allocate managed garbage?
 
@@ -392,7 +373,7 @@ The rule: `Dispose` closes the environment when no C# object holds a Lua functio
 
 The message names up to five of the functions, with the type of the delegate and the place in Lua where the function is defined, or `hotfix`:
 
-```
+```text
 C# still holds 2 Lua function(s) as delegates: System.Action (ui/shop.lua:12), hotfix (patch.lua:3).
 ```
 
@@ -559,10 +540,6 @@ To limit generated code size, interface extension methods are not exposed as `ob
 
 There is no generation step to integrate: the source generator writes the bindings while Unity compiles the scripts, also in batch mode. [Example 13](../Examples/13_BuildFromCLI/) builds a player from the command line with a custom Unity build method.
 
-## Why does DelegatesGensBridge.cs reference editor-only types in a mobile hotfix build?
-
-`DelegatesGensBridge.cs` was the hotfix bridge file of the removed Generate Code, which wrote it in the Editor, so it could name types and methods that a player build does not compile. Delete it with the rest of that output in `Assets/XLua/Gen` (keep `Resources`). The source generator writes the hotfix bridges in each compilation of the hotfixed type's own assembly, from the code that build compiles, so methods under `#if UNITY_EDITOR` get no bridges in a player build.
-
 ## How do I read and write JSON from Lua?
 
 xLua-NG ships no JSON module and adds no native one. Use a pure-Lua library as
@@ -593,9 +570,9 @@ This fork's compatibility-format extension is Lua 5.3-only. Lua 5.4, Lua 5.5, an
 
 Remove all Lua references to the object and allow a Lua GC cycle to collect its wrapper. This releases Lua's reference; the C# object remains alive if other managed references exist.
 
-Lua does not run a background GC thread. Collection normally advances during allocations, so waiting while Lua is idle, or while it allocates nothing, does not necessarily release references. A small Lua wrapper can retain a large managed or native resource such as a texture, making Lua's own memory usage a poor indicator of retained resource size. The original guide described the wrapper's reference bookkeeping as four bytes; that is historical implementation detail rather than a total per-object memory guarantee.
+Lua does not run a background GC thread. Collection normally advances during allocations, so waiting while Lua is idle, or while it allocates nothing, does not necessarily release references. A small Lua wrapper can retain a large managed or native resource such as a texture, so Lua's own memory use says little about what it keeps.
 
-The historical incremental collector settings used `GcPause = 200` to start the next cycle around twice the memory at the previous cycle's end and `GcStepmul = 200` to control collection effort. The upstream guide cited Cocos2d-x values of 100 and 5000 as examples, not universal recommendations. Tune for your runtime and collector mode; Lua 5.4/5.5 behavior differs from Lua 5.3.
+Leave the collector's settings as they are with Lua 5.5: its default works in small steps and gave short pauses ([measured](Performance_Analysis.md#little-garbage-in-each-frame)). Values for `GcPause` and `GcStepmul` from guides about Lua 5.1 to 5.3 do not carry over.
 
 At a suitable point such as a scene transition, request a full Lua collection with `LuaEnv.FullGc()` or `collectgarbage('collect')`. Measure the pause before putting full collections on a frequently executed path.
 

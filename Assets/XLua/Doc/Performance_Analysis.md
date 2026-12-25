@@ -33,8 +33,10 @@ A typical report contains these columns:
 ## Little garbage in each frame
 
 What a script leaves behind in each frame, the garbage collectors have to clear away, and a collection of the C# heap stops the game.
-In a made-up game with 60 objects a script written in the usual way left 12.5 KB in C# and 18.6 KB in Lua in each frame, the same
-game written with the rules below 0.1 KB each. That was IL2CPP code on a desktop, not a phone.
+In a made-up game with 60 objects a script written in the usual way left 0.8 KB in C# and 18.6 KB in Lua in each frame, the same
+game written with the rules below 0.1 KB each. All numbers here are from December 2026, IL2CPP code on a desktop, not a phone
+([frame](../../../docs/research/2026-12-24-frame-garbage.md), [Lua](../../../docs/research/2026-12-24-lua-garbage.md),
+[calls](../../../docs/research/2026-12-24-frame-calls.md)).
 
 | Instead of | Garbage | Write | Garbage |
 |---|---|---|---|
@@ -42,11 +44,15 @@ game written with the rules below 0.1 KB each. That was IL2CPP code on a desktop
 | `(a.Position - b.Position).Length` | 156 bytes in Lua, 52 for each struct | a method of your class: `a:DistanceTo(b)` | 0 |
 | `local p = t.Position` | 52 bytes in Lua | `local x, y, z = t:GetPosition()`, with three `out float` | 0 |
 | a struct of your own, or a `RaycastHit`, without `[GCOptimize]` | 32 to 64 bytes in C#, 36 in Lua | `[GCOptimize]` on your struct, `[assembly: XLua.GCOptimize(typeof(UnityEngine.RaycastHit))]`; a method that gives the numbers you need | 0 in C# |
-| `list[i]` of a C# `List`, or `dictionary:TryGetValue(key)`, without `[LuaCallCSharp]` for that type | 110 to 127 bytes in C#, 1.1 to 1.5 µs | `[assembly: LuaCallCSharp(typeof(List<int>))]` | 0, 0.3 to 0.4 µs |
-| `for k, v in pairs(list)` over a C# `List` of ten | 2,800 bytes in C# | `for i = 0, list.Count - 1 do local v = list[i] end`, with the type configured | 0 |
+| `list[i]` of a C# `List`, or `dictionary:TryGetValue(key)`, without `[LuaCallCSharp]` for that type | 110 to 127 bytes in C#, 1.1 to 1.5 µs | `[assembly: LuaCallCSharp(typeof(List<int>))]` | 0, 0.2 to 0.3 µs |
+| `for k, v in pairs(list)` over a C# `List` of ten | 96 bytes in C#, 124 in Lua | `for i = 0, list.Count - 1 do local v = list[i] end`, with the type configured | 0 |
 | `label.text = "Score: " .. score` in each frame | 63 bytes in C#, 86 in Lua | the same when the score has changed | 0 |
 | `obj:Closed("+", function() ... end)` again and again | 619 bytes in C#, 119 in Lua | one function that you keep, for `"+"` and for `"-"` | 0 |
 | `{ x = 1, y = 2 }` for each event | 96 bytes in Lua | the values as arguments | 0 |
+
+Vector maths is cheap in time, not in garbage: with generated code xLua calculates with Unity's `Vector2`, `Vector3`, `Vector4` and
+`Quaternion` itself, without a call into C#. `a - b` takes about a quarter of the time that it took through C#, and
+`Vector3.Distance(a, b)` a third. The results are the same, and each new vector still is 52 bytes in Lua.
 
 Free are calls of C# methods, properties and events with numbers, booleans, C# objects that Lua already holds, and names that come again
 (texts of up to 32 ASCII characters); delegates and interfaces from C# to Lua with numbers; `pairs`, `ipairs`, `pcall` and

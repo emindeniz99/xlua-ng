@@ -1,17 +1,24 @@
-# GC Optimization for Structs
+# Structs without garbage
 
-## Garbage collection for complex value types
+A C# struct reaches Lua as an object unless you say otherwise: C# boxes it, which makes garbage in C#, and Lua gets an object that its
+collector has to find. With the attribute `[GCOptimize]` Lua holds a copy of the struct's bytes instead, without garbage in C#.
 
-By default, xLua passes C# value types (structs) to Lua by reference. This requires boxing the value before passing it to Lua. Each boxing operation creates a new object; after Lua has finished using the value, that object can become eligible for collection and add to later GC work.
+## Which structs can have it
 
-xLua provides a GC optimization for structs. With a small amount of configuration, structs that meet the requirements below can be passed to Lua without causing a C# GC allocation.
+Every struct without a reference inside, at any depth: numbers, `bool`, `char`, `decimal`, enums and structs of these. With a `string`,
+an array or a class in a field the struct stays an object, and the compiler says so (warning `XLSG010`, with the name of the field).
 
-## Requirements
+xLua has it for these types of Unity: `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int`, `Quaternion`, `Color`, `Color32`,
+`Rect`, `Bounds`, `Ray` and `Ray2D`. The others, such as `RaycastHit`, are for you to add if your scripts use them.
 
-1. The struct may contain nested structs, but it and every nested struct may contain only these primitive types: `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, and `double`. Most Unity value types, including the `Vector` types, `Quaternion`, and `Color`, meet this requirement. User-defined structs can also qualify.
-2. The struct must have the `GCOptimize` attribute configured. Several commonly used Unity structs, including the `Vector` types, `Quaternion`, and `Color`, already have this attribute. Put it on the struct, or name the struct at assembly level: `[assembly: GCOptimize(typeof(Game.HitInfo))]`.
-3. The code that passes the struct must have generated bindings: configure the types whose members take or return it as `LuaCallCSharp`, and the delegates and interfaces as `CSharpCallLua`. A struct configured in a referenced assembly is passed without boxing in the assemblies that use it too.
+## What to write
 
-## Configuration
+- On a struct of yours `[GCOptimize]`, for any other `[assembly: GCOptimize(typeof(UnityEngine.RaycastHit))]`.
+- `[LuaCallCSharp]` too, so that Lua reads its fields without reflection. If it has only that one, the compiler suggests `[GCOptimize]`
+  (warning `XLSG015`).
+- The types whose methods take or return the struct need `[LuaCallCSharp]`, and the delegates and interfaces that carry it
+  `[CSharpCallLua]`: only generated code passes it without boxing.
 
-See the **GCOptimize** section of [Configure](Configure_EN.md).
+The details, such as properties, tables and the size of the code, are in [GCOptimize](Configure_EN.md#xluagcoptimize) and
+[AdditionalProperties](Configure_EN.md#xluaadditionalproperties). What else leaves garbage in a frame is in
+[Performance analysis](Performance_Analysis.md#little-garbage-in-each-frame).

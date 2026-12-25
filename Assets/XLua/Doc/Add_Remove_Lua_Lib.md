@@ -1,17 +1,8 @@
-## What & Why
+# Adding a Lua library written in C
 
-The original upstream tutorial lists these built-in extension libraries:
+A Lua library in C or C++ (lua-rapidjson, lpeg, lua-protobuf) has to be compiled into xLua's native library, since iOS loads no other. This page adds lua-rapidjson as an example. A library in pure Lua needs none of this: load it like a script.
 
-> This list describes the upstream package at the time of writing. Availability in this fork depends on the native sources and build configuration; it does not guarantee that all of these extensions are shipped.
-
-* LuaJIT support for 64-bit integers;
-* Positioning tool for function call times and memory leaks;
-* LuaSocket library for supporting ZeroBraneStudio (in xlua-ng the native library registers `socket`, `socket.core`, `mime` and `mime.core` in `package.preload` by itself, with no C# code; build with `-DXLUA_LUASOCKET=OFF` or `-DXLUA_MIME=OFF` to leave them out, see [build/README.md](../../../build/README.md#luasocket-and-mime));
-* tdr 4 lua (removed in xlua-ng: it needed a native module that was never published; see [ECOSYSTEM.md](../../../docs/ECOSYSTEM.md#data-and-serialization) for alternatives);
-
-With the increasing extensiveness and intensiveness of project use, the current extension libraries have been unable to meet the project team needs. Since various projects require very different extension libraries, and since mobile phone platforms are sensitive to the size of the installation package, xLua is unable to meet these needs through pre-integration. That is why we are offering this tutorial.
-
-In this tutorial, we will use lua-rapidjson as an example to explain step by step how to add C/C++ extensions to xLua. Once you know how to add them, you will also know how to delete them naturally. The project team can delete those pre-integrated extensions if they are not used any more.
+xLua's library already has LuaSocket and `mime`: it registers `socket`, `socket.core`, `mime` and `mime.core` in `package.preload` by itself. The minimal preset leaves them out, and so do `-DXLUA_LUASOCKET=OFF` and `-DXLUA_MIME=OFF` ([build/README.md](../../../build/README.md#luasocket-and-mime)). [ECOSYSTEM.md](../../../docs/ECOSYSTEM.md#data-and-serialization) lists libraries for other needs.
 
 ## How it is done
 
@@ -25,7 +16,7 @@ There are three steps:
 
 Preparations
 
-1. Extract the xLua’s C source code package to the same level directory as the Assets of your Unity project.
+1. Put the folder `build` of this repository, with xLua's C sources, next to the `Assets` folder of your Unity project.
 
    Download the lua-rapidjson code and place it anywhere you like. In this tutorial, we place the rapidjson header file in the $UnityProj\build\lua-rapidjson\include directory, and place the extended source code rapidjson.cpp in the $UnityProj\build\lua-rapidjson\source directory (Note: $UnityProj refers to your project directory).
 
@@ -54,17 +45,13 @@ Preparations
    #end lua-rapidjson
    ```
 
-   The upstream article refers to a complete-code attachment. This Markdown file does not include that attachment; the CMake fragment above shows the required integration points.
-
 3. Compile platforms
 
-   All compiled scripts are named with this format: make_platform_lua version.extension name.
+   Run the script of each platform, `make_<platform>_<runtime>`: for the default Lua 5.5.1 for example `make_android_lua55.sh`, `make_ios_lua55.sh`, `make_osx_lua55.sh` and `make_win_lua55.bat`. The libraries land in `plugin_lua55/Plugins`, those of another runtime in `plugin_lua54`, `plugin_lua53` or `plugin_luajit`. The Editor needs the library of your own computer too. [build/README.md](../../../build/README.md) has the requirements.
 
-   For example, the name of the Windows 64-bit Lua 5.3 version is make_win64_lua53.bat, and the name of the Android LuaJIT version is make_android_luajit.sh. you can execute the corresponding script to compile the target version.
+   With the minimal preset, also set the CMake option `XLUA_EXPORTS_EXTRA=luaopen_rapidjson`: its Android and Linux libraries export only the functions that xLua's own C# imports.
 
-   The compiled native libraries are automatically copied to the plugin_lua53 or plugin_luajit directory. The former is for Lua 5.3 and the latter for LuaJIT.
-
-   The Android scripts (`make_android_lua53.sh`, `make_android_lua54.sh`, `make_android_lua55.sh`, `make_android_luajit.sh`) need an installed Android NDK r30 (the current LTS): set `ANDROID_NDK` to its directory (`ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT` also work). Each builds armeabi-v7a, arm64-v8a, x86 and x86_64 at API 23, the lowest level xlua-ng supports; `ANDROID_ABIS`, `ANDROID_API_LEVEL` and `XLUA_BUILD_ROOT` override the defaults. Building LuaJIT for the 32-bit ABIs also needs a 32-bit host compiler (`gcc-multilib`). Lua 5.4 and 5.5 builds use their corresponding plugin_lua54 and plugin_lua55 output directories.
+   The Android scripts (`make_android_lua53.sh`, `make_android_lua54.sh`, `make_android_lua55.sh`, `make_android_luajit.sh`) need an installed Android NDK r30 (the current LTS): set `ANDROID_NDK` to its directory (`ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT` also work). Each builds armeabi-v7a, arm64-v8a, x86 and x86_64 at API 23, the lowest level xlua-ng supports; `ANDROID_ABIS`, `ANDROID_API_LEVEL` and `XLUA_BUILD_ROOT` override the defaults. Building LuaJIT for the 32-bit ABIs also needs a 32-bit host compiler (`gcc-multilib`).
 
 ### Second, C# side integration:
 
@@ -143,11 +130,9 @@ int64_t lua_toint64(lua_State* L, int pos);
 uint64_t lua_touint64(lua_State* L, int pos);
 ```
 
-Use these APIs where the extension exchanges 64-bit values with Lua. The upstream article refers to an attached rapidjson.cpp example; that attachment is not included in this Markdown file.
+Use these APIs where the extension exchanges 64-bit values with Lua.
 
 ### Removing an extension
 
 Reverse the integration steps: remove its CMake include paths, sources, and libraries; remove its C# initializer registration and P/Invoke declarations; then rebuild every native plugin used by the project. Remove Lua require calls that depend on the extension.
-
-The upstream source ends with a caption for build-project modifications, but includes no additional code or attachment here.
 

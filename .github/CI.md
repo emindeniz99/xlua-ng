@@ -11,7 +11,7 @@ Pages; set the Pages source to "GitHub Actions" first. **Renovate**
 secret (see the checklist below).
 Since the repository went public (2026-10-19), `build.yml` runs on pushes that
 touch `build/`, `native-build.yml` on pull requests, `codeql.yml` on pushes to
-`main`, pull requests and weekly, `docs.yml` on documentation pushes,
+`main`, pull requests and weekly, `docs.yml` on documentation pushes and, without deploying, on pull requests that change a page,
 `windows-host.yml` (since 2026-10-28) on pull requests that change what it
 reads (since 2026-12-18 also on such pushes to `main`), and
 `analysis.yml`'s `coverage` job
@@ -401,7 +401,7 @@ rebuilt macOS plugins. Hosted native run
 [`37694199598`](https://github.com/emindeniz99/xlua-ng/actions/runs/37694199598)
 completed with all 15 matrix jobs passing, including Android NDK builds, and
 its Lua 5.5.1 Android artifact was downloaded and checked for all four ABIs.
-The Unity editor matrix is still pending because the private repository has no
+The Unity editor matrix is still pending because the repository has no
 `UNITY_LICENSE`, `UNITY_EMAIL`, or `UNITY_PASSWORD` secrets yet.
 
 References: [manual workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
@@ -469,7 +469,7 @@ They never cancel a run on `main`. Except in `unity-matrix.yml`, manual runs and
 own (the run id), so they are neither cancelled nor queued. A shared group without cancelling is not enough: GitHub
 keeps one waiting run per group and drops the one that waited before it. `codeql.yml`, `analysis.yml`, `build.yml` and
 `meta.yml` worked that way on `main` until 2026-12-24.
-`docs.yml` (Pages) and `publish.yml` (releases) never cancel.
+`docs.yml` (Pages) never cancels on `main`, and `publish.yml` (releases) never.
 
 **Timeouts.** Every job has `timeout-minutes`. `build.yml` jobs have 30
 minutes. `publish.yml` build jobs have 45; its other jobs had timeouts already.
@@ -593,11 +593,10 @@ Unity editor matrix:
 
 Docs site:
 
-1. GitHub Pages on a private repository needs a paid plan (Pro, Team or
-   Enterprise); otherwise wait until the repository is public.
-2. Enable Pages with the Actions source:
+1. Enable Pages with the Actions source (a fork that is private needs a paid
+   GitHub plan for it):
    `gh api -X POST repos/emindeniz99/xlua-ng/pages -f build_type=workflow`
-3. `gh workflow run docs.yml -R emindeniz99/xlua-ng --ref main`
+2. `gh workflow run docs.yml -R emindeniz99/xlua-ng --ref main`
 
 Renovate (dependency updates, `renovate.yml`, policy in `.github/renovate.json`):
 

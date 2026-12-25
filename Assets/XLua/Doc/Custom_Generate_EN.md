@@ -1,4 +1,4 @@
-## Custom code generation
+# Custom code generation
 
 Upstream xLua let Editor code write other files from xLua's configuration through the engine of **XLua > Generate Code**: `CSObjectWrapEditor.Generator.CustomGen(template_src, get_tasks)` filled a Lua template with the configured types, and methods marked `[GenCodeMenu]` ran each time the Generate Code menu ran. xLua's own `link.xml` was written that way (`LinkXmlGen`).
 
@@ -36,7 +36,7 @@ The helpers of `TemplateCommon.lua.txt`, such as `ForEachCsList`, went with the 
 
 ## Where the generator's output is
 
-The source generator writes no files into the project: the compiler adds its sources to each compilation of an assembly that uses xLua. Outside Unity, `csc -generatedfilesout:<folder>` writes them to disk (see [General/README.md](../../../General/README.md#optional-code-generation)). For each assembly they are in the namespace `XLua.Generated.<assembly>_<hash>`:
+The source generator writes no files into the project: the compiler adds its sources to each compilation of an assembly that uses xLua. Outside Unity, `csc -generatedfilesout:<folder>` writes them to disk (see [General/README.md](../../../General/README.md#generated-code)). For each assembly they are in the namespace `XLua.Generated.<assembly>_<hash>`:
 
 | File | Contents |
 |---|---|

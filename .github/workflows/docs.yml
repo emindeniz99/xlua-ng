@@ -3,9 +3,22 @@ name: docs
 # Deploys the site when a page source changes on main (enabled by the owner
 # on 2026-10-17 while the repository is private; runner minutes are billed).
 # docs/research and docs/design are not site pages, so they are not listed.
+# A pull request builds the site without deploying it: on 2026-12-24 main went
+# four hours with a page that the build refuses.
 on:
   push:
     branches: [main]
+    paths:
+      - README.md
+      - CONTRIBUTING.md
+      - CHANGELOG.md
+      - docs/*.md
+      - docs/source/**
+      - Assets/XLua/Doc/**
+      - Assets/XLua/CHANGELOG.txt
+      - mise.toml
+      - .github/workflows/docs.yml
+  pull_request:
     paths:
       - README.md
       - CONTRIBUTING.md
@@ -22,8 +35,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages${{ github.event_name == 'pull_request' && format('-{0}', github.ref) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -68,17 +81,21 @@ jobs:
         run: mise exec -- pnpm install --frozen-lockfile
       - name: Check
         run: mise exec -- pnpm run check
+      - name: Check the links between the Markdown pages
+        run: python3 ../../Tools/check_doc_links.py
       - name: Build
         run: mise exec -- pnpm run build
       - name: Check built links
         run: mise exec -- pnpm run links
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
         with:
           path: docs/source/dist
 
   deploy:
     name: Deploy to GitHub Pages
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

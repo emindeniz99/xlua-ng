@@ -5,6 +5,10 @@ come from the 2026-10-16 player builds in "Player size" in `README.md`: Lua 5.5.
 no generated code, Unity 6000.3.21f1, IL2CPP, ARM64, managed stripping Minimal
 unless a column says Medium. `Test/MobileSmoke/size_breakdown.py` produced the
 tables from those builds; see "Player size" in `Test/README.md` for how to run it.
+Later sections have newer numbers, each with its date. The largest change since: an
+Android player with the default preset is 559,920 bytes smaller, because it no longer
+keeps Unity's web request module
+([2026-10-29](#the-streamingassets-searcher-through-the-assetmanager-2026-10-29)).
 
 Every figure is measured unless it is marked *estimate*. Bytes are the size in the
 linked binary. "gzip -9" compresses each part's bytes on their own; it is close to

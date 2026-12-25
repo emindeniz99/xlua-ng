@@ -6,6 +6,21 @@ with what most projects meet. Fixes of upstream bugs, with issue links,
 are listed in [UPSTREAM.md](../UPSTREAM.md); this page covers what can change
 how existing code behaves. Every behaviour change is added here when it lands.
 
+This page is a reference: look up what you met, do not read it through. Where an
+entry says "Regenerate code", there is nothing to do any more: the source generator
+writes its code whenever Unity compiles.
+
+| You look for | Section |
+|---|---|
+| A call that gives another result or error than before | [Changes in every build](#changes-in-every-build) |
+| A define that switches something on or off | [Opt-in defines](#opt-in-defines-no-change-unless-defined), [Presets](#presets) |
+| Libraries, build scripts, Lua modules in C | [Native plugins](#native-plugins) |
+| What came in place of **Generate Code**, and how to move | [Generate Code removed](#generate-code-removed), [Converting configuration lists](#converting-configuration-lists) |
+| Attributes, and what the source generator writes | [Configuration attributes](#configuration-attributes), [Source generator](#source-generator-preview) |
+| Asmdefs and the package | [xLua in its own assemblies](#xlua-in-its-own-assemblies-asmdefs-the-default), [UPM package](#upm-package-preview) |
+| Hotfix, the memory tools and the other tools | [Tooling](#tooling) |
+| The sandbox for scripts you do not trust | [XLua.Core and LuaScript](#xluacore-and-luascript) |
+
 ## Runtime defaults
 
 - **Lua version:** the default is Lua 5.5.1. Upstream's
@@ -308,10 +323,9 @@ third, `core` (`XLUA_CORE_ONLY`), has only `LuaScript`, without the bridge
      **The minimized wrappers (since 2026-10-19):** the preset selects the
      source generator's `GEN_CODE_MINIMIZE` mode ([below](#source-generator-preview)):
      every wrapped member is a C# method that xLua's one native trampoline
-     calls, instead of a native callback of its own. A call from Lua into C#
-     costs up to about 10 ns more (0 to 12 ns on the host benchmark), and an
-     Android IL2CPP release player with a game-sized configuration (264 wrapped
-     engine types) is about 700 KB smaller. The source generator reads the same
+     calls, instead of a native callback of its own. That makes an Android
+     player smaller and each call into C# a little slower
+     ([the numbers](../Assets/XLua/Doc/Configure_EN.md#presets)). The source generator reads the same
      rule from each assembly's defines, so `XLUA_PRESET_MINIMAL` must be defined
      for every assembly with bindings, as Player Settings do; an assembly whose
      mode differs from xLua's gets warning `XLSG013`. In the Editor and other
@@ -590,6 +604,14 @@ alike:
   still goes through C#. A script that reads the getter tables of a type with the
   `debug` library finds a userdata there in place of a function. Rebuild the
   plugins with the C# update.
+- **Native bridge version 118 (2026-12-24):** the plugin adds `xlua_ref_getfield` and
+  `xlua_ref_setfield`. `LuaTable.Get`, `Set`, `ContainsKey`, `GetInPath` and
+  `SetInPath` with a text key, and the properties of `[CSharpCallLua]` interfaces,
+  read and write the table itself when no Lua function has to run, in half the time or
+  less ([research/2026-12-24-table-reads.md](research/2026-12-24-table-reads.md)).
+  Values, errors, `__index` and `__newindex` are as before. A `debug.sethook` hook with
+  "c" no longer sees the helper of a protected call where an `__index` table gives the
+  value. Rebuild the plugins with the C# update.
 - **Native bridge version 117 (2026-12-24):** the plugin adds
   `xlua_struct_maths`. With source-generated code, the operators of
   `UnityEngine.Vector2`, `Vector3`, `Vector4` and `Quaternion`, their
@@ -965,7 +987,7 @@ alike:
   (`xlua/util`, `perf/profiler`, `perf/memory`, `tdr/tdr`) when an in-place
   upgrade left them in any `Resources` folder, and says whether each one is
   unchanged from a shipped version; see
-  [LuaCATS.md](../Assets/XLua/Doc/LuaCATS.md#validate-setup).
+  [Configure_EN.md](../Assets/XLua/Doc/Configure_EN.md#validate-setup).
   Since 2026-12-24 it leaves a list alone whose types all have the attribute
   too, names `.lua` files in Resources folders (Unity loads only `.lua.txt`
   or `.lua.bytes` from there), says what is wrong with a missing or wrong
@@ -1016,9 +1038,10 @@ What to do once, in a project that used Generate Code:
    outside Unity) writes them as `[assembly: ...]` attributes into one
    `XLuaConfig.cs` per assembly; see [Converting configuration
    lists](#converting-configuration-lists). The source generator reads only the
-   attribute forms, and nothing reads the lists any more except the Editor's
-   reflection wrappers, which still apply `[BlackList]` lists and filters to
-   types without generated bindings. Then **delete the lists**; the menu no
+   attribute forms. The Editor still reads `[CSharpCallLua]` lists, lists of
+   extension classes, and `[BlackList]` lists and filters for types without
+   generated bindings, so a list that you forgot works in the Editor and fails
+   in a player. Then **delete the lists**; the menu no
    longer rewrites a converted file whose lists are gone or that names no list.
    Until then the Editor warns after each domain reload and names the lists, and an
    IL2CPP build fails if a `[CSharpCallLua]` list has a type without an attribute.
@@ -1141,10 +1164,9 @@ DLL compiled outside the project with version 1 bindings is affected: its
 registration stops with "generated bindings ... were made for binding API
 version 1"; compile it again.
 
-- **Regenerate code** after updating: run **XLua/Clear Generated Code**, then
-  **XLua/Generate Code** (or `XLuaGenerate` again). Code generated by an
-  earlier version declares partial classes that no longer exist and does not
-  compile. With hotfix, inject again after regenerating.
+- **Delete Generate Code's output** after updating. It declares partial classes
+  that no longer exist and does not compile. The source generator writes its code
+  while Unity compiles.
 - **No partial classes:** `ObjectTranslator`, `InternalGlobals`,
   `StaticLuaCallbacks` and `CopyByValue` are no longer `partial`.
   `DelegateBridge` stays `partial` only to share its class with
@@ -1499,11 +1521,11 @@ Installing and using the package:
   [assembly: Hotfix(typeof(Game.Shop), HotfixFlag.IntKey)]  // in the assembly that defines Game.Shop
   ```
 
-  Only the source generator and, for `Hotfix`, the hotfix injector (since
-  milestone M7) read these forms. CodeEmit reads the attributes on types,
-  members and configuration lists as before, and ignores the new forms; so
-  did the legacy generator ("Generate Code", `XLuaGenerate`) until it was
-  removed (M11).
+  The source generator reads these forms and, for `Hotfix`, the hotfix
+  injector. Where a type has no generated code, xLua itself reads
+  `CSharpCallLua`, `ReflectionUse`, `BlackList` and, for extension classes,
+  `LuaCallCSharp` ([Generate Code removed](#generate-code-removed), "The
+  assembly-level forms count without the generator too").
 - **Several types in one attribute** (2026-10-18): `LuaCallCSharp`,
   `CSharpCallLua`, `GCOptimize`, `ReflectionUse` and `Hotfix` also take a list
   of types; `GCOptimize` and `Hotfix` then take their flags first, for every
@@ -1546,8 +1568,8 @@ Installing and using the package:
 
 ## Source generator (preview)
 
-`General/SourceGenerator` holds the Roslyn source generator that will replace
-"Generate Code" (`Tools/build_source_generator.py` builds it, and
+`General/SourceGenerator` holds the Roslyn source generator that took the place
+of "Generate Code" (`Tools/build_source_generator.py` builds it, and
 `Tools/make_upm_package.py --source-gen` puts it into the UPM package's
 `Runtime/Analyzers`). It reads the configuration attributes,
 reports diagnostics `XLSG001` to `XLSG016` with file and line, registers
@@ -1588,8 +1610,9 @@ pushers (M4):
   struct configured in a referenced assembly (its `[GCOptimize]` types and
   `[assembly: GCOptimize]`, such as xLua's UnityEngine defaults) is pushed
   without boxing in the assemblies that use it too, through their own copy of
-  the helpers. A `[GCOptimize]` struct that cannot be packed (a field that is
-  not a primitive, `decimal` or packable struct, or one that is not public) gets warning `XLSG010`. So does
+  the helpers. A `[GCOptimize]` struct that cannot be packed field by field and has
+  no reference inside is copied as bytes (since 2026-12-24, [the table above](#changes-in-every-build)).
+  One with a reference inside gets warning `XLSG010`. So does
   a type that generated C# cannot fill: one with a readonly field or a fixed
   buffer, an `[AdditionalProperties]` property without a public get and set
   accessor, or a class without a public constructor that takes no arguments.
@@ -1708,27 +1731,20 @@ pushers (M4):
   older than it needs): after each domain reload the Editor logs an error for
   every assembly with xLua configuration and no generated bindings, an IL2CPP
   build of such an assembly with `[CSharpCallLua]` types fails, other builds
-  warn, and a development player without any registration warns once. None
-  of this happens unless `XLua.SourceGenerator.dll` with its `RoslynAnalyzer`
-  label is in the project.
+  warn, and a development player without any registration warns once. The check
+  after a domain reload needs `XLua.SourceGenerator.dll` with its `RoslynAnalyzer`
+  label in the project; the build check runs without it too.
 - **LuaCATS definitions from the manifest (M10):** **XLua > Generate LuaCATS
   Definitions** and `XLuaGenerate.exe --luacats` read an assembly that the
   generator compiled from its `XLua.Manifest.g.cs`, so a project on the
   source generator gets definitions without Generate Code, and they declare
   exactly the members the wrappers bind. The manifest now also lists the
   `[ReflectionUse]` types (`reflectionUse`) and the `BlackList` entries by
-  type (`blackList`). Assemblies without a manifest are read from their
-  configuration lists as before. For the same configuration the files are the
-  same either way. See
+  type (`blackList`). An assembly without a manifest declares nothing. See
   [LuaCATS.md](../Assets/XLua/Doc/LuaCATS.md#with-the-source-generator).
-- **Validate Setup on the source generator path (M10):** when
-  `XLua.SourceGenerator.dll` is in the project or an assembly has generated
-  bindings, the missing `GenPath` folder is no longer reported. Reported
-  instead: a copy of the DLL without the `RoslynAnalyzer` label, an assembly
-  with xLua configuration but no generated bindings, and Generate Code output
-  (`XLuaGenAutoRegister.cs`) left in `GenPath`. `BlackList`, `DoNotGen` and
-  `AdditionalProperties` names are checked only in assemblies the generator
-  did not compile; for the others the compiler reports them (`XLSG003`).
+- **Validate Setup** checks the source generator's setup instead of the `Gen`
+  folder. What it reports is in
+  [Validate Setup](../Assets/XLua/Doc/Configure_EN.md#validate-setup).
 - **A generic method whose type parameter only the return type uses** (`U
   Convert<T, U>(T x) where T : Base where U : Base`) is left out with info
   `XLSG004`: the wrapper calls it without type arguments, which does not
@@ -1746,10 +1762,8 @@ pushers (M4):
   same overload order and the same error messages (`c# exception:...` comes
   from the trampoline's C# entry). Delegate, interface and hotfix bridges,
   GCOptimize code, the manifest and the LuaCATS definitions do not change.
-  With 264 wrapped engine types an Android IL2CPP release player is about
-  700 KB smaller than with the plain source generator and 225 to 250 KB
-  smaller than with Generate Code's GCM (`build/SIZE.md`); calls into C# cost
-  up to about 10 ns more on the host, as with Generate Code's GCM. Before, the generator ignored
+  What it saves and costs is in [Presets](../Assets/XLua/Doc/Configure_EN.md#presets); it is
+  225 to 250 KB smaller than Generate Code's GCM (`build/SIZE.md`, October 2026). Before, the generator ignored
   the define and the migration tool listed it as not converted; it now lists
   it under "check by hand". New warning `XLSG013`: the define of an assembly
   differs from the one xLua was compiled with (a define set for one assembly
@@ -1806,8 +1820,8 @@ See [Converting configuration lists](../Assets/XLua/Doc/Migrating_Configuration.
   exists" for a file converted from the attributes of a precompiled DLL. A
   file the old menu wrote is kept as it is (it names lists that are gone);
   delete it and run the menu again to drop the copied attributes.
-- **xLua's examples** now also carry their converted configuration,
-  `Assets/XLua/Examples/XLuaConfig.cs`, next to the lists. The tool leaves
+- **xLua's examples** carry their converted configuration in
+  `Assets/XLua/Examples/XLuaConfig.cs`; their lists are gone (M11). The tool leaves
   lists that such a file already converts out of its own output.
 - **`XLuaGenerate`** (all modes) now answers `Assembly.Load` of an assembly
   given on its command line with the loaded one, instead of a second copy from
@@ -1936,10 +1950,7 @@ Without the asmdefs it compiles into Assembly-CSharp with the rest.
   class `XLua.LuaDLL.Bridge`, which derives from `Lua`, so `Bridge` reaches
   both. **Code that calls bridge functions through `XLua.LuaDLL.Lua`
   (usually `using LuaAPI = XLua.LuaDLL.Lua;`) no longer compiles: change
-  the alias to `XLua.LuaDLL.Bridge`.** xLua's own runtime, the templates of
-  Generate Code and the source generator do so. **Regenerate generated code**
-  (XLua > Clear Generated Code, then Generate Code): wrappers from before
-  use the old alias. Reflection that looks a bridge method up on
+  the alias to `XLua.LuaDLL.Bridge`.** Reflection that looks a bridge method up on
   `typeof(LuaDLL.Lua)` must use `Bridge`, and lookups on `Bridge` of the C
   API need `BindingFlags.FlattenHierarchy`.
 - **The asmdef layout** (above) has two more asmdefs:
@@ -2184,15 +2195,7 @@ Without the asmdefs it compiles into Assembly-CSharp with the rest.
     to 176) and with `RunAsync` and handlers that finish at once 392 to 436
     (104 to 138). Calls, resumes and table access still allocate nothing.
 
-## Planned changes (not released yet)
+## Planned changes
 
-These are decided but not implemented; see [design](design/).
-
-- **Presets:** `legacy` and `minimal` are available ([Presets](#presets));
-  `core` has its native library and the first part of `LuaScript`
-  ([XLua.Core and LuaScript](#xluacore-and-luascript)), with `Register`, its
-  `buffer` library, table handles and coroutines; what is left is in
-  [core-luascript.md](design/core-luascript.md). Part of the minimal
-  column is still to do: the type allowlist (postponed).
-- **Code generation:** done in M11: source generation replaced the "Generate
-  Code" menu ([Generate Code removed](#generate-code-removed)).
+What is decided and not done yet is in [the backlog](design/backlog.md) and in the
+[roadmap](../ROADMAP.md).
