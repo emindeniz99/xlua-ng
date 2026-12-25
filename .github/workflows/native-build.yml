@@ -149,6 +149,9 @@ jobs:
           fi
       - name: Verify Android ELF machine, 16 KB alignment and exports
         if: matrix.platform == 'android'
+        env:
+          # On for Android by default, but never with Lua 5.3 (docs/design/small-blocks.md).
+          XLUA_EXPECT_SMALL_BLOCKS: ${{ startsWith(matrix.lua, '5.3') && 'OFF' || 'ON' }}
         run: python3 -I Test/Native/check_android_elf.py artifact/Plugins/Android/libs/*/libxlua.so
       - name: Verify host exports and native regressions
         if: matrix.platform == 'linux' || matrix.platform == 'macos'

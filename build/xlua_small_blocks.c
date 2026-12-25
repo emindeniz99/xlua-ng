@@ -1,4 +1,4 @@
-/* Off unless CMake gets XLUA_SMALL_BLOCKS=ON: the blocks of up to 128 bytes that a
+/* CMake XLUA_SMALL_BLOCKS, on for Android with Lua 5.4 and 5.5, elsewhere off: the blocks of up to 128 bytes that a
  * LuaEnv's Lua state asks for come from pages of the state's own, not from malloc
  * (docs/design/small-blocks.md; the numbers are in docs/research/2026-12-25-small-blocks.md).
  *

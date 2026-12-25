@@ -1,11 +1,11 @@
 # A pool for Lua's small blocks
 
-Status: built behind the CMake option `XLUA_SMALL_BLOCKS`, off in every preset. The owner
-decides on the default after the phone test ([PHONE.md](../../Test/MobileSmoke/PHONE.md),
-step 4). The numbers are in
-[research/2026-12-25-small-blocks.md](../research/2026-12-25-small-blocks.md): with
-Android's allocator on x64 a new vector or table takes a half to a quarter of the time,
-and the mixed line 244 ns in place of 577. A phone has to confirm it first.
+Status: the CMake option `XLUA_SMALL_BLOCKS`. **On by default for Android with Lua 5.4 and
+5.5** (`legacy` and `minimal`) since 2026-12-25, after a phone had measured it; off everywhere else.
+`XLUA_SMALL_BLOCKS=OFF`, with `-D` or in the environment of the build scripts, turns it off. The
+numbers are in [research/2026-12-25-small-blocks.md](../research/2026-12-25-small-blocks.md): on a
+Moto G Play with Android 14 the nine game programs take 0.846 of the time, and the library grows
+by 3 KB (2 KB on 32 bits).
 
 ## What it is
 
@@ -29,6 +29,10 @@ to the system at once (`madvise`, on Windows `MEM_RESET`), and only their addres
 1 MB for each chunk, 256 KB on 32 bits, until the state closes. On Windows they still count
 as committed. A page with one living block stays
 whole, as with every allocator.
+
+So each `LuaEnv` that once had a peak can keep up to 256 KB of empty pages, and on 32 bits the address space of
+its peak. Android's own allocator keeps the addresses too, even after the state is closed; the pool gives them
+back then ([measured](../research/2026-12-25-small-blocks.md#on-android)).
 
 ## MemoryLimit and the statistics
 
@@ -57,10 +61,12 @@ bytes of its pages, and those of the blocks that live in them.
 - WebGL and consoles are refused by CMake until someone needs them.
 - With the address, memory and thread sanitizers the option has no effect, or they would no
   longer see a use after free.
-- Who needs it off: whoever hunts a memory fault, and a platform without the calls above.
+- Who needs it off: whoever hunts a memory fault with Scudo, GWP-ASan, memory tagging or a heap profiler,
+  which see only the pool's pages and not the blocks in them, and a platform without the calls above.
+- The Android source plugin, which Unity compiles, does not go through CMake and has no pool.
 
-## Before a decision
+## Where it is off, and what is missing
 
-1. An Android phone and an iPhone measure malloc against the arena.
-2. The owner decides on the default.
-3. Before it is on anywhere: a run on Windows.
+1. **iOS**: an iPhone has to measure it ([PHONE.md](../../Test/MobileSmoke/PHONE.md), step 4).
+2. **Windows**: its code has not run.
+3. **macOS and Linux**: the Editor's libraries. Nobody needs it there.

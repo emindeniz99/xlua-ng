@@ -5,8 +5,8 @@ string and vector. A trial on 2026-12-24 took 20 to 30 ns off every new vector w
 glibc ([table reads](2026-12-24-table-reads.md)). Android does not have glibc: version 11
 and later use Scudo on most phones, older ones jemalloc [S].
 
-The pool is `build/xlua_small_blocks.c`, which only CMake's `XLUA_SMALL_BLOCKS=ON`
-compiles, off in every preset. The design is on one page:
+The pool is `build/xlua_small_blocks.c`, behind CMake's `XLUA_SMALL_BLOCKS`: on by default for
+Android with Lua 5.4 and 5.5 since [a phone has measured it](#on-android), off elsewhere. The design is on one page:
 [design/small-blocks.md](../design/small-blocks.md).
 
 Marks: [C] confirmed by a run here, [S] secondary, [U] unconfirmed.
@@ -106,6 +106,37 @@ all of them dropped, or 49 of 50, and collected [C].
 - Android's own settings give free memory back after a while. This Scudo has Linux's, so
   only the numbers after `M_PURGE` tell what it could give back [U].
 
+## On Android
+
+**A phone** [C]: Moto G Play, Android 14, Lua 5.5.1, IL2CPP, High stripping, the app with the pool against
+the one without (`Test/MobileSmoke/phone.py`). All 24 checks passed. The nine game programs take 0.846 of the
+time (geometric mean), calls into C# about the same. After a peak of 15.0 MB, for which the pool held 13.2 MB
+for 13.1 of blocks, it held 0.6 MB for 0.1. One phone.
+
+**Android's own allocator on x64** [C]. The NDK (r30) links bionic with its Scudo into static programs, which
+run on Linux. [small-blocks/android_peak.c](small-blocks/android_peak.c): Lua 5.5.1 alone, 200,000 tables with a
+text each, `M_DECAY_TIME` 1 as Android sets it for apps [S]. MB more than at the start, "A" address space, "H" held;
+three runs within 0.3 MB, the time of a table with two fields from the same runs:
+
+| | 32 bits, Scudo | 32 bits, pool | 64 bits, Scudo | 64 bits, pool |
+|---|---:|---:|---:|---:|
+| Peak | A 46, H 40.0 | A 43, H 30.0 | H 48.1 | H 37.5 |
+| All dropped | A 46, H 40.8 | A 40, H 5.5 | H 10.7 | H 5.3 |
+| 1.5 s later | A 46, H 4.2 | A 40, H 1.7 | H 8.5 | H 3.0 |
+| 49 of 50 dropped | A 49, H 32.7 | A 43, H 26.4 | H 38.0 | H 31.7 |
+| State closed | A 47, H 29.9 | A 17, H 1.3 | H 36.5 | H 2.6 |
+| New table, ns | 260 to 371 | 98 to 176 | 169 to 216 | 83 to 94 |
+
+- So the pool never held more than Scudo here. "State closed" is measured at once, without waiting for Scudo's decay.
+- On 32 bits Scudo keeps the address space of a peak, even after the state is closed. The pool keeps it while the state is open.
+- A 32-bit process limited to 300 MB, filled until Lua had no memory left: with the pool Lua raised its error, the next
+  scripts ran and the state closed, but tables of 50,000 still failed, since the pool kept its addresses. With Scudo the
+  process ended ("Scudo ERROR: out of memory") at the first such peak.
+
+**Many environments** [C], glibc, x64: 1,000 open states hold 33 KB each with the pool and 24 without, and 387 against
+454 KB after a peak of 2,000 tables each. After closing all of them 12 MB stay, against 443. Each state takes 1 MB of
+address space, on 32 bits 256 KB.
+
 ## Found on the way
 
 The first arena let only eight empty pages wait. With 100,000 live tables each collection
@@ -137,7 +168,14 @@ into the pool, so shrinking can fail. Lua 5.3 relies on it never failing
 block would later go back to the wrong place. Lua 5.4 allows the failure (its
 `doc/readme.html`, changes since 5.3) [C]. CMake refuses the option on 5.3.
 
-Not measured [U]: a phone, the speed on ARM64, Apple's and Windows' malloc, Android's own
-build of Scudo with memory tagging. The Windows code compiles with MinGW and has not run;
+- **For the default on Android** [C]: `small_blocks.c` as Android programs for all four ABIs
+  (ARM ones under QEMU) with 5.5.1 and 5.4.9; every binding mode of the managed suite with the pool under UBSan and the
+  C API checks; `sanitize.sh` with the option on; the suite with `THREAD_SAFE`, and four threads that call into 100
+  environments while they are disposed; a second soak of 10 minutes with 28,225 states (17.6 MB at the start, 19.4 at the
+  end) and 300,000 frames of [Test/Soak](../../Test/Soak/README.md) on Mono and .NET, flat.
+- An environment with `LuaOptions`, so also one with a `MemoryLimit`, and `LuaScript` have no pool. Nothing changes for them.
+
+Not measured [U]: a second phone, Android below 14 (jemalloc on 8 to 10), a 32-bit phone, Lua 5.4 on a phone, Apple's and
+Windows' malloc, Android's Scudo with memory tagging. The Windows code compiles with MinGW and has not run;
 Apple's has not been compiled. LuaJIT brings an allocator of its own, and nothing changes
 for it.

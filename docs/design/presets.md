@@ -55,6 +55,7 @@ Three presets. `legacy` is the default for now; switching the default to
 | `mime.c` (CMake `XLUA_MIME`, done) | ✓ | ✗ | ✗ | |
 | Memory leak checker (CMake `XLUA_LEAK_CHECKER`, done) | ✓ | ✗ | ✗ | on |
 | Memory snapshot walk for `LuaEnv.TakeMemorySnapshot()` (CMake `XLUA_MEMORY_SNAPSHOT`, done) | desktop and iOS on; Android, OpenHarmony, UWP, Switch off | ✗; iOS, tvOS and visionOS static libraries keep it (2026-10-18: Development players link it, release players leave it out) | ✗ | on |
+| Pool for the small blocks of a `LuaEnv` (CMake `XLUA_SMALL_BLOCKS`, 2026-12-25; [small-blocks.md](small-blocks.md)) | Android with Lua 5.4 and 5.5 on; elsewhere opt-in | the same | ✗ | |
 | uint64 helpers (i64lib on 5.3+; CMake `XLUA_UINT64`, done; LuaJIT always) | ✓ | ✓ | ✗ | |
 | `io` library (CMake `XLUA_LIBS`, done) | ✓ | ✗ | ✗ | |
 | `os` library (`XLUA_LIBS` drops it whole; CMake `XLUA_OS_FULL=OFF` keeps the subset, done) | ✓ | `time`, `clock`, `date`, `difftime` | ✗ | |
@@ -476,6 +477,7 @@ the environment wins over the preset:
 | `XLUA_BYTECODE_ONLY` ([below](#bytecode-options-as-implemented)) | `OFF` | `OFF` |
 | `XLUA_ICF` | `ON` | `ON` |
 | `XLUA_SIZE_FLAGS` | Android and OpenHarmony | the same |
+| `XLUA_SMALL_BLOCKS` ([design](small-blocks.md)) | `ON` for Android with Lua 5.4 and 5.5, `OFF` elsewhere; refused with 5.3 and LuaJIT | the same |
 
 Not implemented, so minimal still has it: the type allowlist. The WebGL build (`xlua_webgl.cpp`)
 and the Android source plugin do not go through CMake and keep every native part;
@@ -778,6 +780,7 @@ LuaSocket, `linit.c`, `lundump.c`, `ldump.c` or libdl:
 | `XLUA_HARDEN`, `XLUA_CHEAP_HARDEN`, `XLUA_ICF`, `XLUA_SIZE_FLAGS` | as in legacy |
 | `XLUA_TRUSTED_BYTECODE` ([below](#bytecode-options-as-implemented)) | `OFF`; `ON` adds `lundump.c` back |
 | `XLUA_BYTECODE_ONLY` | refused (the sandbox loads text) |
+| `XLUA_SMALL_BLOCKS` | `OFF`; refused (`LuaScript` counts and limits its memory) |
 
 LuaJIT and Lua 5.3 stop the configuration. `XLUA_LUASCRIPT=ON` adds the same
 sandbox to `legacy` and `minimal`; it stays off there (accepted by the owner
