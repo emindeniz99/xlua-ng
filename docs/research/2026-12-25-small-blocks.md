@@ -5,7 +5,7 @@ string and vector. A trial on 2026-12-24 took 20 to 30 ns off every new vector w
 glibc ([table reads](2026-12-24-table-reads.md)). Android does not have glibc: version 11
 and later use Scudo on most phones, older ones jemalloc [S].
 
-This is a trial: `build/xlua_small_blocks.c`, which only CMake's `XLUA_SMALL_BLOCKS=ON`
+The pool is `build/xlua_small_blocks.c`, which only CMake's `XLUA_SMALL_BLOCKS=ON`
 compiles, off in every preset. The design is on one page:
 [design/small-blocks.md](../design/small-blocks.md).
 
@@ -115,13 +115,14 @@ glibc. As many now wait as are in use.
 ## How it was checked
 
 - `Test/Native/small_blocks_check.py`: random blocks beside a list of what each holds, every
-  request for memory refused in turn, nothing left after `lua_close`, four threads. It
+  request for memory refused in turn, nothing left after `lua_close`, 1,000 states open at
+  once, four threads. It covers every line and branch of the pool. It
   passes on 5.5.1 and 5.4.9 with the undefined-behaviour sanitizer, and 5.5.1 as ARM64 code
   under QEMU. Four planted faults (a byte not copied, a chunk kept, a second free, no page
   given back) each fail it [C].
 - With the address and thread sanitizers the state uses malloc [C].
 - Libraries with the option pass `native_regression.py`, `check_exports.py` and the managed
-  suite (585 tests in both modes) on 5.5.1 and 5.4.9, and on 5.5.1 with the source
+  suite (586 tests in both modes) on 5.5.1 and 5.4.9, and on 5.5.1 with the source
   generator [C].
 
 That test found that **Lua 5.3 cannot have the pool**. A block that shrinks to 128 bytes moves

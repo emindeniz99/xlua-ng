@@ -1,4 +1,4 @@
-/* A trial, off unless CMake gets XLUA_SMALL_BLOCKS=ON: the blocks of up to 128 bytes that a
+/* Off unless CMake gets XLUA_SMALL_BLOCKS=ON: the blocks of up to 128 bytes that a
  * LuaEnv's Lua state asks for come from pages of the state's own, not from malloc
  * (docs/design/small-blocks.md; the numbers are in docs/research/2026-12-25-small-blocks.md).
  *
@@ -31,6 +31,11 @@
 
 lua_State *xlua_small_newstate(lua_Alloc alloc, void *ud SEED_PARAMETER);
 
+/* xlua.small_blocks() in Lua (xlua.c registers it): the bytes of the pages that the state's
+ * pool holds, and the bytes of the blocks that live in them. Nothing for a state whose
+ * allocator is another. */
+int xlua_small_blocks_usage(lua_State *L);
+
 /* The sanitizers see a use after free or an overrun only in blocks of malloc. */
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_HWADDRESS__)
 #define PLAIN_MALLOC
@@ -44,6 +49,11 @@ lua_State *xlua_small_newstate(lua_Alloc alloc, void *ud SEED_PARAMETER);
 
 lua_State *xlua_small_newstate(lua_Alloc alloc, void *ud SEED_PARAMETER) {
 	return lua_newstate(alloc, ud SEED_ARGUMENT);
+}
+
+int xlua_small_blocks_usage(lua_State *L) {
+	(void)L;
+	return 0;
 }
 
 #else
@@ -128,6 +138,10 @@ static void remove_room(arena *a, page *p) {
 	}
 }
 
+static char *first_page(void *chunk) {
+	return (char *)chunk + ((PAGE - ((uintptr_t)chunk & (PAGE - 1))) & (PAGE - 1));
+}
+
 /* Another chunk, its pages idle: 0 when there is no memory. */
 static int add_chunk(arena *a) {
 	const size_t pages = (a->chunk_count + 1) * (CHUNK / PAGE);
@@ -150,8 +164,7 @@ static int add_chunk(arena *a) {
 		return 0;
 	}
 	a->chunks[a->chunk_count++] = chunk;
-	at = chunk + ((PAGE - ((uintptr_t)chunk & (PAGE - 1))) & (PAGE - 1));
-	for (; at + PAGE <= chunk + CHUNK; at += PAGE) {
+	for (at = first_page(chunk); at + PAGE <= chunk + CHUNK; at += PAGE) {
 		a->idle[a->idles++] = (page *)(void *)at;
 	}
 	return 1;
@@ -281,6 +294,26 @@ static void *small_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
 		free_block(a, ptr, osize);
 	}
 	return to;
+}
+
+int xlua_small_blocks_usage(lua_State *L) {
+	void *ud;
+	const arena *a;
+	size_t i, live = 0;
+	if (lua_getallocf(L, &ud) != small_alloc) {
+		return 0;
+	}
+	a = (const arena *)ud;
+	for (i = 0; i < a->chunk_count; i++) {
+		const char *at = first_page(a->chunks[i]);
+		for (; at + PAGE <= (const char *)a->chunks[i] + CHUNK; at += PAGE) {
+			const page *p = (const page *)(const void *)at;
+			live += (size_t)p->live * p->size; /* 0 in a page that is not in use */
+		}
+	}
+	lua_pushnumber(L, (lua_Number)((a->used + a->waitings) * PAGE));
+	lua_pushnumber(L, (lua_Number)live);
+	return 2;
 }
 
 lua_State *xlua_small_newstate(lua_Alloc alloc, void *ud SEED_PARAMETER) {

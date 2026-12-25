@@ -643,13 +643,13 @@ if (XLUA_TRUSTED_BYTECODE)
     endif ()
 endif ()
 
-# A trial, off in every preset (docs/design/small-blocks.md): LuaEnv's state takes blocks of
+# Off in every preset (docs/design/small-blocks.md): LuaEnv's state takes blocks of
 # up to 128 bytes from pages of its own instead of malloc. lauxlib.c's luaL_newstate reaches
 # it through the renamed lua_newstate, so Lua's files stay as they are. States with limits
 # (xlua_core_newstate) keep their allocator. Takes its default from the environment.
 set (xlua_preset_XLUA_SMALL_BLOCKS OFF)
 xlua_option_default (XLUA_SMALL_BLOCKS)
-option ( XLUA_SMALL_BLOCKS "Trial: a pool for the small blocks of LuaEnv's Lua state (Lua 5.4 and 5.5, bridge presets)" ${XLUA_SMALL_BLOCKS_DEFAULT} )
+option ( XLUA_SMALL_BLOCKS "A pool for the small blocks of LuaEnv's Lua state (Lua 5.4 and 5.5, bridge presets)" ${XLUA_SMALL_BLOCKS_DEFAULT} )
 if (XLUA_SMALL_BLOCKS)
     if (USING_LUAJIT)
         message (FATAL_ERROR "XLUA_SMALL_BLOCKS is not available on LuaJIT, which has an allocator of its own")
@@ -667,8 +667,9 @@ if (XLUA_SMALL_BLOCKS)
     endif ()
     list (APPEND XLUA_CORE_SOURCES xlua_small_blocks.c)
     set_property( SOURCE ${LUA_SRC_PATH}/lauxlib.c APPEND PROPERTY COMPILE_DEFINITIONS lua_newstate=xlua_small_newstate )
+    set_property( SOURCE xlua.c APPEND PROPERTY COMPILE_DEFINITIONS XLUA_SMALL_BLOCKS )  # xlua.small_blocks()
 endif ()
-message (STATUS "Small blocks (trial): ${XLUA_SMALL_BLOCKS}")
+message (STATUS "Small blocks: ${XLUA_SMALL_BLOCKS}")
 message (STATUS "Bytecode only: ${XLUA_BYTECODE_ONLY}, trusted bytecode: ${XLUA_TRUSTED_BYTECODE}")
 # xlua_build_info(): what the library contains, for the errors of the C# side.
 # Without spaces, quotes or semicolons, which generators escape differently.
@@ -688,7 +689,7 @@ foreach (xlua_build_option OS_FULL LOADLIB DOFILE LUASOCKET MIME LUASCRIPT BUFFE
     string (TOLOWER "${xlua_build_option}" xlua_build_option)
     string (APPEND xlua_build_info ",${xlua_build_option}=${xlua_build_value}")
 endforeach ()
-if (XLUA_SMALL_BLOCKS) # only then, as it is a trial
+if (XLUA_SMALL_BLOCKS) # only then, so that the default build stays as it is
     string (APPEND xlua_build_info ",small_blocks=on")
 endif ()
 set_property( SOURCE xlua_core.c APPEND PROPERTY COMPILE_DEFINITIONS "XLUA_BUILD_INFO=\"${xlua_build_info}\"" )

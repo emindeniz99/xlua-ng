@@ -1,7 +1,8 @@
 # A pool for Lua's small blocks
 
-Status: a trial behind the CMake option `XLUA_SMALL_BLOCKS`, off in every preset; not
-decided. The numbers are in
+Status: built behind the CMake option `XLUA_SMALL_BLOCKS`, off in every preset. The owner
+decides on the default after the phone test ([PHONE.md](../../Test/MobileSmoke/PHONE.md),
+step 4). The numbers are in
 [research/2026-12-25-small-blocks.md](../research/2026-12-25-small-blocks.md): with
 Android's allocator on x64 a new vector or table takes a half to a quarter of the time,
 and the mixed line 244 ns in place of 577. A phone has to confirm it first.
@@ -31,13 +32,13 @@ whole, as with every allocator.
 
 ## MemoryLimit and the statistics
 
-The trial leaves them alone: a state with limits (`LuaEnv` with `LuaOptions`, `LuaScript`)
+The option leaves them alone: a state with limits (`LuaEnv` with `LuaOptions`, `LuaScript`)
 keeps `xlua_core_alloc` and malloc. If it gets the pool, nothing changes in what they
 count. `xlua_core_alloc` counts the bytes that Lua asks for,
 before it asks for the block, and the arena takes only the place of its `realloc` and `free`.
 Refusals, the overdraft and `MemoryPeak` stay. As today, the count is not what the
-process holds. One number would be new and useful: the memory of the arena's pages
-(`MemoryReserved`).
+process holds. What the pool holds has its own numbers, `xlua.small_blocks()` in Lua: the
+bytes of its pages, and those of the blocks that live in them.
 
 ## What LuaScript would need
 
@@ -60,7 +61,6 @@ process holds. One number would be new and useful: the memory of the arena's pag
 
 ## Before a decision
 
-1. Measure on an Android phone and an iPhone, malloc against the arena.
-2. The owner decides on the default, and on `LuaScript`.
-3. Then what the trial lacks: a run on Windows and on Apple's systems, the soak test, coverage at
-   100%, and a row in the CI.
+1. An Android phone and an iPhone measure malloc against the arena.
+2. The owner decides on the default.
+3. Before it is on anywhere: a run on Windows, the soak test and a row in the CI.

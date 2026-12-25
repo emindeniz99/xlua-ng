@@ -157,6 +157,57 @@ static void refusals_in_scripts(void) {
 	}
 }
 
+#if !defined(PLAIN_MALLOC)
+/* The numbers of xlua.small_blocks(). */
+static void usage(lua_State *L, double *held_bytes, double *live) {
+	CHECK(xlua_small_blocks_usage(L) == 2);
+	*held_bytes = lua_tonumber(L, -2);
+	*live = lua_tonumber(L, -1);
+	lua_pop(L, 2);
+	CHECK(*live > 0 && *live <= *held_bytes);
+}
+
+static void numbers(void) {
+	double held0, live0, held1, live1, held2, live2; /* at the start, with 20,000 tables, without them */
+	lua_State *L = new_state(), *other = luaL_newstate();
+	CHECK(L != NULL && other != NULL && xlua_small_blocks_usage(other) == 0);
+	lua_close(other);
+	luaL_openlibs(L);
+	lua_gc(L, LUA_GCCOLLECT);
+	usage(L, &held0, &live0);
+	CHECK(luaL_loadstring(L, "t = {} for i = 1, 20000 do t[i] = {i, i} end") == 0 && lua_pcall(L, 0, 0, 0) == 0);
+	usage(L, &held1, &live1);
+	CHECK(live1 - live0 > 20000 * 64 && held1 < live1 * 1.2);
+	CHECK(luaL_loadstring(L, "t = nil collectgarbage() collectgarbage()") == 0 && lua_pcall(L, 0, 0, 0) == 0);
+	usage(L, &held2, &live2);
+	/* A page or two of each class are in use, as many wait, and WAITING more. */
+	CHECK(live2 < live0 + 4096 && held2 <= (WAITING + 2 * (CLASSES + 2)) * (double)PAGE);
+	lua_close(L);
+	CHECK(held == 0);
+}
+#endif
+
+/* 1,000 states at once, closed in another order, and 1,000 one after the other. */
+static void many_states(void) {
+	enum { N = 1000 };
+	static lua_State *states[N];
+	int i;
+	for (i = 0; i < 2 * N; i++) {
+		lua_State *L = new_state();
+		CHECK(L != NULL);
+		luaL_openlibs(L);
+		CHECK(luaL_loadstring(L, "local t = {} for i = 1, 100 do t[i] = {name = 'n' .. i} end return #t") == 0 && lua_pcall(L, 0, 1, 0) == 0
+			&& lua_tointeger(L, -1) == 100);
+		if (i < N) {
+			states[i] = L;
+			continue;
+		}
+		lua_close(L);
+		lua_close(states[(i * 7) % N]);
+	}
+	CHECK(held == 0);
+}
+
 static void *thread(void *unused) {
 	int i;
 	for (i = 0; i < 30; i++) {
@@ -179,7 +230,9 @@ int main(void) {
 	random_blocks();
 	refusals();
 	refusals_in_scripts();
+	numbers();
 #endif
+	many_states();
 	thread(NULL);
 	for (i = 0; i < 4; i++) CHECK(pthread_create(&threads[i], NULL, thread, NULL) == 0);
 	for (i = 0; i < 4; i++) pthread_join(threads[i], NULL);
