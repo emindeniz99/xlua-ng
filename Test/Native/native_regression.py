@@ -2306,6 +2306,11 @@ fakelist = setmetatable({}, {__index = function(t, k) calls = calls + 1 return k
     for table, number, done in [("list", 1, 1), ("list", 100, 1), ("list", -3, 1), ("list", 6, 0), ("list", 8, 0), ("list", 101, 0), ("sublist", 1, 0), ("sublist", 2, 1),
                                 ("fakelist", 1, 0)]:
         assert lib.xlua_ref_setfield(state, refs[table], None, number, 0, 1, 77) == done, (table, number)
+    # An integer wider than 32 bits: a 32-bit LuaJIT kept its low half.
+    for number in (2**40 + 1, -2**53, 2**31, 77):
+        assert lib.xlua_ref_setfield(state, refs["list"], None, 100, 0, 1, number) == 1
+        assert lib.xlua_ref_getfield(state, refs["list"], None, 100, 0, 1, C.byref(value), C.byref(valid)) == 3
+        assert (value.value, valid.value) == (number, 1), (value.value, number)
     assert calls() == before and lib.lua_gettop(state) == 1
     run(state, """assert(list[1] == 77 and list[100] == 77 and list[-3] == 77 and list[2] == 20.5 and list["1"] == "text" and list[6] == nil and list[8] == nil
         and list[101] == nil and rawget(sublist, 1) == nil and sublist[2] == 77 and next(fakelist) == nil)
