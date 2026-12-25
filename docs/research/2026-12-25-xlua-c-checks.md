@@ -64,14 +64,18 @@ two rounds: every value in the place of every other. No crash in any mode [C].
 | the type id in a struct's metatable changed to that of another struct, of a class, or to nonsense | an error, or the bytes read as the other type |
 | `xlua.cast` to an interface that the object does not have | an error: "must be a C# object that is a IThing" |
 | an array index that is negative or too large | an error from C#'s own check of the bounds, which the missing bridge checks do not touch |
-| an array index beyond 32 bits: `ints[2^32]` | **reads and writes element 0**: the index is cut to 32 bits. Wrong value, no memory error; open |
+| an array index beyond 32 bits: `ints[2^32]` | read and wrote element 0, as the index was cut to 32 bits: a wrong value, no memory error. Now an error that names the index and the length (`fix(runtime): refuse an index outside int`) |
 | an object after its `__gc` was called by hand | an error |
 | closing an environment whose Lua function C# holds as a delegate | refused, so no such delegate outlives it |
 | an interface, table or function of a closed environment | `ObjectDisposedException` |
 | two other threads that collect released tables while the main thread reads, writes and calls `Tick` for 4 seconds | all values right |
 | `CS.System.Type`, `GetMethod(...):Invoke` | works: reflection reaches all of .NET. Nothing in a `LuaEnv` stops it except giving the script neither `CS` nor a C# object |
 
+The same program with that repair, on .NET 10 with Lua 5.3.6 and LuaJIT 2.1, and on Mono 6.8 with Lua 5.5.1, 5.3.6 and
+LuaJIT, in the same three ways to bind: 15 runs, 7,558 to 7,907 calls a round, no crash, and the same answers except where
+the runtimes differ (LuaJIT gives numbers back as doubles).
+
 ## Not covered
 
 `build/xlua_core_sandbox.c`, `xlua_core_buffer.c`, `i64lib.c` and `memory_leak_checker.c`, which have fuzzers and checks of their own
-([Test/README.md](../../Test/README.md)); 32-bit targets, ARM64 and IL2CPP, where none of this was run for this page; C# on Mono.
+([Test/README.md](../../Test/README.md)); 32-bit targets, ARM64 and IL2CPP, where none of this was run for this page.
