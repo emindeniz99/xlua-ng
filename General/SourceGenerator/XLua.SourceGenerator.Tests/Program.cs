@@ -426,12 +426,12 @@ namespace UnityEditor { public class InitializeOnLoadMethodAttribute : System.At
             "public class OfUser { public void Two(int a) { } public void Two(string a) { } public void Use() { XLua.Binding.OverloadCounts.Add(null); } }" }, new[] { xlua })));
         const string game = @"using System;
 namespace Game {
-    public class Base { public void Name() { } public virtual void Turn() { } public int Size { get; set; } }
+    public class Base { public void Name() { } public virtual void Turn() { } public int Size { get; set; } public void Hit(int a) { } public void Only(int a) { } }
     public class Hero : Base {
         public Hero() { } public Hero(int a) { }
         public new void Name() { }
         public override void Turn() { }
-        public void One(int a) { }
+        public void One(int a) { } public void Hit(float a) { }
         public void Two(int a) { } public static void Two(string a) { } void Two(long a) { } public void Two<T>(T a) { }
         public void Span(int[] a) { } public void Span(ReadOnlySpan<int> a) { } public unsafe void Span(int* a) { } public void Span(UIntPtr a) { }
         public static bool operator ==(Hero a, Hero b) { return true; } public static bool operator !=(Hero a, Hero b) { return true; }
@@ -443,7 +443,7 @@ namespace Game {
 }";
         var run = Harness.Generate(Harness.Compile("Game", new[] { game }, new[] { xlua, lib, user }));
         Assert.Compiles(run);
-        var expected = new Dictionary<string, int> { { "Game.Hero..ctor", 2 }, { "Game.Hero.Name", 1 }, { "Game.Hero.Two", 2 }, { "Game.Hero.op_Multiply", 2 },
+        var expected = new Dictionary<string, int> { { "Game.Hero..ctor", 2 }, { "Game.Hero.Name", 1 }, { "Game.Hero.Hit", 1 }, { "Game.Base.Hit", 1 }, { "Game.Hero.Two", 2 }, { "Game.Hero.op_Multiply", 2 },
             { "Game.Hero+Inner`1.Put", 2 }, { "Game.Point..ctor", 2 }, { "Lib.Tool.Two", 2 } };
         var source = run.Source(OverloadCounts.File);
         Assert.True(source != null, "no counts");

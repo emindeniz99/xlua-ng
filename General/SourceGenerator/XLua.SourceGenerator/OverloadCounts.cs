@@ -72,8 +72,31 @@ namespace XLua.SourceGenerator
                 // One is enough where Lua would get the method of a base class instead.
                 if (count == 0 || count == 1 && (group.Key == ".ctor" || !InBase(type, group.Key))) continue;
                 typeName = typeName ?? ReflectionName(type);
-                entries.Add(Hash(typeName + "." + group.Key) << CountBits | (uint)Math.Min(count, Most));
+                Add(entries, typeName, group.Key, count);
+                if (group.Key != ".ctor") AddBases(entries, type, group);
             }
+        }
+
+        // Lua gets the methods declared here in the place of an overload of a base class that is gone, also of its only one.
+        // One with the same parameters is not missed: the method here hides it.
+        static void AddBases(SortedSet<ulong> entries, INamedTypeSymbol type, IGrouping<string, IMethodSymbol> group)
+        {
+            for (var b = type.BaseType; b != null; b = b.BaseType)
+            {
+                var inherited = b.GetMembers().OfType<IMethodSymbol>().Where(m => m.MetadataName == group.Key && IsMethod(m) && Counts(m)).ToList();
+                if (inherited.Count == 1 && !group.Any(m => SameParameters(m, inherited[0]))) Add(entries, ReflectionName(b), group.Key, 1);
+            }
+        }
+
+        static bool SameParameters(IMethodSymbol a, IMethodSymbol b)
+        {
+            return a.Parameters.Length == b.Parameters.Length
+                && a.Parameters.Zip(b.Parameters, (x, y) => SymbolEqualityComparer.Default.Equals(x.Type, y.Type)).All(same => same);
+        }
+
+        static void Add(SortedSet<ulong> entries, string typeName, string method, int count)
+        {
+            entries.Add(Hash(typeName + "." + method) << CountBits | (uint)Math.Min(count, Most));
         }
 
         static bool IsMethod(IMethodSymbol m)

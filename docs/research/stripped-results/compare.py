@@ -33,7 +33,7 @@ for level in a.levels.split(","):
     log = out / (level + ".txt")
     with open(log, "w") as f:
         subprocess.run([sys.executable, HERE.parents[2] / "Test/UnityMatrix/il2cpp_linux.py", "--unity-data", a.unity_data, "--unity-version", a.unity_version, "--plugin", a.plugin,
-                        "--output", out / level, "--stripping", level, "--ninja", "--main", a.main], stdout=f, stderr=subprocess.STDOUT, timeout=1500)
+                        "--output", out / level, "--stripping", level, "--ninja", "--main", a.main], stdout=f, stderr=subprocess.STDOUT, timeout=1500, check=True)
     results[level] = rows(log.read_text(errors="replace"))
 mono = out / "mono"
 mono.mkdir()
@@ -42,7 +42,7 @@ for f in (out / a.levels.split(",")[0] / "in").glob("*.dll"):
         shutil.copy2(f, mono)
 shutil.copy2(a.plugin, mono / "libxlua.so")
 subprocess.run(["mcs", "-out:%s" % (mono / "MonoHost.exe"), HERE / "MonoHost.cs"], check=True)
-whole = rows(subprocess.run(["mono", "MonoHost.exe"], cwd=mono, env=dict(os.environ, LD_LIBRARY_PATH="."), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300).stdout)
+whole = rows(subprocess.run(["mono", "MonoHost.exe"], cwd=mono, env=dict(os.environ, LD_LIBRARY_PATH="."), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300, check=True).stdout)
 print("| Lua asks for | Not stripped | %s |" % " | ".join(results))
 print("|---|---|%s" % ("---|" * len(results)))
 same = []

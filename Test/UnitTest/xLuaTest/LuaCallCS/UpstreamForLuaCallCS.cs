@@ -1777,7 +1777,7 @@ namespace Upstream
             Closing = env.Global.Get<Func<int, int>>("inc");
             env.DoString(@"local call = CS.Upstream.DisposedEnvBridges.CallClosing
                 local mt = {__gc = function() call() end}
-                if setmetatable({}, mt) and _VERSION ~= 'Lua 5.1' then kept = setmetatable({}, mt)
+                if _VERSION ~= 'Lua 5.1' then kept = setmetatable({}, mt) -- one object: Dispose collects garbage before it closes
                 else kept = newproxy(true) getmetatable(kept).__gc = mt.__gc end");
             Closed = 0;
             Warnings(() => env.Dispose());

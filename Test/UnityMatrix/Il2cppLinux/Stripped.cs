@@ -1,7 +1,8 @@
 using System;
 using XLua;
 
-// What xLua itself must keep when the game is stripped at High, for il2cpp_linux.py --main --stripping High.
+// What xLua itself must keep when the game is stripped at High, for il2cpp_linux.py --main --stripping High. With a library of
+// Lua 5.3 or later: it asks for integers, which LuaJIT does not have.
 static class Game
 {
     class FromTable { public int x; }

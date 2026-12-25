@@ -108,7 +108,7 @@ Both read synchronously and work on any thread: with `File` in the Editor, on de
 
 Description:
 
-This closes the LuaEnv. When C# still holds Lua functions as delegates, it logs [a warning](Faq_EN.md#why-does-luaenvdispose-warn-that-c-still-holds-lua-functions) that names them; a later call of one throws `ObjectDisposedException`, as does any other use of the LuaEnv or of what came from it. While a call of the same LuaEnv runs it throws `InvalidOperationException` and closes nothing.
+This closes the LuaEnv. When C# still holds Lua functions as delegates, it logs [a warning](Faq_EN.md#why-does-luaenvdispose-warn-that-c-still-holds-lua-functions) that names them; a later call of one throws `ObjectDisposedException`, as does any other use of the LuaEnv or of what came from it. While a call of the same LuaEnv runs on this thread it throws `InvalidOperationException` and closes nothing. With `THREAD_SAFE` or `HOTFIX_ENABLE` it waits for a call on another thread to end, and closes then.
 
 > LuaEnv usage suggestion: use only one instance globally. Call Tick periodically from Update, and call Dispose when it is not required. A thread of its own can have a LuaEnv of its own: envs on different threads run at the same time without `THREAD_SAFE`, as long as they do not share Lua values (`LuaTable`, `LuaFunction`, delegates of Lua functions).
 
@@ -588,11 +588,11 @@ Extra arguments are still ignored, and a value of the wrong kind for a class, st
 
 #### XLUA_NO_KEPT_VALUE_TYPES
 
-Leaves out the `link.xml` entry that keeps `System.Math`, `Mathf`, `Vector2`, `Vector3`, `Vector4`, `Vector2Int` and `Vector3Int` whole in IL2CPP players. The entry costs about 100 KB of a player, 31 KB when compressed ([SIZE.md](../../../build/SIZE.md#math-mathf-and-the-vectors-kept-whole-2026-12-25)). Without it a call from Lua can give [another result than in the Editor](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor), as the linker removes the overloads that no C# calls. The minimal preset has no entry: Lua reaches only generated bindings there, whose members stay.
+Leaves out the `link.xml` entry that keeps `System.Math`, `Mathf`, `Vector2`, `Vector3`, `Vector4`, `Vector2Int` and `Vector3Int` whole in IL2CPP players. The entry costs about 100 KB of a player, 31 KB when compressed ([SIZE.md](../../../build/SIZE.md#math-mathf-and-the-vectors-kept-whole-2026-12-25)). Without it a call from Lua can give [another result than in the Editor](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor), as the linker removes the overloads that no C# calls. The minimal preset has no entry, unless `XLUA_REFLECTION` brings reflection back: Lua reaches only generated bindings there, whose members stay.
 
 #### XLUA_NO_STRIPPED_WARNING
 
-A development player says when Lua calls a method, constructor or operator by reflection of which the linker removed an overload, once for each type, with the line that keeps the type ([FAQ](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor)). This define turns that off. The source generator writes the counts it needs, about 31 KB, into development players; other players and the Editor have none of it. Projects without the source generator get no message, nor does the minimal preset, in which Lua uses no reflection.
+A development player says when Lua calls a method, constructor or operator by reflection of which the linker removed an overload, once for each type, with the line that keeps the type ([FAQ](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor)). This define turns that off. The source generator writes the counts it needs, about 31 KB, into development players; other players and the Editor have none of it. Projects without the source generator get no message, nor does the minimal preset without `XLUA_REFLECTION`, in which Lua uses no reflection.
 
 #### XLUA_NO_SIGNATURE_LOADER
 
