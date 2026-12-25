@@ -92,7 +92,8 @@ Under `SPEED` the apps stand side by side, with their ratio to the first one.
 
 - **`BENCH`**: nanoseconds, the median of 5 runs of about 40 ms, then the lowest
   and the highest. `static`, `instance`, `property` and `struct` are calls from Lua
-  into C# with generated code; `instance through reflection` is one without. `C#
+  into C# with generated code; `inherited` ones are declared three classes up, as most
+  members of a component; `instance through reflection` is one without. `C#
   calls Lua` is `LuaFunction.Call`, `as Func` a delegate with two numbers.
 - **`game_`**: nine small programs in plain Lua ([games.lua](games.lua)), one
   operation each. MoonSharp's phone test runs the same text, so these lines and
