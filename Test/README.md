@@ -2945,6 +2945,7 @@ folders. `--stripping` takes the four levels of the Player Settings:
 python3 Test/UnityMatrix/il2cpp_linux.py --unity-data DATA --unity-version 6000.0.85f1 \
     --plugin build/libxlua.so --output O --stripping High
 python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --main Test/UnityMatrix/Il2cppLinux/Stripped.cs
+python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping Medium --define DEVELOPMENT_BUILD --main Test/UnityMatrix/Il2cppLinux/StrippedOverloads.cs
 python3 Test/UnityMatrix/il2cpp_linux.py ... --stripping High --define XLUA_PRESET_MINIMAL   # with a minimal plugin
 ```
 
@@ -2965,7 +2966,7 @@ programs so, and `test_gc_check.py` checks its verdict without Unity. Results:
 
 The first command keeps the suite's own types, as a game does with
 `[ReflectionUse]`. The second checks what xLua keeps for a game that marks
-nothing. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
+nothing, the third the message of a development player about removed overloads. Results: [il2cpp-package.md](../docs/research/il2cpp-package.md).
 With a LuaJIT library as `--plugin`, the cases that make and close environments also check what `LuaEnv.Dispose` does
 about old values on the stack (`ClearStackBelow`): without it four of them fail there, and none with Lua 5.5.
 The program contains Unity's libil2cpp, so keep it on your machine.

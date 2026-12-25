@@ -117,6 +117,12 @@ Engine and .NET types are affected at every stripping level, your own types from
 [assembly: XLua.ReflectionUse(typeof(UnityEngine.Color))]
 ```
 
+A development build tells you which types need it, when Lua first calls such a method:
+
+> xLua: Shop.Half.Of has 1 of its 2 overloads in this player, as the linker removed what no C# calls. Lua may get another result than in the Editor. Keep the type: [assembly: XLua.ReflectionUse(typeof(Shop.Half))]. This is said once for each type.
+
+It does not see a missing operator `==`, property or field, and it speaks for every missing overload, also when the right one is still there.
+
 Two defines turn some of these cases into errors, but do not replace the attribute: with `XLUA_STRICT_INT_RANGE` the last row raises `value out of range`, and with `XLUA_STRICT_ARGUMENTS` an enum for which only an `int` overload is left raises `number expected`. The other rows stay as they are. The whole list: [2026-12-25-stripped-results.md](../../../docs/research/2026-12-25-stripped-results.md).
 
 ## Where is the native plugin source, and how do I build it?
