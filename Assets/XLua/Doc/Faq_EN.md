@@ -99,6 +99,26 @@ xLua cannot tell a stripped member from a misspelt one, so it gives no warning; 
 
 **A Lua table gives null for a class in C#** for the same reason, from Medium stripping up: xLua creates the object through reflection, and the linker removed a constructor that no C# code calls. `LuaTable.Get<T>`, `GetInPath<T>`, `Cast<T>` and `LuaFunction.Func` keep the constructor of the class you name there. For a class that a table reaches another way (the type of a field, the elements of a list, a delegate's result), put `[Preserve]` on its constructor or `[ReflectionUse]` on the class.
 
+## Why does a call give another result on the phone than in the Editor?
+
+**Another member may have answered.** The same stripping removes one overload and leaves another, and Lua then calls what is left, without an error. With `[LuaCallCSharp]` or `[ReflectionUse]` on the type it does not happen. Without them, when C# uses only the second one of each pair:
+
+| Lua calls | In the Editor | In the player |
+|---|---|---|
+| `o:Half(5)` of `int Half(int)` and `float Half(float)` | 2 | 2.5 |
+| `o:M('a')` of `M(string)` and `M(object)` | `M(string)` | `M(object)` |
+| `o:Name()` of a class that hides its base's with `new` | the class's | the base's |
+| `a == b` with an operator `==` that `Equals` does not use | true | false |
+| `o:M(4294967301)` of `M(long)` and `M(int)` | 4294967301 | 5 |
+
+Engine and .NET types are affected at every stripping level, your own types from Medium up. xLua keeps `Math`, `Mathf` and the vector types whole ([XLUA_NO_KEPT_VALUE_TYPES](XLua_API_EN.md#xlua_no_kept_value_types)). For any other type that Lua uses without bindings, for example `Color`, `Quaternion` or `Random`:
+
+```csharp
+[assembly: XLua.ReflectionUse(typeof(UnityEngine.Color))]
+```
+
+Two defines turn some of these cases into errors, but do not replace the attribute: with `XLUA_STRICT_INT_RANGE` the last row raises `value out of range`, and with `XLUA_STRICT_ARGUMENTS` an enum for which only an `int` overload is left raises `number expected`. The other rows stay as they are. The whole list: [2026-12-25-stripped-results.md](../../../docs/research/2026-12-25-stripped-results.md).
+
 ## Where is the native plugin source, and how do I build it?
 
 Native sources and build scripts are under [`build`](../../../build). Read [native plugin compatibility and build instructions](../../../build/README.md) first. This fork provides Lua 5.3, 5.4, 5.5, and LuaJIT scripts; choose the runtime explicitly and use a separate output directory for each runtime.

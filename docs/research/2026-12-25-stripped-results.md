@@ -68,12 +68,14 @@ conversion of arguments, stripped or not.
 
 What is left depends on what the game, Unity and .NET call, so another game has another list. The 1 comes
 from `Max(int, int)`: xLua cuts a number to 32 bits for an `int`, and the overload for `long` is gone.
-With `XLUA_STRICT_INT_RANGE` such a number raises an error instead
-([MIGRATING.md](../MIGRATING.md); not run here). 3.0 for 3 shows when a script writes the number into a text.
+With `XLUA_STRICT_INT_RANGE` `M(4294967301)` raises an error where
+only `M(int)` is left; with `XLUA_STRICT_ARGUMENTS` it stays 5, but an enum for an `int` raises [C]. 3.0 for 3 shows when a script writes the number into a text.
 
 ## Can xLua say it?
 
-Proposals. Nothing is built.
+Three proposals. The first is built for `Math`, `Mathf` and the vectors: with the native code the whole list below cost 148 KB
+of a player, and these seven 99 KB ([SIZE.md](../../build/SIZE.md#math-mathf-and-the-vectors-kept-whole-2026-12-25)). The tables above
+are from before it.
 
 1. **Keep the types that nearly every script uses**, in `link.xml` with `required="0"` as for `KeyedCollection`.
    This repairs most of what happens at Minimal. The size of all linked
@@ -85,7 +87,7 @@ Proposals. Nothing is built.
    | and `Vector2`, `3`, `4`, `Vector2Int`, `3Int`, `Quaternion`, `Color`, `Color32`, `Random`, `Rect`, `Bounds` | 41 KB | 39 KB |
    | and `Convert`, `BitConverter`, `TimeSpan`, `DateTime`, `String`, `Version`, `Guid`, `StringBuilder` | 95 KB | 121 KB |
 
-   The size of the native code was not measured [U]. A game that has generated bindings for `Vector3` pays less.
+   A game that has generated bindings for `Vector3` pays less.
 
 2. **A message at the first use, in development builds.** A stripped player cannot know what is missing, but the
    Editor can tell it. Before a development build, xLua's editor code writes a list of the names that more than

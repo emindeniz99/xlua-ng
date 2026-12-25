@@ -167,6 +167,15 @@ static class ConfigListsCheck
             if (args.Contains("armv7")) UnityEditor.PlayerSettings.Android.targetArchitectures |= UnityEditor.AndroidArchitecture.ARMv7;
             CSObjectWrapEditor.SetupValidator.ValidateFromMenu();
         }
+        else if (args.Contains("mergexml"))
+        {
+            // A type that a fragment keeps in part and in every game, and a later one whole where it is used.
+            Console.WriteLine("LINKXML: " + XLua.SourceGenChecks.MergeLinkXml(new[]
+            {
+                "<linker><assembly fullname=\"a\"><type fullname=\"T\"><method name=\"M\"/></type><type fullname=\"W\" preserve=\"all\"/></assembly></linker>",
+                "<linker><assembly fullname=\"a\"><type fullname=\"T\" preserve=\"all\" required=\"0\"/><type fullname=\"U\" preserve=\"all\" required=\"0\"/><type fullname=\"W\" preserve=\"all\" required=\"0\"/></assembly></linker>",
+            }).Replace("\r", "").Replace("\n", ""));
+        }
         else if (args.Contains("linkxml"))
         {
             Console.WriteLine("LINKXML: " + XLua.SourceGenChecks.MergedLinkXml().Replace("\r", "").Replace("\n", ""));

@@ -586,6 +586,10 @@ Off unless you define it, in every preset. The [quick start](../../../README.md#
 
 Extra arguments are still ignored, and a value of the wrong kind for a class, string or delegate parameter still becomes null. Overloaded methods, constructors and methods with default values check their arguments with or without the define. It adds about 0.1 to 0.2 µs to a call of a generated binding (Mono, desktop); without it the generated code is the same as if the option did not exist. A release build may leave it out: scripts that ran without such an error behave the same.
 
+#### XLUA_NO_KEPT_VALUE_TYPES
+
+Leaves out the `link.xml` entry that keeps `System.Math`, `Mathf`, `Vector2`, `Vector3`, `Vector4`, `Vector2Int` and `Vector3Int` whole in IL2CPP players. The entry costs about 100 KB of a player, 31 KB when compressed ([SIZE.md](../../../build/SIZE.md#math-mathf-and-the-vectors-kept-whole-2026-12-25)). Without it a call from Lua can give [another result than in the Editor](Faq_EN.md#why-does-a-call-give-another-result-on-the-phone-than-in-the-editor), as the linker removes the overloads that no C# calls. The minimal preset has no entry: Lua reaches only generated bindings there, whose members stay.
+
 #### XLUA_NO_SIGNATURE_LOADER
 
 Leaves `SignatureLoader` out of the build. Without it the RSA and SHA-256 code from `System.Security.Cryptography` is not linked: on Android with Minimal managed stripping that is 239,384 bytes of APK; Medium stripping already removes it when nothing calls it. Projects that sign their Lua sources need `SignatureLoader`; see [Source Code Signatures](signature.md).

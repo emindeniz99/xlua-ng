@@ -46,6 +46,11 @@ static class Game
             var cast = env.Global.Get<LuaTable>("t").Cast<FromCast>();
             Check("Cast<class>", cast == null ? (object)null : cast.x, 5);
             Check("results of a method with in parameters", env.DoString("return select('#', R.Sum(1, 2))")[0], 1L);
+            // Overloads that no C# calls (ValueTypesXml).
+            Check("Math.Max of large integers", env.DoString("return CS.System.Math.Max(9007199254740993, 1)")[0], 9007199254740993L);
+            Check("Mathf.Abs of an integer", env.DoString("return math.type(CS.UnityEngine.Mathf.Abs(-3))")[0], "integer");
+            Check("Mathf.Max of three", env.DoString("return CS.UnityEngine.Mathf.Max(1, 2, 3)")[0], 3L);
+            Check("number * Vector3", env.DoString("return (2 * CS.UnityEngine.Vector3(1, 2, 3)).y")[0], 4.0);
             var items = new Items();
             items.Add("a"); // its key is 1, its position 0
             items.Add("four");
