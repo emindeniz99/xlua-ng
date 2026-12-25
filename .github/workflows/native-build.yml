@@ -219,9 +219,10 @@ jobs:
           done
           exit "$status"
       # The pair the package ships on desktop: scripts must not reach what a minimal library lacks.
+      # Without --source-gen the script turns reflection back on, and a test that needs it passes unlisted.
       - name: Run managed suite with the minimal preset on the default library (XLUA_REDUCED_LIBS)
         if: matrix.platform == 'linux' && matrix.lua == '5.5.1'
-        run: python3 Test/Native/run_managed.py --define XLUA_PRESET_MINIMAL --native-modules "" --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/managed-tests/minimal-default-library"
+        run: python3 Test/Native/run_managed.py --define XLUA_PRESET_MINIMAL --source-gen --native-modules "" --plugin artifact/Plugins/x86_64/libxlua.so --output "$RUNNER_TEMP/managed-tests/minimal-default-library"
       # The script takes no plugin and no Lua version, so one leg is enough: the shortest.
       - name: Check script signing tools and SignatureLoader
         if: matrix.platform == 'linux' && matrix.lua == '5.3.6'
