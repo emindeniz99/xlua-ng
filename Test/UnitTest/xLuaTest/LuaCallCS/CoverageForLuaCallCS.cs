@@ -3755,6 +3755,20 @@ namespace Coverage
     [LuaCallCSharp]
     public class ByIntChild : ByInt { public int Own = 1; }
 
+    // Lists, whose int is a position: generated, emitted and, as it is internal, reflected.
+    [LuaCallCSharp]
+    public class ListGenerated : List<int> { public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
+    public class ListEmitted : List<int> { public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
+    internal class ListReflected : List<int> { public new int this[int i] { get { return base[i]; } set { base[i] = value; } } }
+
+    // A list too, but its int is a key.
+    public class Keyed : System.Collections.ObjectModel.KeyedCollection<int, string>
+    {
+        protected override int GetKeyForItem(string item) { return int.Parse(item); }
+        public static object Reflected() { return new ListReflected(); }
+        public static Dictionary<int, string> Dictionary() { return new Dictionary<int, string>(); }
+    }
+
     [LuaCallCSharp]
     public class ByByte
     {

@@ -416,6 +416,16 @@ namespace XLua.LuaDLL
             return (int)value;
         }
 
+        // The position in a list (Utils.IndexIsPosition): as xlua_checkint32,
+        // but one outside int raises instead of wrapping, which would read or
+        // write another element.
+        public static int xlua_checkindex(IntPtr L, int index)
+        {
+            long value = xlua_checkinteger(L, index);
+            if (value < int.MinValue || value > int.MaxValue) throw integerError(L, index, "index " + value + " is outside the range of int", true);
+            return (int)value;
+        }
+
         public static uint xlua_checkuint32(IntPtr L, int index)
         {
             int valid;

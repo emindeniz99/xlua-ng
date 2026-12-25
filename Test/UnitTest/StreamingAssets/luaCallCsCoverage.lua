@@ -2378,6 +2378,72 @@ function CMyTestCaseLuaCallCSCoverage.CaseIndexerByInteger(self)
     ASSERT_EQ(pcall(index, {}, 1) and index({}, 1) or nil, nil)
 end
 
+-- An index outside int is refused. It was cut to 32 bits: a[2^32] read and wrote
+-- element 0. The same for the position in a list, in every way to bind it. The
+-- int of any other indexer is a key and wraps: a hash or a colour is ordinary there.
+function CMyTestCaseLuaCallCSCoverage.CaseIndexOutsideInt(self)
+    local C = CS.Coverage
+    local outside = { 2^31, 2^32, -2^32, 2^40 + 1, 2^53, -2^31 - 1 }
+
+    for _, a in ipairs({ C.Probe.Doubles(), C.Probe.Decimals(), C.Probe.Strings() }) do
+        local first = a[0]
+        for _, i in ipairs(outside) do
+            local text = "index out of range! i =" .. string.format("%.0f", i) .. ", array.Length=" .. a.Length
+            expectError(text, function() return a[i] end)
+            expectError(text, function() a[i] = a[1] end)
+        end
+        for _, i in ipairs({ 0.5, 1.5, 0/0, 1/0 }) do
+            expectError("number has no integer representation", function() return a[i] end)
+            expectError("number has no integer representation", function() a[i] = a[1] end)
+        end
+        ASSERT_EQ(a[0], first)
+        ASSERT_EQ(a[1.0], a[1])
+        expectError("", function() return a[-1] end)
+    end
+    -- pairs of an array: a control value that no element has ends the loop.
+    if rawget(_G, "jit") == nil then
+        local a = C.Probe.Doubles()
+        local next = pairs(a)
+        ASSERT_EQ(next(a, 0), 1)
+        ASSERT_EQ(next(a, 2^32), nil)
+        ASSERT_EQ(next(a, math.maxinteger), nil)
+    end
+
+    local reflection = not CS.LuaTestCommon.NoReflection()
+    local lists = { C.ListGenerated() }
+    if reflection then
+        lists[2], lists[3], lists[4] = C.ListEmitted(), C.Keyed.Reflected(), C.ReflectedCalls.Ints()
+    end
+    for _, o in ipairs(lists) do
+        if o.Count == 0 then o:Add(4) end
+        o[0] = 5
+        for _, i in ipairs(outside) do
+            local text = "index " .. string.format("%.0f", i) .. " is outside the range of int"
+            expectError(text, function() return o[i] end)
+            expectError(text, function() o[i] = 7 end)
+        end
+        ASSERT_EQ(o[0], 5)
+    end
+
+    if not CS.BridgeHardening.Defines.StrictIntRange() then
+        local colour, signed = 0xFF8800FF, 0xFF8800FF - 2^32
+        ASSERT_EQ(C.ByInt()[colour], "at " .. string.format("%.0f", signed))
+        if reflection then
+            for _, o in ipairs({ C.ShapesIndexerReflected(), CS.Upstream.EnvReflectionCache.Make() }) do
+                o[colour] = 3
+                ASSERT_EQ(o[signed], 3)
+                ASSERT_EQ(o[colour], 3)
+            end
+            local d = C.Keyed.Dictionary()
+            d[colour] = "red"
+            ASSERT_EQ(d[signed], "red")
+            local keyed = C.Keyed()
+            keyed:Add(string.format("%.0f", signed))
+            ASSERT_EQ(keyed[colour], string.format("%.0f", signed))
+        end
+    end
+end
+
 -- The fields of a packed struct, which xlua.c reads and writes, are those of a
 -- class with the same fields, which C# does: values, conversions and errors.
 function CMyTestCaseLuaCallCSCoverage.CaseStructFields(self)

@@ -416,6 +416,28 @@ namespace XLua
 			return key.IsByRef ? key.GetElementType() : key;
 		}
 
+		// Whether the int of an indexer that type declares is a position in a
+		// list, which does not wrap (xlua_checkindex): type implements IList or
+		// IList<T>. Any other int is a key, for which a script may use a hash or
+		// a colour above int.MaxValue, and wraps. So is the int of an indexer
+		// by a type parameter: KeyedCollection<int, T> and OrderedDictionary<int, V>
+		// are lists too. Wrappers.cs IndexKey has the same rule.
+		internal static bool IndexIsPosition(Type type)
+		{
+			if (!isList(type) && !Array.Exists(type.GetInterfaces(), isList)) return false;
+			if (!type.IsGenericType()) return true;
+			return !Array.Exists(type.GetGenericTypeDefinition().GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly), p =>
+			{
+				var keys = p.GetIndexParameters();
+				return keys.Length == 1 && keys[0].ParameterType.IsGenericParameter;
+			});
+		}
+
+		static bool isList(Type type)
+		{
+			return type == typeof(System.Collections.IList) || (type.IsGenericType() && type.GetGenericTypeDefinition() == typeof(IList<>));
+		}
+
 		// The indexer of props whose key type fits the key at index 2 best
 		// (OverloadScore), or -1; the first that matches when no two keys can
 		// match the same value with different costs.
@@ -423,6 +445,7 @@ namespace XLua
 		{
 			internal Type[] types;
 			internal int[] kinds;
+			readonly bool[] positions;
 			internal Type[] scoreTypes;
 			internal bool scored;
 
@@ -433,17 +456,25 @@ namespace XLua
 			{
 				if (setter) values = Array.ConvertAll(props, p => p.PropertyType);
 				types = new Type[props.Length];
+				positions = new bool[props.Length];
 				kinds = new int[props.Length];
 				scoreTypes = new Type[props.Length];
 				var shapes = new OverloadScore.Shape[props.Length];
 				for (int i = 0; i < props.Length; i++)
 				{
 					types[i] = indexKeyType(props[i]);
+					positions[i] = types[i] == typeof(int) && IndexIsPosition(props[i].DeclaringType);
 					kinds[i] = OverloadScore.KindOf(types[i]);
 					scoreTypes[i] = OverloadScore.TypeFor(types[i]);
 					shapes[i] = new OverloadScore.Shape { start = 2, types = new Type[] { types[i] }, required = 1 };
 				}
 				scored = OverloadScore.Needed(shapes);
+			}
+
+			// The key at index 2 for the indexer i.
+			internal object Read(ObjectTranslator translator, RealStatePtr L, int i)
+			{
+				return positions[i] ? LuaAPI.xlua_checkindex(L, 2) : translator.GetArgObject(L, 2, types[i]);
 			}
 
 			internal int Pick(ObjectTranslator translator, RealStatePtr L)
@@ -512,7 +543,7 @@ namespace XLua
 					PropertyInfo prop = props[i];
 					try
 					{
-						object index = translator.GetArgObject(L, 2, params_type[i]);
+						object index = keys.Read(translator, L, i);
 						arg[0] = index;
 						object ret = prop.GetValue(obj, arg);
 						LuaAPI.lua_pushboolean(L, true);
@@ -560,7 +591,7 @@ namespace XLua
 					PropertyInfo prop = props[i];
 					try
 					{
-						arg[0] = translator.GetArgObject(L, 2, params_type[i]);
+						arg[0] = keys.Read(translator, L, i);
 						object val = translator.GetArgObject(L, 3, prop.PropertyType);
 						// Only nil writes null: a caster also gives null for a value it cannot convert.
 						if (val == null && (!LuaAPI.lua_isnil(L, 3) || (prop.PropertyType.IsValueType() && Nullable.GetUnderlyingType(prop.PropertyType) == null)))

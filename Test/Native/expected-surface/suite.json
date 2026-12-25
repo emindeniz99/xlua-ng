@@ -1254,6 +1254,26 @@
    "lazy": []
   },
   {
+   "type": "Coverage.ListGenerated",
+   "kind": "class",
+   "constructors": [
+    "Coverage.ListGenerated::.ctor()"
+   ],
+   "methods": [],
+   "getters": [],
+   "setters": [],
+   "operators": [],
+   "indexers": [
+    "Coverage.ListGenerated::get_Item(System.Int32)"
+   ],
+   "newindexers": [
+    "Coverage.ListGenerated::set_Item(System.Int32,System.Int32)"
+   ],
+   "events": [],
+   "lazy": [],
+   "fallback": []
+  },
+  {
    "type": "Coverage.ListedArrays",
    "kind": "class",
    "constructors": [],

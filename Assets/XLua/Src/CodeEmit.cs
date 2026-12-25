@@ -103,6 +103,7 @@ namespace XLua
         private static readonly FieldInfo LuaBase_luaEnv = typeof(LuaBase).GetField("luaEnv", BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly MethodInfo DelegateBridgeBase_errorFuncRef_getter = typeof(LuaBase).GetProperty("_errorFuncRef", BindingFlags.NonPublic | BindingFlags.Instance).GetGetMethod(true);
         private static readonly MethodInfo LuaAPI_load_error_func = LuaApiMethod("load_error_func");
+        private static readonly MethodInfo LuaAPI_xlua_checkindex = LuaApiMethod("xlua_checkindex");
         private static readonly MethodInfo LuaBase_translator_getter  = typeof(LuaBase).GetProperty("_translator", BindingFlags.NonPublic | BindingFlags.Instance).GetGetMethod(true);
         private static readonly FieldInfo LuaBase_luaReference = typeof(LuaBase).GetField("luaReference", BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly MethodInfo LuaAPI_lua_getref = LuaApiMethod("lua_getref");
@@ -2353,7 +2354,17 @@ namespace XLua
                         il.Emit(OpCodes.Ldc_I4_M1);
                         il.Emit(OpCodes.Beq, endOfGetValue);
                     }
-                    EmitGetObject(il, luaPos++, paramRawType, L, translator, null, hasParams && (j == paramInfos.Length - 1));
+                    if (isIndexer && j == 0 && paramRawType == typeof(int) && Utils.IndexIsPosition(method.DeclaringType))
+                    {
+                        // A position does not wrap.
+                        il.Emit(OpCodes.Ldloc, L);
+                        il.Emit(OpCodes.Ldc_I4, luaPos++);
+                        il.Emit(OpCodes.Call, LuaAPI_xlua_checkindex);
+                    }
+                    else
+                    {
+                        EmitGetObject(il, luaPos++, paramRawType, L, translator, null, hasParams && (j == paramInfos.Length - 1));
+                    }
                     il.Emit(OpCodes.Stloc, argStoreStart + j);
                     il.MarkLabel(endOfGetValue);
                 }
