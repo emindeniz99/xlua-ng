@@ -581,10 +581,14 @@ end
 
 -- Tencent/xLua#999: delegate, interface, LuaFunction and LuaTable bridges
 -- that outlive their LuaEnv throw ObjectDisposedException when called; the
--- generated delegate bridges crashed in pcall_prepare.
+-- generated delegate bridges crashed in pcall_prepare. Dispose closes the env
+-- also while C# holds such delegates.
 function CMyTestCaseLuaCallCSUpstream.CaseBridgeAfterDisposeThrows(self)
     ASSERT_EQ(CS.Upstream.DisposedEnvBridges.CheckResurrected(), "")
     ASSERT_EQ(CS.Upstream.DisposedEnvBridges.Check(), "")
+    ASSERT_EQ(CS.Upstream.DisposedEnvBridges.FinalizersAfterDispose(), "")
+    ASSERT_EQ(CS.Upstream.DisposedEnvBridges.CallWhileClosing(), "")
+    ASSERT_EQ(CS.Upstream.DisposedEnvBridges.DisposeInConversion(), "")
     ASSERT_EQ(CS.Upstream.DisposedEnvBridges.DisposeTwice(), "")
 end
 

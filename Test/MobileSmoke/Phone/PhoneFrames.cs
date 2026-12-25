@@ -89,7 +89,7 @@ public sealed class PhoneFrames : IDisposable
 
     public void Dispose()
     {
-        frame = null;   // LuaEnv.Dispose refuses while C# holds a Lua function as a delegate
+        frame = null;   // LuaEnv.Dispose warns while C# holds a Lua function as a delegate
         foreach (var o in objects) o.Dispose();
         env.DoString("world, runner = nil");
         GC.Collect();

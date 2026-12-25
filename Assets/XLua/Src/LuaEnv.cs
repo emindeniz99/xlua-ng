@@ -1219,6 +1219,8 @@ namespace XLua
             }
         }
 
+        const string CallRuns = "a LuaEnv cannot be disposed while one of its calls runs";
+
         // Dispose from a C# function that Lua called (also from a coroutine or a
         // __gc handler) closed the state under the running call, which then
         // returned into freed frames and crashed. LuaScript refuses the same.
@@ -1233,7 +1235,7 @@ namespace XLua
 #endif
                 if (rawL != RealStatePtr.Zero && (traversals != 0 || LuaAPI.xlua_running(rawL) != 0))
                 {
-                    throw new InvalidOperationException("a LuaEnv cannot be disposed while one of its calls runs");
+                    throw new InvalidOperationException(CallRuns);
                 }
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
@@ -1242,6 +1244,7 @@ namespace XLua
 
         public virtual void Dispose(bool dispose)
         {
+            string stillHeld = null;
 #if THREAD_SAFE || HOTFIX_ENABLE
             lock (luaEnvLock)
             {
@@ -1250,18 +1253,22 @@ namespace XLua
                 CheckNotRunning();
                 Tick();
 
-                if (!translator.AllDelegateBridgeReleased())
+                // C# may still hold Lua functions as delegates: each throws
+                // ObjectDisposedException from now on (LuaBase.State), so this
+                // only warns.
+                int live = translator.LiveDelegateBridges();
+                if (live != 0)
                 {
-                    throw new InvalidOperationException("try to dispose a LuaEnv with C# callback! C# still holds "
-                        + translator.LiveDelegateBridges() + " Lua function(s) as delegates: " + translator.DescribeLiveDelegateBridges(L, 5) + ". Before Dispose, set the fields that hold them"
-                        + " to null, remove them from C# events, and remove hotfixes with xlua.hotfix(class, method, nil); a delegate in"
-                        + " a local variable can live until its C# method returns."
-#if !XLUA_NO_UTIL
-                        + " In Lua, require('xlua.util').print_func_ref_by_csharp() prints where all these functions are defined."
-#endif
-                        );
+                    // A call puts its arguments on the stack and reads its results from there, which
+                    // can run C# code of the game (a constructor of a class that a delegate returns)
+                    // while no Lua function runs: closing the state there crashed.
+                    if (LuaAPI.lua_gettop(L) != 0)
+                    {
+                        throw new InvalidOperationException(CallRuns);
+                    }
+                    stillHeld = translator.DescribeLiveDelegateBridges(L, live, 5);
                 }
-                
+
                 // The __gc functions that run while the state closes may call C#,
                 // which finds the translator in the pool: it leaves afterwards.
                 var state = LuaAPI.xlua_gl(L);
@@ -1282,6 +1289,28 @@ namespace XLua
                 disposed = true;
 #if THREAD_SAFE || HOTFIX_ENABLE
             }
+#endif
+            // After the lock and with the env closed: a game's log handler runs its own code.
+            if (stillHeld != null)
+            {
+                WarnStillHeld(stillHeld);
+            }
+        }
+
+        static void WarnStillHeld(string functions)
+        {
+            string message = "xLua: this LuaEnv was closed while C# still held " + functions + ". A later call of one of them throws"
+                + " ObjectDisposedException. To let go of them before Dispose, set the fields that hold them to null, remove them from C#"
+                + " events, and remove hotfixes with xlua.hotfix(class, method, nil); a delegate in a local variable can live until its C#"
+                + " method returns."
+#if !XLUA_NO_UTIL
+                + " In Lua, require('xlua.util').print_func_ref_by_csharp() prints where all these functions are defined."
+#endif
+                ;
+#if XLUA_GENERAL
+            Console.WriteLine("Warning: " + message);
+#else
+            UnityEngine.Debug.LogWarning(message);
 #endif
         }
 
