@@ -5,6 +5,23 @@ priority order. Finished work is in the git history; current dependency
 versions are in [DEPENDENCIES.md](DEPENDENCIES.md), and checked upstream
 Tencent/xLua issues in [UPSTREAM.md](UPSTREAM.md).
 
+## Paused since 2026-12-28
+
+The owner's time goes into another project for now. Only urgent faults are
+repaired here until that changes. What a comparison of that day found missing,
+in the order in which it is worth doing:
+
+1. **A run on a real iPhone** with today's code, and the Android phone again
+   ([PHONE.md](Test/MobileSmoke/PHONE.md)).
+2. **A sample for new scripts from a server:** the version before when a new one
+   fails, a switch to turn it off, some players first, and a report of errors.
+   [Lua_Loaders.md](Assets/XLua/Doc/Lua_Loaders.md#persistentdatapath-and-hot-update)
+   says where the files go and leaves the rest to the game.
+3. **A long script over several frames.** `LuaOptions` can stop a script, and
+   nothing lets it go on in the next frame.
+4. **A page in Project Settings** for the presets and defines, which people type
+   by hand today.
+
 ## Before the first release
 
 State of 2026-12-24, from `batch/2026-12-24-f` (d38bc5b0). Nothing is released or tagged. **What is missing is the owner's:** a
